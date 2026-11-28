@@ -23,6 +23,10 @@ pub const SYNC_GAME_SETTINGS: &str = "sync_game_settings";
 /// Apparaître en jeu comme joueur YuyuFrame (`play::presence`). Absent = oui.
 pub const PRESENCE_VISIBLE: &str = "presence_visible";
 
+/// Synchroniser toutes les instances toutes seules (`sync::push_pull::auto`,
+/// avant et après chaque partie, et au démarrage). Absent = oui.
+pub const SYNC_AUTO: &str = "sync_auto";
+
 pub fn init(conn: &Connection) -> Result<()> {
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS app_prefs (

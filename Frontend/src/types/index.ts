@@ -503,6 +503,31 @@ export interface SyncOutcome {
   skipped: { path: string; size: number }[]
 }
 
+/** Pourquoi une instance n'a pas pu se synchroniser (`sync_overview`). */
+export interface SyncIssue {
+  kind: 'quota' | 'too_big' | 'offline' | 'other'
+  message: string
+}
+
+/** Où en est une instance de cet appareil. */
+export interface InstanceSyncStatus {
+  instance_id: string
+  sync_id: number | null
+  /** Secondes Unix, 0 = jamais synchronisée ici. */
+  synced_at: number
+  missing: number
+  syncing: boolean
+  issue: SyncIssue | null
+}
+
+export interface SyncOverview {
+  /** Interrupteur de la synchronisation automatique. */
+  auto: boolean
+  /** Passe sur toutes les instances en cours. */
+  sweeping: boolean
+  instances: InstanceSyncStatus[]
+}
+
 /** Place occupée sur le compte. */
 export interface SyncUsage {
   used_bytes: number

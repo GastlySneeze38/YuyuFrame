@@ -261,6 +261,9 @@ pub fn run() {
             friends::presence::spawn(app_state.clone());
             friends::stream::spawn(app_state.clone(), app.handle().clone());
 
+            // Sync de toutes les instances : une passe peu après le démarrage.
+            sync::push_pull::spawn_startup(app_state.clone(), app.handle().clone());
+
             // Pilotage par le back-office (version minimale, interrupteurs,
             // bannières) : première lecture tout de suite, puis toutes les
             // 15 minutes. Jamais bloquant — sans réponse, rien n'est coupé.

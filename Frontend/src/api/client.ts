@@ -5,7 +5,7 @@ import type { LocalCrashReport, LocalCrashSummary, RemoteCrashSummary } from '@/
 import type { ApiBoard, ApiFriendCompetitive, ApiHistoryPage, ApiOverview, ApiPass, ApiSummary, ModeKey } from '@/lib/competitive'
 import type { BackupDetail, BackupOverview, BackupSettings, BackupSummary, InstanceBackupSettings } from '@/types/backup'
 import type { HorizonDataPack, HorizonEngineSettings, HorizonFileItem, HorizonFolder, HorizonInstalled, HorizonInstalledPack, HorizonNativeReport, HorizonNativeStatus, HorizonRegistry, HorizonWorld } from '@/types/horizon'
-import type { AuthStatus, CompatResult, DetectedLauncher, DeviceAuthResponse, ImportResult, Instance, JvmConfigPreview, JvmFormValues, HealthCheck, JavaReport, JavaStatus, JvmProfile, LoaderVersion, McOption, OptionsSummary, Mod, ModpackImportResult, ModpackIndexInfo, ModpackMeta, PackInfo, PackKind, PollResponse, SaveInfo, OptionsLinkInfo, ScanResult, SharedOptionsStatus, ShareExport, ShareLinkStatus, ShareImport, SharePreview, ShareScan, ShareSource, StatsData, StatsQuery, ReferencedMod, RemoteSettings, SyncDiff, SyncInstance, SyncManifest, SyncOutcome, SyncUsage, SystemMemoryInfo, Version } from '@/types'
+import type { AuthStatus, CompatResult, DetectedLauncher, DeviceAuthResponse, ImportResult, Instance, JvmConfigPreview, JvmFormValues, HealthCheck, JavaReport, JavaStatus, JvmProfile, LoaderVersion, McOption, OptionsSummary, Mod, ModpackImportResult, ModpackIndexInfo, ModpackMeta, PackInfo, PackKind, PollResponse, SaveInfo, OptionsLinkInfo, ScanResult, SharedOptionsStatus, ShareExport, ShareLinkStatus, ShareImport, SharePreview, ShareScan, ShareSource, StatsData, StatsQuery, ReferencedMod, RemoteSettings, SyncDiff, SyncInstance, SyncManifest, SyncOutcome, SyncOverview, SyncUsage, SystemMemoryInfo, Version } from '@/types'
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -1022,6 +1022,10 @@ export const api = {
     /** Mods, packs et shaders décrits par le bloc. */
     referencedMods: (syncId: number) => invoke<ReferencedMod[]>('sync_referenced_mods', { syncId }),
     usage: () => invoke<SyncUsage>('sync_usage'),
+    /** Où en est chaque instance de cet appareil, et l'interrupteur. */
+    overview: () => invoke<SyncOverview>('sync_overview'),
+    /** Allumer lance tout de suite une passe sur toutes les instances. */
+    setAuto: (enabled: boolean) => invoke<void>('sync_set_auto', { enabled }),
     /** Réglages d'une instance synchronisée, lus sur le serveur (pour les
      *  changer depuis un appareil qui ne l'a pas). */
     remoteSettings: (syncId: number) => invoke<RemoteSettings>('sync_remote_settings', { syncId }),

@@ -58,7 +58,34 @@ struct LocalState {
     /// les ferait disparaître des autres en renvoyant.
     #[serde(default)]
     missing: Vec<ContentRef>,
+    /// Dernière synchronisation réussie sur cet appareil (secondes Unix).
+    #[serde(default)]
+    synced_at: i64,
 }
+
+/// Pourquoi une instance n'a pas pu se synchroniser, gardé en mémoire pour
+/// l'écran (`sync_overview`). `kind` : `quota` (plus de place pour une
+/// instance de plus), `too_big`, `offline`, `other`.
+#[derive(Serialize, Clone)]
+pub struct SyncIssue {
+    pub kind: &'static str,
+    pub message: String,
+}
+
+fn issues() -> &'static std::sync::Mutex<HashMap<String, SyncIssue>> {
+    static ISSUES: std::sync::OnceLock<std::sync::Mutex<HashMap<String, SyncIssue>>> = std::sync::OnceLock::new();
+    ISSUES.get_or_init(Default::default)
+}
+
+/// Instances en cours de synchronisation : un lancement et la passe du
+/// démarrage ne travaillent jamais sur la même en même temps.
+fn busy() -> &'static std::sync::Mutex<BTreeSet<String>> {
+    static BUSY: std::sync::OnceLock<std::sync::Mutex<BTreeSet<String>>> = std::sync::OnceLock::new();
+    BUSY.get_or_init(Default::default)
+}
+
+/// Passe sur toutes les instances en cours (`sync_all`).
+static SWEEPING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn load_state(root: &Path, sync_id: i64) -> (LocalState, Option<SyncDoc>) {
     let state: Option<LocalState> = std::fs::read(root.join(STATE_FILE)).ok().and_then(|d| serde_json::from_slice(&d).ok());
@@ -258,7 +285,7 @@ async fn run(state: &SharedState, app: &tauri::AppHandle, instance_id: &str, syn
         };
 
         {
-            let (root, s) = (root.clone(), LocalState { sync_id, revision, missing: missing.clone() });
+            let (root, s) = (root.clone(), LocalState { sync_id, revision, missing: missing.clone(), synced_at: chrono::Utc::now().timestamp() });
             tokio::task::spawn_blocking(move || save_state(&root, &s, &bytes))
                 .await
                 .map_err(|e| e.to_string())?
@@ -270,24 +297,135 @@ async fn run(state: &SharedState, app: &tauri::AppHandle, instance_id: &str, syn
     Err("Un autre appareil envoie en même temps : réessaie dans un instant".into())
 }
 
-/// Synchronise sans rien demander une instance déjà synchronisée sur cet
-/// appareil : avant un lancement (`Prefer::Remote`, pour prendre ce qui a
-/// changé ailleurs) et après la partie (`Prefer::Local`). Ne fait rien sans
-/// compte abonné ni réseau, et n'interrompt jamais rien.
+/// Le réglage « synchronisation automatique » (Sync → interrupteur).
+async fn auto_enabled(state: &SharedState) -> bool {
+    let s = state.read().await;
+    let conn = s.db.lock().await;
+    crate::db::prefs::get_bool(&conn, crate::db::prefs::SYNC_AUTO, true)
+}
+
+/// Abonné connecté : sans ça le serveur refuse tout, inutile de lui demander.
+async fn can_sync(state: &SharedState) -> bool {
+    state.read().await.yuyu_session.as_ref().is_some_and(|y| y.is_premium())
+}
+
+/// Ce qu'une erreur veut dire pour l'écran. Les erreurs du serveur arrivent
+/// sérialisées en JSON (`From<ApiError> for String`), les nôtres en clair.
+fn classify(error: &str) -> SyncIssue {
+    if let Ok(e) = serde_json::from_str::<api::error::ApiError>(error) {
+        let kind = match e.code.as_str() {
+            "quota_exceeded" => "quota",
+            api::error::CODE_NETWORK | "unavailable" => "offline",
+            _ => "other",
+        };
+        return SyncIssue { kind, message: e.message };
+    }
+    let kind = if error.starts_with("La config de cette instance pèse") { "too_big" } else { "other" };
+    SyncIssue { kind, message: error.to_string() }
+}
+
+/// L'entrée du serveur de cette instance, créée si besoin (par nom : la même
+/// instance sur deux appareils retombe sur la même entrée).
+async fn ensure_remote(state: &SharedState, instance_id: &str) -> Result<SyncInstance, String> {
+    let (name, mc_version, loader, ram_mb) = {
+        let s = state.read().await;
+        let user_id = s.current_yuyu_user_id().unwrap_or(0);
+        let db = s.db.lock().await;
+        let row = crate::db::instance_get(&db, instance_id, user_id).map_err(|e| e.to_string())?.ok_or("Instance introuvable")?;
+        (row.name, row.mc_version, row.loader, row.ram_mb)
+    };
+    let created = api::post(
+        state,
+        "/sync/instances",
+        json!({ "instance_name": name, "mc_version": mc_version, "loader": loader, "ram_mb": ram_mb }),
+    )
+    .await
+    .map_err(String::from)?;
+    serde_json::from_value(created).map_err(|e| e.to_string())
+}
+
+/// Synchronise une instance sans rien demander, en la reliant au serveur la
+/// première fois. Appelée avant un lancement (`Prefer::Remote`, pour prendre
+/// ce qui a changé ailleurs), après la partie (`Prefer::Local`) et par la
+/// passe sur toutes les instances (`sync_all`). Ne fait rien sans compte
+/// abonné ou si l'interrupteur est coupé, et n'interrompt jamais rien.
 pub async fn auto(state: &SharedState, app: &tauri::AppHandle, instance_id: &str, prefer: Prefer) {
-    let root = instance_dir(instance_id);
-    let signed_in = state.read().await.current_yuyu_user_id().is_some();
-    if !signed_in {
+    if !can_sync(state).await || !auto_enabled(state).await {
         return;
     }
-    if let Some(sync_id) = synced_id(&root) {
+    if !busy().lock().unwrap().insert(instance_id.to_string()) {
+        return;
+    }
+    let _ = app.emit("sync_status", ());
+    let root = instance_dir(instance_id);
+
+    let result = async {
+        let (sync_id, prefer) = match synced_id(&root) {
+            Some(id) => (id, prefer),
+            None => {
+                let remote = ensure_remote(state, instance_id).await?;
+                // Rien encore sur le serveur : c'est cet appareil qui le remplit.
+                (remote.id, if remote.revision == 0 { Prefer::Local } else { prefer })
+            }
+        };
         match tokio::time::timeout(std::time::Duration::from_secs(30), run(state, app, instance_id, sync_id, prefer)).await {
-            Ok(Ok(_)) => tracing::info!("[Sync] {instance_id} synchronisée ({prefer:?})"),
-            Ok(Err(e)) => tracing::info!("[Sync] {instance_id} non synchronisée : {e}"),
-            Err(_) => tracing::info!("[Sync] {instance_id} : délai dépassé, synchronisation remise à plus tard"),
+            Ok(r) => r.map(|_| ()),
+            Err(_) => Err(json!({ "code": "network", "message": "Délai dépassé" }).to_string()),
         }
     }
+    .await;
+
+    match result {
+        Ok(()) => {
+            tracing::info!("[Sync] {instance_id} synchronisée ({prefer:?})");
+            issues().lock().unwrap().remove(instance_id);
+        }
+        Err(e) => {
+            let issue = classify(&e);
+            tracing::info!("[Sync] {instance_id} non synchronisée ({}) : {}", issue.kind, issue.message);
+            issues().lock().unwrap().insert(instance_id.to_string(), issue);
+        }
+    }
+    busy().lock().unwrap().remove(instance_id);
+    let _ = app.emit("sync_status", ());
     link_auto(state, &root, prefer).await;
+}
+
+/// Une passe sur toutes les instances de l'appareil, l'une après l'autre.
+/// Celles qui tournent sont laissées : leur partie les synchronisera en
+/// finissant. Une seule passe à la fois.
+pub async fn sync_all(state: SharedState, app: tauri::AppHandle) {
+    use std::sync::atomic::Ordering;
+    if !can_sync(&state).await || !auto_enabled(&state).await {
+        return;
+    }
+    if SWEEPING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let ids: Vec<String> = {
+        let s = state.read().await;
+        let user_id = s.current_yuyu_user_id().unwrap_or(0);
+        let running = s.running_instances.clone();
+        let db = s.db.lock().await;
+        crate::db::instance_list(&db, user_id)
+            .map(|rows| rows.into_iter().map(|r| r.id).filter(|id| !running.contains(id)).collect())
+            .unwrap_or_default()
+    };
+    let _ = app.emit("sync_status", ());
+    for id in ids {
+        auto(&state, &app, &id, Prefer::Remote).await;
+    }
+    SWEEPING.store(false, Ordering::SeqCst);
+    let _ = app.emit("sync_status", ());
+}
+
+/// Au démarrage, une passe une fois le launcher installé (connexion, flotte),
+/// pour qu'un réglage changé depuis le téléphone soit là avant de jouer.
+pub fn spawn_startup(state: SharedState, app: tauri::AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+        sync_all(state, app).await;
+    });
 }
 
 // ── Commandes ────────────────────────────────────────────────────────────────
@@ -334,6 +472,82 @@ pub async fn sync_list_instances(state: tauri::State<'_, SharedState>) -> Result
 #[tauri::command]
 pub async fn sync_usage(state: tauri::State<'_, SharedState>) -> Result<Value, String> {
     api::get(&state, "/sync/usage", &[]).await.map_err(String::from)
+}
+
+/// Où en est chaque instance de cet appareil, pour l'écran de la sync.
+#[derive(Serialize)]
+pub struct InstanceSyncStatus {
+    pub instance_id: String,
+    /// Entrée du serveur, une fois l'instance reliée.
+    pub sync_id: Option<i64>,
+    /// Dernière synchronisation réussie ici (secondes Unix), 0 = jamais.
+    pub synced_at: i64,
+    /// À retélécharger à la main sur cet appareil.
+    pub missing: usize,
+    pub syncing: bool,
+    pub issue: Option<SyncIssue>,
+}
+
+#[derive(Serialize)]
+pub struct SyncOverview {
+    pub auto: bool,
+    /// Passe sur toutes les instances en cours.
+    pub sweeping: bool,
+    pub instances: Vec<InstanceSyncStatus>,
+}
+
+#[tauri::command]
+pub async fn sync_overview(state: tauri::State<'_, SharedState>) -> Result<SyncOverview, String> {
+    let auto = auto_enabled(&state).await;
+    let ids: Vec<String> = {
+        let s = state.read().await;
+        let user_id = s.current_yuyu_user_id().unwrap_or(0);
+        let db = s.db.lock().await;
+        crate::db::instance_list(&db, user_id).map_err(|e| e.to_string())?.into_iter().map(|r| r.id).collect()
+    };
+    let rows = tokio::task::spawn_blocking(move || {
+        ids.into_iter()
+            .map(|id| {
+                let local: Option<LocalState> =
+                    std::fs::read(instance_dir(&id).join(STATE_FILE)).ok().and_then(|d| serde_json::from_slice(&d).ok());
+                (id, local)
+            })
+            .collect::<Vec<_>>()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let issues = issues().lock().unwrap().clone();
+    let busy = busy().lock().unwrap().clone();
+    let instances = rows
+        .into_iter()
+        .map(|(id, local)| InstanceSyncStatus {
+            sync_id: local.as_ref().map(|l| l.sync_id),
+            synced_at: local.as_ref().map_or(0, |l| l.synced_at),
+            missing: local.as_ref().map_or(0, |l| l.missing.len()),
+            syncing: busy.contains(&id),
+            issue: issues.get(&id).cloned(),
+            instance_id: id,
+        })
+        .collect();
+    Ok(SyncOverview { auto, sweeping: SWEEPING.load(std::sync::atomic::Ordering::SeqCst), instances })
+}
+
+/// Allume ou coupe la synchronisation automatique. L'allumer lance tout de
+/// suite une passe sur toutes les instances.
+#[tauri::command]
+pub async fn sync_set_auto(state: tauri::State<'_, SharedState>, app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
+    {
+        let s = state.read().await;
+        let conn = s.db.lock().await;
+        crate::db::prefs::set_bool(&conn, crate::db::prefs::SYNC_AUTO, enabled).map_err(|e| e.to_string())?;
+    }
+    if enabled {
+        let shared = state.inner().clone();
+        tauri::async_runtime::spawn(sync_all(shared, app));
+    } else {
+        let _ = app.emit("sync_status", ());
+    }
+    Ok(())
 }
 
 /// Envoie la config de l'instance (ce PC l'emporte en cas de conflit).
@@ -726,7 +940,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("yuyu-sync-state-{}", uuid::Uuid::new_v4()));
         let mut doc = SyncDoc::default();
         doc.files.insert("options.txt".into(), b"fov:0.5\n".to_vec());
-        save_state(&root, &LocalState { sync_id: 7, revision: 3, missing: Vec::new() }, &doc.encode().unwrap()).unwrap();
+        save_state(&root, &LocalState { sync_id: 7, revision: 3, missing: Vec::new(), synced_at: 0 }, &doc.encode().unwrap()).unwrap();
         let (state, base) = load_state(&root, 7);
         assert_eq!(state.revision, 3);
         assert_eq!(base, Some(doc));
