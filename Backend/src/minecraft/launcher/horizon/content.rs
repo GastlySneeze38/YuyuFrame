@@ -946,7 +946,8 @@ async fn install_modpack(app: &tauri::AppHandle, index: &Index, dir: &Path, proj
 
 /// Retire un modpack installé : sa fiche et les mods qu'il a posés.
 #[tauri::command]
-pub async fn horizon_modpack_remove(instance_id: String, pack_id: String) -> Result<(), String> {
+pub async fn horizon_modpack_remove(app: tauri::AppHandle, instance_id: String, pack_id: String) -> Result<(), String> {
+    let _sync = crate::sync::push_pull::Changed::new(&app, &instance_id);
     let dir = game_dir(&instance_id);
     let pack = installed_packs(&dir).into_iter().find(|p| p.id == pack_id).ok_or("Modpack introuvable")?;
     for line in &pack.mods {
@@ -1134,6 +1135,7 @@ pub async fn horizon_content_install(
     replace: Option<String>,
     world: Option<String>,
 ) -> Result<Vec<String>, String> {
+    let _sync = crate::sync::push_pull::Changed::new(&app, &instance_id);
     install(&app, &instance_id, &project_id, version.as_deref(), &loader_version, replace.as_deref(), world.as_deref())
         .await
         .map_err(|e| e.to_string())
@@ -1263,6 +1265,7 @@ async fn install(
 /// Allume ou éteint un mod (`file` dans `horizon-mods/` ou `horizon-native-mods/`).
 #[tauri::command]
 pub async fn horizon_content_toggle(app: tauri::AppHandle, instance_id: String, file: String, enabled: bool, loader_version: String) -> Result<(), String> {
+    let _sync = crate::sync::push_pull::Changed::new(&app, &instance_id);
     let dir = game_dir(&instance_id);
     let (id, native) = mod_id(&dir, &file).ok_or("Mod introuvable")?;
     set_enabled(&dir, &id, enabled).map_err(|e| e.to_string())?;
@@ -1292,7 +1295,8 @@ fn mod_id(dir: &Path, file: &str) -> Option<(String, bool)> {
 
 /// Choisit le shader Horizon (`None` : aucun).
 #[tauri::command]
-pub async fn horizon_shader_pick(instance_id: String, file: Option<String>) -> Result<(), String> {
+pub async fn horizon_shader_pick(app: tauri::AppHandle, instance_id: String, file: Option<String>) -> Result<(), String> {
+    let _sync = crate::sync::push_pull::Changed::new(&app, &instance_id);
     let dir = game_dir(&instance_id);
     let value = file.filter(|f| plain_name(f)).unwrap_or_default();
     write_setting(&dir.join(GRAPHICS), PICKED_SHADER, Some(&value)).map_err(|e| e.to_string())
@@ -1300,7 +1304,8 @@ pub async fn horizon_shader_pick(instance_id: String, file: Option<String>) -> R
 
 /// Supprime un mod ou un shader Horizon installé.
 #[tauri::command]
-pub async fn horizon_content_delete(instance_id: String, file: String) -> Result<(), String> {
+pub async fn horizon_content_delete(app: tauri::AppHandle, instance_id: String, file: String) -> Result<(), String> {
+    let _sync = crate::sync::push_pull::Changed::new(&app, &instance_id);
     if !plain_name(&file) {
         return Err("Nom de fichier refusé".into());
     }

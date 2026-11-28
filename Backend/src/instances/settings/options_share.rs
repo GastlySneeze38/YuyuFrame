@@ -27,8 +27,8 @@
 
 use serde::Serialize;
 
-use super::agent_options::{agent_options_read, agent_options_write, from_properties, to_properties};
-use super::options::{mc_options_read, mc_options_write, McOption};
+use super::agent_options::{agent_options_read, from_properties, to_properties, write_client_options};
+use super::options::{mc_options_read, write_options, McOption};
 
 const LINK_KIND: &str = "options";
 
@@ -77,7 +77,8 @@ pub async fn instance_client_options_export(instance_id: String, path: String) -
 }
 
 #[tauri::command]
-pub async fn instance_client_options_import(instance_id: String, path: String) -> Result<u32, String> {
+pub async fn instance_client_options_import(app: tauri::AppHandle, instance_id: String, path: String) -> Result<u32, String> {
+    let _sync = crate::sync::push_pull::Changed::new(&app, &instance_id);
     let size = tokio::fs::metadata(&path).await.map_err(|e| format!("Lecture du fichier : {e}"))?.len();
     if size > MAX_FILE {
         return Err("Ce fichier est trop gros pour être un fichier d'options".into());
@@ -94,7 +95,7 @@ pub async fn instance_client_options_import(instance_id: String, path: String) -
         return Err("Ce fichier ne contient pas d'options du client YuyuFrame".into());
     }
     let count = settings.len() as u32;
-    agent_options_write(instance_id, settings).await?;
+    write_client_options(instance_id, settings).await?;
     Ok(count)
 }
 
@@ -172,20 +173,22 @@ pub async fn options_link_preview(link: String) -> Result<OptionsLinkInfo, Strin
 /// reçu remplace le sien, le reste ne bouge pas.
 #[tauri::command]
 pub async fn instance_options_from_link(
+    app: tauri::AppHandle,
     instance_id: String,
     link: String,
     game: bool,
     client: bool,
 ) -> Result<OptionsLinkInfo, String> {
+    let _sync = crate::sync::push_pull::Changed::new(&app, &instance_id);
     let (game_options, client_options) = read_link(&link)?;
     let mut applied = OptionsLinkInfo { game: None, client: None };
     if let Some(options) = game_options.filter(|_| game) {
         applied.game = Some(options.len() as u32);
-        mc_options_write(instance_id.clone(), options).await?;
+        write_options(instance_id.clone(), options).await?;
     }
     if let Some(options) = client_options.filter(|_| client) {
         applied.client = Some(options.len() as u32);
-        agent_options_write(instance_id, options).await?;
+        write_client_options(instance_id, options).await?;
     }
     Ok(applied)
 }

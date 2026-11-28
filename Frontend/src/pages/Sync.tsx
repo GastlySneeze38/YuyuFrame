@@ -48,7 +48,23 @@ const DOT: Record<RowState, string> = {
 
 // ── Tuiles ────────────────────────────────────────────────────────────────────
 
-function StatTile({ label, value, sub, children }: { label: string; value: string; sub?: string; children?: React.ReactNode }) {
+/** « à l'instant », « il y a 12 secondes »… qui se met à jour tout seul, et
+ *  seul : toutes les secondes la première minute, puis plus rarement. */
+function LiveAgo({ at, format }: { at: number; format?: (time: string) => string }) {
+  const language = useStore((s) => s.language)
+  const [now, setNow] = useState(Date.now())
+  const age = now - at * 1000
+  const every = age < 60_000 ? 1000 : age < 3_600_000 ? 15_000 : 60_000
+  useEffect(() => {
+    const timer = window.setTimeout(() => setNow(Date.now()), every)
+    return () => window.clearTimeout(timer)
+  }, [now, every])
+  // Une horloge un peu en avance sur celle du PC ne doit pas afficher « dans 2 secondes ».
+  const time = relativeTime(new Date(Math.min(at * 1000, now)).toISOString(), language, now)
+  return <>{format ? format(time) : time}</>
+}
+
+function StatTile({ label, value, sub, children }: { label: string; value: React.ReactNode; sub?: string; children?: React.ReactNode }) {
   return (
     <div className="flex min-w-0 flex-col gap-1 rounded-2xl border border-line bg-surface-1 px-4 py-3.5">
       <span className="text-[10px] font-bold uppercase tracking-[0.1em] text-txt-muted">{label}</span>
@@ -189,7 +205,7 @@ function SyncContent() {
 
   const rowLabel = (state: RowState, status: InstanceSyncStatus | undefined) => {
     switch (state) {
-      case 'ok': return t('sync.rowOk', { time: relativeTime(new Date(status!.synced_at * 1000).toISOString(), language) })
+      case 'ok': return <LiveAgo at={status!.synced_at} format={(time) => t('sync.rowOk', { time })} />
       case 'syncing': return t('sync.stateSyncing')
       case 'pending': return t('sync.rowPending')
       case 'off': return t('sync.rowOff')
@@ -246,7 +262,7 @@ function SyncContent() {
         </StatTile>
         <StatTile
           label={t('sync.statLast')}
-          value={stats.last > 0 ? relativeTime(new Date(stats.last * 1000).toISOString(), language) : t('sync.statLastNever')}
+          value={busy ? t('sync.stateSyncing') : stats.last > 0 ? <LiveAgo at={stats.last} /> : t('sync.statLastNever')}
           sub={t('sync.statLastSub')}
         />
         <StatTile
@@ -336,7 +352,7 @@ function SyncContent() {
 function InstanceRow({ instance, state, label, status, cloud, onOpen }: {
   instance: Instance
   state: RowState
-  label: string
+  label: React.ReactNode
   status: InstanceSyncStatus | undefined
   cloud: SyncInstance | undefined
   onOpen: (syncId: number) => void

@@ -493,6 +493,80 @@ pub fn spawn_startup(state: SharedState, app: tauri::AppHandle) {
     });
 }
 
+// ── Un changement fait depuis le launcher ────────────────────────────────────
+
+/// Délai entre la dernière action et l'envoi : une rafale (dix mods installés
+/// d'affilée, un curseur d'options qu'on fait glisser) ne donne qu'une synchro.
+const CHANGED_DELAY: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Instances qu'une action vient de modifier, avec un numéro par action :
+/// seule la dernière d'une rafale lance la synchro.
+fn queued() -> &'static std::sync::Mutex<HashMap<String, u64>> {
+    static QUEUED: std::sync::OnceLock<std::sync::Mutex<HashMap<String, u64>>> = std::sync::OnceLock::new();
+    QUEUED.get_or_init(Default::default)
+}
+
+/// Une action du launcher vient de modifier quelque chose qu'on synchronise
+/// (mod, pack, shader, options, serveurs…) : l'instance part 3 s après la
+/// dernière action, sans attendre la prochaine partie. Les changements faits
+/// en jeu partent toujours à la fin de la partie, d'où rien pour une instance
+/// en cours. Mêmes conditions que `auto` (compte abonné, interrupteur).
+pub fn changed(app: tauri::AppHandle, instance_id: String) {
+    use tauri::Manager;
+    if instance_id.is_empty() {
+        return;
+    }
+    let ticket = {
+        let mut q = queued().lock().unwrap();
+        let n = q.entry(instance_id.clone()).or_insert(0);
+        *n += 1;
+        *n
+    };
+    // L'écran montre « Synchronisation… » tout de suite, pas 3 s plus tard.
+    let _ = app.emit("sync_status", ());
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(CHANGED_DELAY).await;
+        {
+            let mut q = queued().lock().unwrap();
+            if q.get(&instance_id) != Some(&ticket) {
+                return; // une action plus récente s'en charge
+            }
+            q.remove(&instance_id);
+        }
+        let state = app.state::<SharedState>().inner().clone();
+        let running = state.read().await.running_instances.contains(&instance_id);
+        if running {
+            let _ = app.emit("sync_status", ());
+            return;
+        }
+        auto(&state, &app, &instance_id, Prefer::Local).await;
+        // `auto` ne prévient pas s'il ne fait rien (synchro coupée) : l'écran
+        // doit quand même quitter « Synchronisation… ».
+        let _ = app.emit("sync_status", ());
+    });
+}
+
+/// Témoin posé en tête d'une commande qui modifie l'instance : quand la
+/// commande se termine, il prévient la synchro (`changed`). Une commande qui
+/// échoue le prévient aussi : la passe ne trouve alors rien à envoyer et
+/// s'arrête à un `GET` auquel le serveur répond 304.
+pub struct Changed {
+    app: tauri::AppHandle,
+    instance_id: String,
+}
+
+impl Changed {
+    pub fn new(app: &tauri::AppHandle, instance_id: &str) -> Self {
+        Self { app: app.clone(), instance_id: instance_id.to_string() }
+    }
+}
+
+impl Drop for Changed {
+    fn drop(&mut self) {
+        changed(self.app.clone(), std::mem::take(&mut self.instance_id));
+    }
+}
+
 // ── Commandes ────────────────────────────────────────────────────────────────
 
 /// Les mondes de l'instance (écran des sauvegardes).
@@ -582,7 +656,9 @@ pub async fn sync_overview(state: tauri::State<'_, SharedState>) -> Result<SyncO
     .await
     .map_err(|e| e.to_string())?;
     let issues = issues().lock().unwrap().clone();
-    let busy = busy().lock().unwrap().clone();
+    let mut busy = busy().lock().unwrap().clone();
+    // Modifiée à l'instant et sur le point de partir : déjà « en cours ».
+    busy.extend(queued().lock().unwrap().keys().cloned());
     let instances = rows
         .into_iter()
         .map(|(id, local)| InstanceSyncStatus {

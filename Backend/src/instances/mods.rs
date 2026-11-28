@@ -92,7 +92,8 @@ pub async fn mods_list(instance_id: String) -> Result<Vec<ModInfo>, String> {
 }
 
 #[tauri::command]
-pub async fn mods_toggle(instance_id: String, name: String) -> Result<ModInfo, String> {
+pub async fn mods_toggle(app: tauri::AppHandle, instance_id: String, name: String) -> Result<ModInfo, String> {
+    let _sync = crate::sync::push_pull::Changed::new(&app, &instance_id);
     let dir = instance_mods_dir(&instance_id);
     let from = dir.join(&name);
 
@@ -124,7 +125,8 @@ pub async fn mods_toggle(instance_id: String, name: String) -> Result<ModInfo, S
 }
 
 #[tauri::command]
-pub async fn mods_delete(instance_id: String, name: String) -> Result<(), String> {
+pub async fn mods_delete(app: tauri::AppHandle, instance_id: String, name: String) -> Result<(), String> {
+    let _sync = crate::sync::push_pull::Changed::new(&app, &instance_id);
     let dir = instance_mods_dir(&instance_id);
     let path = dir.join(&name);
 
@@ -149,6 +151,7 @@ pub async fn mods_install(
     url: String,
     filename: String,
 ) -> Result<ModInfo, String> {
+    let _sync = crate::sync::push_pull::Changed::new(&app, &instance_id);
     use futures::StreamExt;
     use tauri::Emitter;
 
@@ -304,10 +307,12 @@ fn mod_icon_blocking(path: &std::path::Path) -> Result<String, String> {
 
 #[tauri::command]
 pub async fn mods_upload(
+    app: tauri::AppHandle,
     instance_id: String,
     filename: String,
     data: Vec<u8>,
 ) -> Result<ModInfo, String> {
+    let _sync = crate::sync::push_pull::Changed::new(&app, &instance_id);
     let safe_name = std::path::Path::new(&filename)
         .file_name()
         .map(|n| n.to_string_lossy().to_string())

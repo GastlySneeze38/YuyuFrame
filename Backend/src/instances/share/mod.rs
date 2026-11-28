@@ -51,10 +51,10 @@ use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 use sha2::Sha512;
 
-use super::settings::agent_options::{agent_options_read, agent_options_write};
+use super::settings::agent_options::agent_options_read;
 use super::crud::{instance_dir, row_to_instance, user_id, Instance};
 use super::mods::sha1_cached;
-use super::settings::options::{mc_options_write, McOption};
+use super::settings::options::McOption;
 use super::settings::options_share::{from_text, keep_client, keep_game, to_text};
 use crate::db;
 use crate::security::safe_paths::{join_relative, safe_relative};

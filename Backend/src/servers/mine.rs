@@ -113,12 +113,14 @@ pub async fn servers_all(state: tauri::State<'_, SharedState>) -> Result<Vec<Ins
 /// (même adresse) : rien n'est dupliqué.
 #[tauri::command]
 pub async fn server_add(
+    app: tauri::AppHandle,
     state: tauri::State<'_, SharedState>,
     instance_id: String,
     name: String,
     address: String,
     resource_packs: Option<ResourcePacks>,
 ) -> Result<bool, String> {
+    let _sync = crate::sync::push_pull::Changed::new(&app, &instance_id);
     let dir = owned_dir(&state, &instance_id).await?;
     let ip = clean_address(&address)?;
     let server = SavedServer { name: clean_name(&name, &ip), ip, resource_packs: resource_packs.unwrap_or_default() };
@@ -126,7 +128,8 @@ pub async fn server_add(
 }
 
 #[tauri::command]
-pub async fn server_remove(state: tauri::State<'_, SharedState>, instance_id: String, address: String) -> Result<bool, String> {
+pub async fn server_remove(app: tauri::AppHandle, state: tauri::State<'_, SharedState>, instance_id: String, address: String) -> Result<bool, String> {
+    let _sync = crate::sync::push_pull::Changed::new(&app, &instance_id);
     let dir = owned_dir(&state, &instance_id).await?;
     launcher::remove_saved_server(&dir, address.trim())
 }
@@ -134,6 +137,7 @@ pub async fn server_remove(state: tauri::State<'_, SharedState>, instance_id: St
 /// Renomme un serveur et/ou change son adresse.
 #[tauri::command]
 pub async fn server_edit(
+    app: tauri::AppHandle,
     state: tauri::State<'_, SharedState>,
     instance_id: String,
     address: String,
@@ -141,6 +145,7 @@ pub async fn server_edit(
     new_address: String,
     resource_packs: Option<ResourcePacks>,
 ) -> Result<bool, String> {
+    let _sync = crate::sync::push_pull::Changed::new(&app, &instance_id);
     let dir = owned_dir(&state, &instance_id).await?;
     let ip = clean_address(&new_address)?;
     let server = SavedServer { name: clean_name(&new_name, &ip), ip, resource_packs: resource_packs.unwrap_or_default() };

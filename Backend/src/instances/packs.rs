@@ -164,7 +164,8 @@ pub async fn packs_icon(instance_id: String, kind: PackKind, name: String) -> Re
 }
 
 #[tauri::command]
-pub async fn packs_delete(instance_id: String, kind: PackKind, name: String) -> Result<(), String> {
+pub async fn packs_delete(app: tauri::AppHandle, instance_id: String, kind: PackKind, name: String) -> Result<(), String> {
+    let _sync = crate::sync::push_pull::Changed::new(&app, &instance_id);
     let dir = packs_dir(&instance_id, kind);
     let path = dir.join(safe_file_name(&name, ""));
     if !path.exists() {
@@ -185,6 +186,7 @@ pub async fn packs_install(
     url: String,
     filename: String,
 ) -> Result<PackInfo, String> {
+    let _sync = crate::sync::push_pull::Changed::new(&app, &instance_id);
     use futures::StreamExt;
     use tauri::Emitter;
 
@@ -250,10 +252,12 @@ pub async fn packs_install(
 /// coup, et un intrus parmi eux ne doit pas annuler les neuf autres.
 #[tauri::command]
 pub async fn packs_import_paths(
+    app: tauri::AppHandle,
     instance_id: String,
     kind: PackKind,
     paths: Vec<String>,
 ) -> Result<Vec<PackInfo>, String> {
+    let _sync = crate::sync::push_pull::Changed::new(&app, &instance_id);
     let dir = packs_dir(&instance_id, kind);
     tokio::fs::create_dir_all(&dir).await.map_err(|e| e.to_string())?;
 

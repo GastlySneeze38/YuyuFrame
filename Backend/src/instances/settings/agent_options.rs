@@ -227,9 +227,17 @@ pub async fn agent_options_read(instance_id: String) -> Result<Vec<McOption>, St
 /// qu'elle croit avoir écrit.
 #[tauri::command]
 pub async fn agent_options_write(
+    app: tauri::AppHandle,
     instance_id: String,
     changes: Vec<McOption>,
 ) -> Result<Vec<McOption>, String> {
+    let _sync = crate::sync::push_pull::Changed::new(&app, &instance_id);
+    write_client_options(instance_id, changes).await
+}
+
+/// Le travail d'`agent_options_write`, pour les appels internes (voir
+/// `options::write_options`).
+pub async fn write_client_options(instance_id: String, changes: Vec<McOption>) -> Result<Vec<McOption>, String> {
     let path = config_path(&instance_id);
     let current = match tokio::fs::read(&path).await {
         Ok(bytes) => decode_latin1(&bytes),

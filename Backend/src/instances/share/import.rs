@@ -173,13 +173,13 @@ pub async fn instance_share_import(
         }
     }
     if !pack.options.is_empty() {
-        if let Err(e) = mc_options_write(instance.id.clone(), pack.options.clone()).await {
+        if let Err(e) = crate::instances::settings::options::write_options(instance.id.clone(), pack.options.clone()).await {
             tracing::warn!("[Partage] options du jeu : {}", e);
             failed.push(OPTIONS_FILE.into());
         }
     }
     if !pack.client.is_empty() {
-        if let Err(e) = agent_options_write(instance.id.clone(), pack.client.clone()).await {
+        if let Err(e) = crate::instances::settings::agent_options::write_client_options(instance.id.clone(), pack.client.clone()).await {
             tracing::warn!("[Partage] options du client : {}", e);
             failed.push("options du client YuyuFrame".into());
         }

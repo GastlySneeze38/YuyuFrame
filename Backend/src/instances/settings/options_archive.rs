@@ -157,7 +157,8 @@ pub async fn instance_export_options(instance_id: String, path: String) -> Resul
 /// dans l'archive est laissé en place — une importation n'est pas une remise
 /// à zéro.
 #[tauri::command]
-pub async fn instance_import_options(instance_id: String, path: String) -> Result<u32, String> {
+pub async fn instance_import_options(app: tauri::AppHandle, instance_id: String, path: String) -> Result<u32, String> {
+    let _sync = crate::sync::push_pull::Changed::new(&app, &instance_id);
     let dir = instance_dir(&instance_id);
     tokio::task::spawn_blocking(move || {
         let bytes = std::fs::read(&path).map_err(|e| format!("Lecture du fichier : {e}"))?;

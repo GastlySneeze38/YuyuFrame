@@ -109,9 +109,18 @@ pub async fn mc_options_read(instance_id: String) -> Result<Vec<McOption>, Strin
 /// connaissait pas encore.
 #[tauri::command]
 pub async fn mc_options_write(
+    app: tauri::AppHandle,
     instance_id: String,
     changes: Vec<McOption>,
 ) -> Result<Vec<McOption>, String> {
+    let _sync = crate::sync::push_pull::Changed::new(&app, &instance_id);
+    write_options(instance_id, changes).await
+}
+
+/// Le travail de `mc_options_write`, pour les appels internes (import d'une
+/// instance partagée, lien d'options) qui préviennent la synchro eux-mêmes,
+/// ou pas du tout.
+pub async fn write_options(instance_id: String, changes: Vec<McOption>) -> Result<Vec<McOption>, String> {
     let path = options_path(&instance_id);
     let current = match tokio::fs::read_to_string(&path).await {
         Ok(content) => content,
@@ -233,7 +242,8 @@ pub async fn instance_export_settings(instance_id: String) -> Result<(), String>
 ///
 /// Rend `false` quand aucun modèle n'a été enregistré.
 #[tauri::command]
-pub async fn instance_apply_settings(instance_id: String) -> Result<bool, String> {
+pub async fn instance_apply_settings(app: tauri::AppHandle, instance_id: String) -> Result<bool, String> {
+    let _sync = crate::sync::push_pull::Changed::new(&app, &instance_id);
     copy_template(&instance_id, true).await
 }
 
