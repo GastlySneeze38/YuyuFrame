@@ -3,13 +3,14 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { useNavigate } from 'react-router-dom'
 import { api } from '@/api/client'
 import { useStorePick } from '@/stores/useStore'
-import type { Instance, SyncInstance } from '@/types'
+import type { Instance, SyncInstance, SyncUsage } from '@/types'
+import { formatBytes } from '@/lib/format'
 import { PremiumGate } from '@/components/ui/PremiumGate'
 import { InstanceSyncCard } from '@/components/sync/InstanceSyncCard'
 import { OrphanCloudCard } from '@/components/sync/OrphanCloudCard'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { ButtonSpinner } from '@/components/ui/ButtonSpinner'
-import { showError, showApiError } from '@/stores/useErrorToast'
+import { showError, showApiError, showNotice } from '@/stores/useErrorToast'
 import { isNetworkError } from '@/lib/apiError'
 import { SYNC_ENABLED, SYNC_FLAG } from '@/config/features'
 import { useFleet } from '@/stores/useFleet'
@@ -24,8 +25,10 @@ const COLLAPSE_ABOVE = 6
 
 function SyncContent() {
   const t = useT()
-  const { instances, yuyuSignedIn, isUltimate, addInstance } = useStorePick('instances', 'yuyuSignedIn', 'isUltimate', 'addInstance', 'yuyuPlan', 'yuyuPlanExpiresAt')
-  const userIsUltimate = isUltimate()
+  const { instances, yuyuSignedIn, addInstance } = useStorePick('instances', 'yuyuSignedIn', 'addInstance', 'yuyuPlan', 'yuyuPlanExpiresAt')
+  // Place occupée sur le compte : la config seule, quelques dizaines de Ko
+  // par instance, sur 600 Ko.
+  const [usage, setUsage] = useState<SyncUsage | null>(null)
 
   const [cloudInstances, setCloudInstances] = useState<SyncInstance[]>([])
   const [cloudLoading, setCloudLoading] = useState(false)
@@ -50,6 +53,12 @@ function SyncContent() {
       .catch((e) => { if (!isNetworkError(e)) showError(e) })
       .finally(() => setCloudLoading(false))
   }, [yuyuSignedIn])
+
+  // Relue à chaque changement de la liste : un envoi change la place prise.
+  useEffect(() => {
+    if (!yuyuSignedIn) return
+    api.sync.usage().then(setUsage).catch(() => {})
+  }, [yuyuSignedIn, cloudInstances])
 
   const handleCloudUpdate = (updated: SyncInstance) => {
     setCloudInstances((prev) => {
@@ -79,7 +88,8 @@ function SyncContent() {
     try {
       const newInstance = await api.instances.create(ci.instance_name, ci.mc_version, ci.loader, ci.ram_mb)
       addInstance(newInstance)
-      await api.sync.pull(ci.id, newInstance.id)
+      const outcome = await api.sync.pull(ci.id, newInstance.id)
+      showNotice(outcome.missing.length > 0 ? t('sync.missingAfter', { count: outcome.missing.length }) : t('sync.dataRestored'))
     } catch (e) { showApiError(e, t('common.serverUnreachable')) }
   }
 
@@ -198,7 +208,9 @@ function SyncContent() {
       )}
 
       <p className="mt-1 text-center text-[10px] text-[rgba(255,255,255,0.1)]">
-        {t('sync.quotaFooter', { quota: userIsUltimate ? 20 : 5 })}
+        {usage
+          ? t('sync.quotaFooter', { used: formatBytes(usage.used_bytes), max: formatBytes(usage.max_bytes) })
+          : t('sync.quotaFooterShort')}
       </p>
     </div>
   )

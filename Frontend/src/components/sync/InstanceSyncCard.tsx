@@ -52,9 +52,9 @@ export function InstanceSyncCard({
     unlistenRef.current = unlisten
 
     try {
-      const updated = await api.sync.push(instance.id)
-      onCloudUpdate(updated)
-      flash(t('sync.savedToCloud'))
+      const outcome = await api.sync.push(instance.id)
+      if (outcome.instance) onCloudUpdate(outcome.instance)
+      flash(outcome.missing.length > 0 ? t('sync.missingAfter', { count: outcome.missing.length }) : t('sync.savedToCloud'))
     } catch (e) {
       showApiError(e, t('common.serverUnreachable'))
     } finally {
@@ -76,8 +76,9 @@ export function InstanceSyncCard({
     unlistenRef.current = unlisten
 
     try {
-      await api.sync.pull(cloudEntry.id, instance.id)
-      flash(t('sync.dataRestored'))
+      const outcome = await api.sync.pull(cloudEntry.id, instance.id)
+      if (outcome.instance) onCloudUpdate(outcome.instance)
+      flash(outcome.missing.length > 0 ? t('sync.missingAfter', { count: outcome.missing.length }) : t('sync.dataRestored'))
     } catch (e) {
       showApiError(e, t('common.serverUnreachable'))
     } finally {

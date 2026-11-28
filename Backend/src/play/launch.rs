@@ -274,6 +274,10 @@ pub async fn launch_game(
         // Pas pour une partie de plus : la première écrit déjà dans les mondes.
         if !is_extra {
             crate::backup::commands::before_launch(&state_clone, &instance.id, &instance.name).await;
+            // Ce qui a été changé sur un autre appareil (le téléphone, par
+            // exemple) avant que le jeu ne lise sa config. Rien si l'instance
+            // n'a jamais été synchronisée ici ; jamais bloquant au-delà de 30 s.
+            crate::sync::push_pull::auto(&state_clone, &app, &instance.id, crate::sync::merge::Prefer::Remote).await;
         }
 
         let started_at = chrono::Utc::now().timestamp();
@@ -457,6 +461,15 @@ pub async fn launch_game(
             "running": false,
             "instance_id": &instance_id,
         }));
+
+        // Les réglages changés pendant la partie partent vers les autres
+        // appareils, en tâche de fond.
+        {
+            let (state, app, id) = (state_clone.clone(), app.clone(), instance_id.clone());
+            tauri::async_runtime::spawn(async move {
+                crate::sync::push_pull::auto(&state, &app, &id, crate::sync::merge::Prefer::Local).await;
+            });
+        }
 
         // La fenêtre a pu être fermée ou réduite au lancement : la partie
         // finie, elle revient. Le veilleur d'arrière-plan n'avait de raison

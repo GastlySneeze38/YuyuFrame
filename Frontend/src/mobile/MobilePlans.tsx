@@ -378,10 +378,7 @@ function PlanCard({ plan, current, onChoose }: { plan: PlanMeta; current: boolea
       <p className="rounded-xl border border-line-soft px-3.5 py-2.5 text-[13px] leading-relaxed text-txt-secondary">
         {plan.id === 'free'
           ? t('plans.quotaFree')
-          : t('plans.quotaLine', {
-              instances: plan.id === 'ultimate' ? '10' : t('plans.premiumSyncQuota'),
-              saves: plan.id === 'ultimate' ? '10' : '3',
-            })}
+          : t('plans.quotaLine', { instances: plan.id === 'ultimate' ? '10' : '4' })}
       </p>
       <ul className="flex flex-col gap-3">
         {plan.features.map((feat) => (

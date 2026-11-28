@@ -16,21 +16,18 @@ import { formatBytes, formatRelativeTime } from '@/lib/format'
 import { loaderColor } from '@/lib/loader'
 import { SNAP, listItemVariants, listVariants, press } from '@/lib/motion'
 import { useT } from '@/i18n'
+import { openExternal } from '@/lib/openExternal'
 import type { ReferencedMod, SyncDiff, SyncInstance as SyncInstanceType, SyncManifest, SyncProgress } from '@/types'
 
 /**
  * Une instance synchronisée, en détail.
  *
- * Le panneau dépliant ne pouvait montrer qu'un résumé, alors que le serveur
- * connaît chaque fichier : cette page ouvre la boîte. Deux choses y vivent que
- * le protocole par morceaux rendait possibles sans qu'on s'en serve :
+ * Le panneau dépliant ne montre qu'un résumé : cette page ouvre la boîte.
  *
- * - **l'arborescence** de ce qui est réellement stocké, avec le poids de
- *   chaque dossier — de quoi savoir ce qui remplit le quota ;
- * - **la comparaison** entre ce PC et le serveur, calculée sans rien
- *   transférer. On sait avant de cliquer que trois mods ont été ajoutés, un
- *   modifié, et que douze mégaoctets partiront — pas la taille des fichiers
- *   changés, mais celle des morceaux que le serveur n'a pas encore.
+ * - **la config** réellement stockée, fichier par fichier ;
+ * - **les mods, packs et shaders**, que le serveur ne stocke pas : d'où ils
+ *   se retéléchargent, et ce qu'il faudra remettre à la main ;
+ * - **la comparaison** entre ce PC et le serveur, calculée sans rien envoyer.
  */
 
 const KIND_STYLES: Record<string, string> = {
@@ -113,9 +110,12 @@ export default function SyncInstancePage() {
     setProgress({ phase: direction === 'push' ? 'uploading' : 'downloading', percent: 0, label: t('sync.starting') })
     const unlisten = await listen<SyncProgress>('sync_progress', (ev) => setProgress(ev.payload))
     try {
-      if (direction === 'push') await api.sync.push(local.id)
-      else await api.sync.pull(id, local.id)
-      showNotice(direction === 'push' ? t('sync.savedToCloud') : t('sync.dataRestored'))
+      const outcome = direction === 'push' ? await api.sync.push(local.id) : await api.sync.pull(id, local.id)
+      showNotice(
+        outcome.missing.length > 0
+          ? t('sync.missingAfter', { count: outcome.missing.length })
+          : direction === 'push' ? t('sync.savedToCloud') : t('sync.dataRestored'),
+      )
       setDiff(null)
       await load()
     } catch (e) {
@@ -272,30 +272,35 @@ export default function SyncInstancePage() {
   )
 }
 
-// ── Mods référencés ──────────────────────────────────────────────────────────
+// ── Mods, packs et shaders ───────────────────────────────────────────────────
+
+const SOURCE_LABEL: Record<ReferencedMod['source'], string> = {
+  modrinth: 'Modrinth',
+  curseforge: 'CurseForge',
+  horizon: 'Horizon',
+  unknown: '',
+}
 
 /**
- * Les mods que le serveur ne stocke pas.
- *
- * Ils ne sont plus dans l'arborescence depuis qu'ils voyagent en référence :
- * les cacher ferait mentir la page. Le poids affiché est celui qu'ils
- * occuperaient — c'est la place qu'on ne prend pas sur le quota.
+ * Les mods, packs et shaders : le serveur ne les stocke jamais, il garde de
+ * quoi les retélécharger. Ce qui ne peut pas l'être (inconnu de Modrinth,
+ * CurseForge et du registre d'Horizon, ou téléchargement refusé par son
+ * auteur) passe en tête : c'est ce qu'il faudra remettre à la main sur un
+ * autre appareil.
  */
 function ReferencedMods({ mods }: { mods: ReferencedMod[] }) {
   const t = useT()
   const [open, setOpen] = useState(false)
-  const saved = mods.reduce((sum, m) => sum + m.size, 0)
-  const disabled = mods.filter((m) => !m.enabled).length
+  const manual = mods.filter((m) => !m.automatic)
+  const automatic = mods.filter((m) => m.automatic)
+  const saved = automatic.reduce((sum, m) => sum + m.size, 0)
 
   return (
     <div className="flex flex-col gap-3 rounded-2xl border border-line bg-surface-1 p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <p className="text-[12.5px] font-semibold">{t('sync.referencedTitle', { count: mods.length })}</p>
-          <p className="mt-0.5 text-[11px] leading-relaxed text-txt-muted">
-            {t('sync.referencedText', { size: formatBytes(saved) })}
-            {disabled > 0 && ` · ${t('sync.referencedDisabled', { count: disabled })}`}
-          </p>
+          <p className="mt-0.5 text-[11px] leading-relaxed text-txt-muted">{t('sync.referencedText', { size: formatBytes(saved) })}</p>
         </div>
         <motion.button
           {...press}
@@ -305,6 +310,27 @@ function ReferencedMods({ mods }: { mods: ReferencedMod[] }) {
           {open ? t('sync.showLess') : t('sync.referencedSee')}
         </motion.button>
       </div>
+
+      {manual.length > 0 && (
+        <div className="flex flex-col gap-1.5 rounded-xl border border-warning/25 bg-warning/[0.06] px-3 py-2.5">
+          <p className="text-[11.5px] font-semibold text-warning">{t('sync.manualTitle', { count: manual.length })}</p>
+          <p className="text-[11px] leading-relaxed text-txt-muted">{t('sync.manualText')}</p>
+          <div className="flex flex-col">
+            {manual.map((m) => (
+              <div key={`${m.folder}/${m.file}`} className="flex items-center gap-2 py-0.5">
+                <span className="min-w-0 flex-1 truncate font-mono text-[10.5px] text-txt-secondary">{m.folder}/{m.file}</span>
+                {m.page_url ? (
+                  <button onClick={() => openExternal(m.page_url!)} className="shrink-0 text-[10.5px] font-semibold text-accent-text hover:underline">
+                    {t('sync.manualOpen', { source: SOURCE_LABEL[m.source] })}
+                  </button>
+                ) : (
+                  <span className="shrink-0 text-[10px] text-txt-muted">{t('sync.unknownSource')}</span>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <AnimatePresence initial={false}>
         {open && (
@@ -316,12 +342,13 @@ function ReferencedMods({ mods }: { mods: ReferencedMod[] }) {
             className="overflow-hidden"
           >
             <div className="max-h-64 overflow-y-auto border-t border-line-soft pt-2">
-              {mods.map((m) => (
-                <div key={m.file} className="flex items-center gap-2 px-1 py-1">
+              {automatic.map((m) => (
+                <div key={`${m.folder}/${m.file}`} className="flex items-center gap-2 px-1 py-1">
                   <span className={`min-w-0 flex-1 truncate font-mono text-[10.5px] ${m.enabled ? 'text-txt-secondary' : 'text-txt-muted line-through'}`}>
-                    {m.file}
+                    {m.folder}/{m.file}
                   </span>
-                  <span className="shrink-0 text-[10px] tabular-nums text-txt-muted">{formatBytes(m.size)}</span>
+                  <span className="shrink-0 text-[10px] text-txt-muted">{SOURCE_LABEL[m.source]}</span>
+                  <span className="w-14 shrink-0 text-right text-[10px] tabular-nums text-txt-muted">{formatBytes(m.size)}</span>
                 </div>
               ))}
             </div>

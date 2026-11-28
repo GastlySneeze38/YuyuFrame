@@ -99,23 +99,25 @@ pub async fn delete(state: &SharedState, path: &str) -> ApiResult<Value> {
 
 // ── Corps binaires ───────────────────────────────────────────────────────────
 //
-// Les morceaux de la sync et des sauvegardes ne sont pas du JSON : ils
-// partent et reviennent tels quels, par paquets de 16 Mio. Ils passent par
-// les mêmes garde-fous que le reste (jeton valide, rafraîchissement, un seul
-// nouvel essai) — un envoi de plusieurs minutes traverse forcément une
-// expiration de jeton, et c'est exactement le cas qu'on ne veut pas gérer à
-// la main dans chaque appelant.
+// Le bloc de la cloud sync n'est pas du JSON : il part et revient tel quel.
+// Il passe par les mêmes garde-fous que le reste (jeton valide,
+// rafraîchissement, un seul nouvel essai).
 
-/// Envoie un corps binaire brut. Le délai est propre à l'appel : un morceau
-/// de 16 Mio sur une connexion lente dépasse largement les 30 secondes du
-/// client partagé.
-pub async fn put_bytes(state: &SharedState, path: &str, body: Vec<u8>, timeout: std::time::Duration) -> ApiResult<()> {
+/// Envoie un corps binaire brut et lit la réponse JSON.
+pub async fn put_bytes(
+    state: &SharedState,
+    path: &str,
+    query: &[(&str, String)],
+    body: Vec<u8>,
+    timeout: std::time::Duration,
+) -> ApiResult<Value> {
     let mut token = valid_access_token(state).await?;
 
     for attempt in 0..2 {
         let client = state.read().await.http.clone();
         let resp = client
             .put(format!("{}{path}", base()))
+            .query(query)
             .bearer_auth(&token)
             .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
             .timeout(timeout)
@@ -125,7 +127,7 @@ pub async fn put_bytes(state: &SharedState, path: &str, body: Vec<u8>, timeout: 
             .map_err(ApiError::network)?;
 
         if resp.status().is_success() {
-            return Ok(());
+            return resp.json().await.map_err(ApiError::network);
         }
         let e = ApiError::from_response(resp).await;
         if attempt == 0 && e.is_expired_access() {
@@ -140,8 +142,14 @@ pub async fn put_bytes(state: &SharedState, path: &str, body: Vec<u8>, timeout: 
     unreachable!("la boucle rend la main aux deux tours")
 }
 
-/// Récupère un corps binaire brut.
-pub async fn get_bytes(state: &SharedState, path: &str, timeout: std::time::Duration) -> ApiResult<Vec<u8>> {
+/// Récupère un corps binaire brut, avec la valeur d'un en-tête de la réponse
+/// (la révision d'un bloc de sync). Un 204 rend un corps vide.
+pub async fn get_bytes(
+    state: &SharedState,
+    path: &str,
+    header: &str,
+    timeout: std::time::Duration,
+) -> ApiResult<(Vec<u8>, Option<String>)> {
     let mut token = valid_access_token(state).await?;
 
     for attempt in 0..2 {
@@ -155,7 +163,9 @@ pub async fn get_bytes(state: &SharedState, path: &str, timeout: std::time::Dura
             .map_err(ApiError::network)?;
 
         if resp.status().is_success() {
-            return resp.bytes().await.map(|b| b.to_vec()).map_err(ApiError::network);
+            let value = resp.headers().get(header).and_then(|v| v.to_str().ok()).map(str::to_string);
+            let body = resp.bytes().await.map(|b| b.to_vec()).map_err(ApiError::network)?;
+            return Ok((body, value));
         }
         let e = ApiError::from_response(resp).await;
         if attempt == 0 && e.is_expired_access() {

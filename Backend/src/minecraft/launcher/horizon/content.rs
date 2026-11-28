@@ -612,6 +612,46 @@ fn plain_name(name: &str) -> bool {
     !name.is_empty() && !name.contains(['/', '\\', ':']) && name != "." && name != ".." && !name.starts_with('.')
 }
 
+// ── Pour la cloud sync (`crate::sync::refs`) ─────────────────────────────────
+
+/// Projet et version du registre de chaque fichier, par SHA-256 : la sync
+/// décrit un fichier Horizon par là au lieu de l'envoyer. Vide si le registre
+/// ne répond pas — le fichier sera alors noté « non reconnu ».
+pub(crate) async fn identify(sha256: &[String]) -> HashMap<String, (String, String)> {
+    let mut out = HashMap::new();
+    if sha256.is_empty() {
+        return out;
+    }
+    let Ok(index) = index(true).await else { return out };
+    for project in index.projects.iter().filter(|p| OFFERED.contains(&p.kind.as_str())) {
+        for version in &project.versions {
+            if let Some(hash) = sha256.iter().find(|h| h.eq_ignore_ascii_case(&version.file.sha256)) {
+                out.insert(hash.clone(), (project.id.clone(), version.version.clone()));
+            }
+        }
+    }
+    out
+}
+
+/// Télécharge et vérifie le fichier d'une version du registre, avec les mêmes
+/// contrôles qu'une installation depuis l'écran Mods. Rend ses octets.
+pub(crate) async fn fetch_version(app: &tauri::AppHandle, project_id: &str, version: &str) -> Result<Vec<u8>> {
+    let index = index(true).await?;
+    let project = index
+        .projects
+        .iter()
+        .find(|p| p.id == project_id && OFFERED.contains(&p.kind.as_str()))
+        .ok_or_else(|| anyhow!("« {project_id} » n'est plus dans le registre d'Horizon"))?;
+    let chosen = project
+        .versions
+        .iter()
+        .find(|v| v.version == version)
+        .ok_or_else(|| anyhow!("{} {version} n'est plus dans le registre d'Horizon", project.name))?;
+    let bytes = fetch_checked(app, &index, project, chosen).await?;
+    check_contents(project, chosen, &bytes)?;
+    Ok(bytes)
+}
+
 /// Télécharge et vérifie le fichier d'une version ; rend ses octets.
 async fn fetch_checked(app: &tauri::AppHandle, index: &Index, project: &Project, version: &Version) -> Result<Vec<u8>> {
     use futures::StreamExt;

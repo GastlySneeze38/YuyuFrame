@@ -459,10 +459,7 @@ function PlanColumn({ plan, current, onChoose }: { plan: PlanMeta; current: bool
       <p className="rounded-lg border border-line-soft px-3 py-2 text-[11px] leading-relaxed text-txt-muted">
         {plan.id === 'free'
           ? t('plans.quotaFree')
-          : t('plans.quotaLine', {
-              instances: plan.id === 'ultimate' ? '10' : t('plans.premiumSyncQuota'),
-              saves: plan.id === 'ultimate' ? '10' : '3',
-            })}
+          : t('plans.quotaLine', { instances: plan.id === 'ultimate' ? '10' : '4' })}
       </p>
 
       <motion.ul

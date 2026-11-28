@@ -1,14 +1,5 @@
-//! Formes partagées par les écrans de synchronisation.
-//!
-//! Ce fichier portait tout l'ancien protocole : construction d'un zip de
-//! l'instance, résolution des mods chez Modrinth pour n'envoyer que des
-//! références, extraction à l'arrivée. Le passage au protocole par morceaux
-//! (2026-09-21) l'a rendu inutile — les morceaux adressés par empreinte font
-//! mieux et plus simplement ce que la déduplication par référence Modrinth
-//! tentait d'approcher : un mod déjà connu du serveur ne repart pas, qu'il
-//! vienne de Modrinth, de CurseForge ou d'un fichier posé à la main.
-//!
-//! Ne restent que les types que le frontend lit, et la taille d'un dossier.
+//! Formes partagées par les écrans de synchronisation, et la taille d'un
+//! dossier.
 
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -24,17 +15,16 @@ pub struct SyncInstance {
     pub mc_version: String,
     pub loader: String,
     pub ram_mb: i32,
-    /// Toujours 0 depuis que les mondes relèvent du backup ; gardé parce que
-    /// le serveur l'envoie encore et qu'un ancien envoi peut en avoir.
-    #[serde(default)]
-    pub save_count: i32,
-    #[serde(default)]
-    pub save_names: Vec<String>,
     /// Augmente à chaque envoi validé — c'est elle qui détecte un conflit
-    /// entre deux PC.
+    /// entre deux appareils.
     pub revision: i64,
+    /// Taille de la config compressée : ce qui compte dans la place du compte.
     pub total_bytes: i64,
+    /// Fichiers de config + mods, packs et shaders.
     pub file_count: i32,
+    /// Éléments à retélécharger à la main.
+    #[serde(default)]
+    pub missing_count: i32,
     /// RFC 3339.
     pub updated_at: String,
 }

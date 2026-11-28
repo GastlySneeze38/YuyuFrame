@@ -647,7 +647,7 @@ function FeatureList() {
   const t = useT()
   const navigate = useNavigate()
   const rows = [
-    { title: t('home.features.syncTitle'), soon: true, path: null },
+    { title: t('home.features.syncTitle'), soon: false, path: '/sync' },
     { title: t('home.features.statsTitle'), soon: false, path: '/stats' },
     { title: t('home.features.proTitle'), soon: false, path: null },
   ]

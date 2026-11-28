@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last updated: 7 November 2026**
+**Last updated: 28 November 2026**
 
 ## 1. Who we are
 
@@ -36,7 +36,7 @@ A YuyuFrame account is optional: the launcher installs and starts Minecraft with
 
 **Subscription and payment.** Paid plans are billed through Stripe or Lemon Squeezy. You enter your payment details on their hosted page; YuyuFrame servers never receive your card number. We receive a signed notification saying which plan was bought, for which account, and the amount, and we keep it in a billing journal.
 
-**Cloud sync (paid plans, opt-in).** If you use cloud sync, the instance data you choose to send (configuration files, the save folders you select, and the list of installed mods) is uploaded to our servers so it can be restored on another computer. We do not inspect its contents beyond what is needed to run the feature.
+**Cloud sync (paid plans, opt-in).** If you sync an instance, its configuration is uploaded to our servers so it can be used on your other devices: the game and mod settings (`options.txt`, the `config` folder, shader settings, the settings of the built-in client) and your list of saved servers (names and addresses, without their icons). Mods, resource packs and shaders are never uploaded: only their name, size and fingerprint, and where to download them again (Modrinth, CurseForge or the Horizon registry). Worlds are never uploaded. An instance you synced is then synced again on its own before and after each game on that device. We do not inspect this data beyond what is needed to run the feature.
 
 **Usage statistics.** The launcher sends anonymous usage events (for example: launcher started, instance created, content installed, game launched) to PostHog, hosted in the European Union. They carry the installation identifier, the launcher version and the operating system, not your username or your e-mail address. You can turn them off at any time in the launcher settings.
 

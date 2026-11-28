@@ -182,6 +182,25 @@ fn edit_list(
     Ok(true)
 }
 
+/// `servers.dat` sans les icônes des serveurs : une image par serveur, qui
+/// fait l'essentiel du poids du fichier et que le jeu redemande au premier
+/// affichage de la liste. C'est ce que la cloud sync envoie. `None` si le
+/// contenu n'est pas un `servers.dat` lisible.
+pub fn servers_without_icons(bytes: &[u8]) -> Option<Vec<u8>> {
+    use fastnbt::Value;
+
+    let mut root = fastnbt::from_bytes::<Value>(bytes).ok()?;
+    let Value::Compound(fields) = &mut root else { return None };
+    if let Some(Value::List(entries)) = fields.get_mut("servers") {
+        for entry in entries {
+            if let Value::Compound(c) = entry {
+                c.remove("icon");
+            }
+        }
+    }
+    fastnbt::to_bytes(&root).ok()
+}
+
 /// L'adresse d'une entrée de `servers.dat`, en minuscules (comparaison).
 fn entry_ip(entry: &fastnbt::Value) -> Option<String> {
     match entry {

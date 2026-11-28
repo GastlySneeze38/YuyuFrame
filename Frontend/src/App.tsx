@@ -156,6 +156,7 @@ const MobileYuyuAccount = lazy(() => import('@/mobile/MobileYuyuAccount'))
 const MobilePlans = lazy(() => import('@/mobile/MobilePlans'))
 const MobileMissions = lazy(() => import('@/mobile/tools/MobileMissions').then((m) => ({ default: m.MobileMissions })))
 const MobileSeasonPass = lazy(() => import('@/mobile/tools/MobileMissions').then((m) => ({ default: m.MobileSeasonPass })))
+const MobileSync = lazy(() => import('@/mobile/tools/MobileSync'))
 /** Onglets du téléphone gardés montés une fois visités (mobile/KeptTabs) : les
  *  destinations principales du menu, `MOBILE_TABS`. Mêmes pages que leurs
  *  routes plus bas. */
@@ -961,7 +962,7 @@ export default function App() {
                 sont plus dans la barre de l'accueil, mais dans /features. */}
             {/* La sync est payante : c'est le Rust qui tranche (PlanGate),
                 pas le plan affiché par le store. */}
-            <Route path="/sync" element={<PlanGate feature="sync"><Sync /></PlanGate>} />
+            <Route path="/sync" element={<PlanGate feature="sync">{mobile ? <MobileSync /> : <Sync />}</PlanGate>} />
             <Route path="/features" element={<Features />} />
             {/* Skins : pas de garde de plan, et pas d'écran séparé par type de
                 compte — Microsoft et hors ligne se gèrent au même endroit,

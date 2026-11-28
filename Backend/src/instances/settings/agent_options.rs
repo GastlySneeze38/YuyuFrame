@@ -48,7 +48,7 @@ fn module_config_dir() -> std::path::PathBuf {
 /// Le nom du fichier est le dossier de l'instance, pas un identifiant à part :
 /// l'agent n'a pas d'autre information, il prend le dernier segment de son
 /// répertoire de travail (voir `HudConfigStore.computeConfigPath`).
-fn config_path(instance_id: &str) -> std::path::PathBuf {
+pub(crate) fn config_path(instance_id: &str) -> std::path::PathBuf {
     module_config_dir().join(format!("{}.properties", instance_id))
 }
 

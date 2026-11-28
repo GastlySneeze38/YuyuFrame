@@ -1,69 +1,298 @@
-//! Synchronisation d'une instance entre plusieurs PC.
+//! Synchronisation de la config d'une instance entre appareils (PC, téléphone).
 //!
-//! Réécrite le 2026-09-21 sur le protocole par morceaux de `/v1/sync`. Avant,
-//! le launcher compressait toute l'instance dans un zip et l'envoyait d'un
-//! bloc : la moindre coupure repartait de zéro, et un modpack de 2 Gio
-//! saturait le serveur à chaque petit changement. Maintenant seuls les
-//! morceaux que le serveur n'a pas encore partent — changer un mod envoie ce
-//! mod, pas l'instance.
+//! Refonte du 2026-11-28 (`crate::sync::doc`) : seule la config part, le
+//! contenu est décrit pour être retéléchargé. Envoyer et récupérer font la même
+//! chose — relire le serveur, fusionner réglage par réglage avec ce qui est sur
+//! le disque (`crate::sync::merge`), appliquer, renvoyer si besoin — et ne
+//! diffèrent que par le côté qui gagne un vrai conflit.
 //!
-//! **Les mondes ne sont pas synchronisés.** C'est une décision, pas un oubli :
-//! deux PC sur lesquels on a joué donnent deux versions d'un même monde, et
-//! aucune fusion n'a de sens. Les mondes relèvent du backup (voir
-//! `crate::backup`), qui empile des versions datées au lieu de prétendre
-//! réconcilier.
+//! Chaque appareil garde, dans l'instance, la dernière version synchronisée
+//! (`BASE_FILE`) : c'est elle qui permet de savoir qui a changé quoi.
 //!
-//! Aucun jeton n'est manipulé ici : tout passe par `crate::server`, qui
-//! rafraîchit de lui-même — indispensable sur un envoi qui dure plus de
-//! quinze minutes.
+//! Une instance déjà synchronisée sur cet appareil l'est aussi toute seule :
+//! avant chaque lancement (pour prendre ce qui a été changé ailleurs, depuis
+//! le téléphone par exemple) et à la fin de la partie (`auto`).
+//!
+//! **Les mondes ne sont jamais synchronisés** : deux appareils sur lesquels
+//! on a joué donnent deux versions d'un même monde, qu'aucune fusion ne
+//! réconcilie. Les sauvegardes (`crate::backup`) restent sur le PC.
 
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::Emitter;
 
-use crate::instances::crud::instance_dir;
 use super::archive::{dir_size, SaveInfo, SyncInstance, SyncProgressEvent};
+use crate::instances::crud::instance_dir;
 use crate::server as api;
 use crate::state::SharedState;
-use crate::sync::chunks::{self, FileEntry, Manifest, Progress};
+use crate::sync::config::{self, Skipped};
+use crate::sync::doc::{ContentRef, Origin, SyncDoc};
+use crate::sync::merge::{self, Prefer};
+use crate::sync::refs;
 
-/// Ce qui part dans la sync. Volontairement court : la configuration d'un
-/// modpack et ses mods, rien d'autre. `.yuyuframe` porte le document des mods
-/// référencés (voir `crate::sync::mods`).
-const SYNCED: [&str; 5] = ["mods", "config", "resourcepacks", "shaderpacks", ".yuyuframe"];
-
-/// Jamais synchronisé, même à l'intérieur d'un dossier ci-dessus : ce sont
-/// des fichiers que chaque PC régénère, et qui changent à chaque lancement.
-const NEVER: [&str; 5] = ["logs", "crash-reports", "cache", ".git", "natives"];
+/// Même valeur que `ACCOUNT_MAX` côté serveur.
+const ACCOUNT_MAX: usize = 600 * 1024;
+const STATE_FILE: &str = ".yuyuframe/sync.json";
+const BASE_FILE: &str = ".yuyuframe/sync-base.bin";
+const LINK_FILE: &str = ".yuyuframe/sync-link.json";
+const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+/// Envois retentés quand un autre appareil a envoyé entre-temps.
+const ATTEMPTS: usize = 3;
 
 fn progress(app: &tauri::AppHandle, phase: &str, percent: u8, label: String) {
     let _ = app.emit("sync_progress", SyncProgressEvent { phase: phase.into(), percent, label });
 }
 
-/// Pourcentage d'un transfert, borné à 99 : le 100 est réservé à la fin
-/// réelle, pas à la fin de l'envoi des octets.
-fn percent_of(p: Progress) -> u8 {
-    if p.total_bytes <= 0 {
-        return 99;
-    }
-    ((p.done_bytes * 99) / p.total_bytes).clamp(0, 99) as u8
+// ── État local ───────────────────────────────────────────────────────────────
+
+/// Ce que cet appareil sait de la synchronisation d'une instance.
+#[derive(Serialize, Deserialize, Default, Clone)]
+struct LocalState {
+    sync_id: i64,
+    revision: i64,
+    /// Mods, packs et shaders du bloc absents de cet appareil (inconnus, ou
+    /// impossibles à retélécharger) : gardés dans le bloc, sinon l'appareil
+    /// les ferait disparaître des autres en renvoyant.
+    #[serde(default)]
+    missing: Vec<ContentRef>,
 }
 
-fn human(bytes: i64) -> String {
-    const UNITS: [&str; 4] = ["o", "Ko", "Mo", "Go"];
-    let mut value = bytes as f64;
-    let mut unit = 0;
-    while value >= 1024.0 && unit < UNITS.len() - 1 {
-        value /= 1024.0;
-        unit += 1;
+fn load_state(root: &Path, sync_id: i64) -> (LocalState, Option<SyncDoc>) {
+    let state: Option<LocalState> = std::fs::read(root.join(STATE_FILE)).ok().and_then(|d| serde_json::from_slice(&d).ok());
+    match state {
+        Some(s) if s.sync_id == sync_id => {
+            let base = std::fs::read(root.join(BASE_FILE)).ok().and_then(|d| SyncDoc::decode(&d).ok());
+            (s, base)
+        }
+        _ => (LocalState { sync_id, ..Default::default() }, None),
     }
-    format!("{value:.1} {}", UNITS[unit])
 }
 
-// ── Lecture ──────────────────────────────────────────────────────────────────
+fn save_state(root: &Path, state: &LocalState, base: &[u8]) -> std::io::Result<()> {
+    std::fs::create_dir_all(root.join(".yuyuframe"))?;
+    std::fs::write(root.join(BASE_FILE), base)?;
+    std::fs::write(root.join(STATE_FILE), serde_json::to_vec_pretty(state)?)
+}
 
-/// Les mondes de l'instance. Toujours là malgré la sortie des mondes du
-/// périmètre : c'est le backup qui s'en sert désormais pour proposer quoi
-/// sauvegarder.
+fn synced_id(root: &Path) -> Option<i64> {
+    let state: LocalState = serde_json::from_slice(&std::fs::read(root.join(STATE_FILE)).ok()?).ok()?;
+    Some(state.sync_id)
+}
+
+// ── Serveur ──────────────────────────────────────────────────────────────────
+
+async fn fetch_remote(state: &SharedState, sync_id: i64) -> Result<(Option<SyncDoc>, i64), String> {
+    let (bytes, revision) = api::get_bytes(state, &format!("/sync/instances/{sync_id}/payload"), "x-sync-revision", TIMEOUT)
+        .await
+        .map_err(String::from)?;
+    let revision = revision.and_then(|r| r.parse().ok()).unwrap_or(0);
+    if bytes.is_empty() {
+        return Ok((None, revision));
+    }
+    Ok((Some(SyncDoc::decode(&bytes)?), revision))
+}
+
+enum Sent {
+    Done(Value),
+    Conflict,
+}
+
+async fn send(state: &SharedState, sync_id: i64, base_revision: i64, doc: &SyncDoc, bytes: Vec<u8>) -> Result<Sent, String> {
+    let query = [
+        ("base_revision", base_revision.to_string()),
+        ("items", doc.items().to_string()),
+        ("missing", doc.manual().to_string()),
+    ];
+    match api::put_bytes(state, &format!("/sync/instances/{sync_id}/payload"), &query, bytes, TIMEOUT).await {
+        Ok(v) => Ok(Sent::Done(v)),
+        Err(e) if e.code == "conflict" => Ok(Sent::Conflict),
+        Err(e) => Err(String::from(e)),
+    }
+}
+
+/// Le message quand la config dépasse la place du compte : les plus gros
+/// fichiers, pour savoir quoi alléger.
+fn too_big(doc: &SyncDoc, size: usize) -> String {
+    let mut biggest: Vec<(&String, usize)> = doc.files.iter().map(|(p, d)| (p, d.len())).collect();
+    biggest.sort_by(|a, b| b.1.cmp(&a.1));
+    let names: Vec<String> = biggest.iter().take(3).map(|(p, s)| format!("{p} ({} Ko)", s / 1024)).collect();
+    format!(
+        "La config de cette instance pèse {} Ko compressée, la place du compte est de {} Ko. Les plus gros fichiers : {}",
+        size / 1024,
+        ACCOUNT_MAX / 1024,
+        names.join(", ")
+    )
+}
+
+// ── Lire et appliquer ────────────────────────────────────────────────────────
+
+async fn local_doc(
+    state: &SharedState,
+    root: &Path,
+    instance_id: &str,
+    previous: Option<&SyncDoc>,
+    missing: &[ContentRef],
+) -> Result<(SyncDoc, Vec<Skipped>), String> {
+    let (files, skipped) = {
+        let (root, id) = (root.to_path_buf(), instance_id.to_string());
+        tokio::task::spawn_blocking(move || config::read_config(&root, &id)).await.map_err(|e| e.to_string())?
+    };
+    let mut doc = SyncDoc { files, refs: BTreeMap::new() };
+    for r in refs::describe(state, root, previous).await? {
+        doc.refs.insert(r.key(), r);
+    }
+    // Ce qui n'a pas pu être posé ici reste dans le bloc.
+    for r in missing {
+        doc.refs.entry(r.key()).or_insert_with(|| r.clone());
+    }
+    Ok((doc, skipped))
+}
+
+/// Écrit sur le disque ce qui distingue `merged` de `local`. Rend ce qui n'a
+/// pas pu être posé.
+async fn apply(app: &tauri::AppHandle, root: &Path, instance_id: &str, local: &SyncDoc, merged: &SyncDoc) -> Result<Vec<ContentRef>, String> {
+    {
+        let (root, id, local, merged) = (root.to_path_buf(), instance_id.to_string(), local.clone(), merged.clone());
+        tokio::task::spawn_blocking(move || -> std::io::Result<()> {
+            let paths: BTreeSet<&String> = local.files.keys().chain(merged.files.keys()).collect();
+            for path in paths {
+                let wanted = merged.files.get(path);
+                if wanted != local.files.get(path) {
+                    config::write_config(&root, &id, path, wanted.map(Vec::as_slice))?;
+                }
+            }
+            // Retiré sur un autre appareil : retiré ici. Jamais un dossier
+            // (pack décompressé), et seulement le fichier qu'on connaît.
+            for (key, r) in &local.refs {
+                if merged.refs.contains_key(key) || !refs::present(&root, r) {
+                    continue;
+                }
+                if let Some(path) = config::content_path(&root, &r.folder, &r.file) {
+                    if path.is_file() {
+                        std::fs::remove_file(path)?;
+                    }
+                }
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("Écriture dans l'instance impossible : {e}"))?;
+    }
+
+    let wanted: Vec<ContentRef> = merged.refs.values().cloned().collect();
+    let app_progress = app.clone();
+    let report = move |done: usize, total: usize, file: &str| {
+        if total > 0 {
+            let percent = (20 + done * 75 / total).min(95) as u8;
+            progress(&app_progress, "installing_mods", percent, format!("Téléchargement — {done}/{total} · {file}"));
+        }
+    };
+    refs::install(app, root, &wanted, &report).await;
+    let root = root.to_path_buf();
+    Ok(wanted.into_iter().filter(|r| !refs::present(&root, r)).collect())
+}
+
+/// Ce qu'une synchronisation a fait.
+#[derive(Serialize, Clone)]
+pub struct SyncOutcome {
+    pub instance: Option<SyncInstance>,
+    /// Ce qui manque encore sur cet appareil : à retélécharger à la main.
+    pub missing: Vec<String>,
+    /// Fichiers de config trop gros pour partir.
+    pub skipped: Vec<Skipped>,
+}
+
+async fn remote_instance(state: &SharedState, sync_id: i64) -> Result<Option<SyncInstance>, String> {
+    let value = api::get(state, "/sync/instances", &[]).await.map_err(String::from)?;
+    let list: Vec<SyncInstance> = serde_json::from_value(value).map_err(|e| e.to_string())?;
+    Ok(list.into_iter().find(|i| i.id == sync_id))
+}
+
+/// Une synchronisation complète d'une instance avec son entrée du serveur.
+async fn run(state: &SharedState, app: &tauri::AppHandle, instance_id: &str, sync_id: i64, prefer: Prefer) -> Result<SyncOutcome, String> {
+    let root = instance_dir(instance_id);
+    tokio::fs::create_dir_all(&root).await.map_err(|e| e.to_string())?;
+    let (local_state, base) = {
+        let root = root.clone();
+        tokio::task::spawn_blocking(move || load_state(&root, sync_id)).await.map_err(|e| e.to_string())?
+    };
+
+    for _ in 0..ATTEMPTS {
+        progress(app, "comparing", 5, "Lecture du serveur…".into());
+        let (remote, revision) = fetch_remote(state, sync_id).await?;
+        if remote.is_none() && prefer == Prefer::Remote {
+            return Err("Cette instance n'a encore rien de synchronisé.".into());
+        }
+
+        progress(app, "scanning", 10, "Identification des mods, packs et shaders…".into());
+        let (local, skipped) = local_doc(state, &root, instance_id, base.as_ref().or(remote.as_ref()), &local_state.missing).await?;
+        let empty = SyncDoc::default();
+        let merged = merge::merge(base.as_ref(), &local, remote.as_ref().unwrap_or(&empty), prefer);
+
+        let missing = apply(app, &root, instance_id, &local, &merged).await?;
+        let bytes = merged.encode()?;
+
+        let (instance, revision) = if remote.as_ref() != Some(&merged) {
+            if bytes.len() > ACCOUNT_MAX {
+                return Err(too_big(&merged, bytes.len()));
+            }
+            progress(app, "uploading", 97, "Envoi de la config…".into());
+            match send(state, sync_id, revision, &merged, bytes.clone()).await? {
+                Sent::Done(v) => {
+                    let instance: SyncInstance = serde_json::from_value(v).map_err(|e| e.to_string())?;
+                    let revision = instance.revision;
+                    (Some(instance), revision)
+                }
+                Sent::Conflict => {
+                    // Un autre appareil vient d'envoyer : ce qu'on a appliqué
+                    // est sur le disque, on refusionne avec sa version.
+                    continue;
+                }
+            }
+        } else {
+            (remote_instance(state, sync_id).await?, revision)
+        };
+
+        {
+            let (root, s) = (root.clone(), LocalState { sync_id, revision, missing: missing.clone() });
+            tokio::task::spawn_blocking(move || save_state(&root, &s, &bytes))
+                .await
+                .map_err(|e| e.to_string())?
+                .map_err(|e| format!("État de synchronisation non enregistré : {e}"))?;
+        }
+        progress(app, "done", 100, if missing.is_empty() { "Instance synchronisée".into() } else { format!("Instance synchronisée — {} à retélécharger à la main", missing.len()) });
+        return Ok(SyncOutcome { instance, missing: missing.iter().map(ContentRef::key).collect(), skipped });
+    }
+    Err("Un autre appareil envoie en même temps : réessaie dans un instant".into())
+}
+
+/// Synchronise sans rien demander une instance déjà synchronisée sur cet
+/// appareil : avant un lancement (`Prefer::Remote`, pour prendre ce qui a
+/// changé ailleurs) et après la partie (`Prefer::Local`). Ne fait rien sans
+/// compte abonné ni réseau, et n'interrompt jamais rien.
+pub async fn auto(state: &SharedState, app: &tauri::AppHandle, instance_id: &str, prefer: Prefer) {
+    let root = instance_dir(instance_id);
+    let signed_in = state.read().await.current_yuyu_user_id().is_some();
+    if !signed_in {
+        return;
+    }
+    if let Some(sync_id) = synced_id(&root) {
+        match tokio::time::timeout(std::time::Duration::from_secs(30), run(state, app, instance_id, sync_id, prefer)).await {
+            Ok(Ok(_)) => tracing::info!("[Sync] {instance_id} synchronisée ({prefer:?})"),
+            Ok(Err(e)) => tracing::info!("[Sync] {instance_id} non synchronisée : {e}"),
+            Err(_) => tracing::info!("[Sync] {instance_id} : délai dépassé, synchronisation remise à plus tard"),
+        }
+    }
+    link_auto(state, &root, prefer).await;
+}
+
+// ── Commandes ────────────────────────────────────────────────────────────────
+
+/// Les mondes de l'instance (écran des sauvegardes).
 #[tauri::command]
 pub async fn sync_list_saves(instance_id: String) -> Result<Vec<SaveInfo>, String> {
     let saves_dir = instance_dir(&instance_id).join("saves");
@@ -101,357 +330,381 @@ pub async fn sync_list_instances(state: tauri::State<'_, SharedState>) -> Result
     serde_json::from_value(value).map_err(|e| e.to_string())
 }
 
-// ── Envoi ────────────────────────────────────────────────────────────────────
-
+/// Place occupée sur le compte : `{ used_bytes, max_bytes, instances, max_instances }`.
 #[tauri::command]
-pub async fn sync_push_instance(
-    state: tauri::State<'_, SharedState>,
-    app: tauri::AppHandle,
-    instance_id: String,
-) -> Result<SyncInstance, String> {
+pub async fn sync_usage(state: tauri::State<'_, SharedState>) -> Result<Value, String> {
+    api::get(&state, "/sync/usage", &[]).await.map_err(String::from)
+}
+
+/// Envoie la config de l'instance (ce PC l'emporte en cas de conflit).
+#[tauri::command]
+pub async fn sync_push_instance(state: tauri::State<'_, SharedState>, app: tauri::AppHandle, instance_id: String) -> Result<SyncOutcome, String> {
     let (name, mc_version, loader, ram_mb) = instance_meta(&state, &instance_id).await?;
-    let root = instance_dir(&instance_id);
-
-    // 1. Les mods reconnus par Modrinth partent en référence, pas en contenu :
-    //    un dossier de modpack de 2 Gio devient quelques dizaines de kilo-
-    //    octets. Ce qui n'est reconnu nulle part reste envoyé tel quel — sinon
-    //    on le perdrait (voir `crate::sync::mods`).
-    progress(&app, "scanning", 2, "Identification des mods…".into());
-    let http = state.read().await.http.clone();
-    let (doc, referenced) = crate::sync::mods::resolve(&http, &root).await;
-    let referenced_count = doc.mods.len();
-    {
-        let (root, doc) = (root.clone(), doc.clone());
-        tokio::task::spawn_blocking(move || crate::sync::mods::write_doc(&root, &doc))
-            .await
-            .map_err(|e| e.to_string())?
-            .map_err(|e| format!("Écriture du document des mods impossible : {e}"))?;
-    }
-
-    // 2. Le manifeste local, moins les mods référencés. Lire et hacher toute
-    //    une instance prend du temps : sur un fil bloquant, jamais sur le
-    //    runtime.
-    progress(&app, "scanning", 4, "Analyse des fichiers…".into());
-    let scan_root = root.clone();
-    let files: Vec<FileEntry> = tokio::task::spawn_blocking(move || {
-        chunks::scan(&scan_root, &SYNCED.map(String::from), &NEVER)
-    })
-    .await
-    .map_err(|e| e.to_string())?
-    .map_err(|e| format!("Lecture de l'instance impossible : {e}"))?
-    .into_iter()
-    .filter(|f| !referenced.contains(&f.path))
-    .collect();
-
-    if files.is_empty() {
-        return Err("Rien à synchroniser : cette instance n'a ni mods ni configuration.".into());
-    }
-    let total: i64 = files.iter().map(|f| f.size).sum();
-
-    // 3. L'instance côté serveur (quotas vérifiés là-bas). Zéro sauvegarde :
-    //    les mondes ne passent pas par ici.
     let created = api::post(
         &state,
         "/sync/instances",
-        json!({
-            "instance_name": name,
-            "mc_version": mc_version,
-            "loader": loader,
-            "ram_mb": ram_mb,
-            "save_count": 0,
-            "save_names": [],
-        }),
+        json!({ "instance_name": name, "mc_version": mc_version, "loader": loader, "ram_mb": ram_mb }),
     )
     .await
     .map_err(String::from)?;
     let remote: SyncInstance = serde_json::from_value(created).map_err(|e| e.to_string())?;
-
-    // 4. Ce qui manque au serveur.
-    progress(&app, "comparing", 6, format!("{} fichiers, {} au total", files.len(), human(total)));
-    let missing_resp = api::post(&state, &format!("/sync/instances/{}/missing", remote.id), json!({ "files": files }))
-        .await
-        .map_err(String::from)?;
-    let missing: Vec<String> = serde_json::from_value(missing_resp.get("missing").cloned().unwrap_or_default()).map_err(|e| e.to_string())?;
-
-    // 5. Les morceaux manquants seulement.
-    if missing.is_empty() {
-        progress(&app, "uploading", 90, "Déjà à jour sur le serveur".into());
-    } else {
-        let app_progress = app.clone();
-        let report = move |p: Progress| {
-            progress(
-                &app_progress,
-                "uploading",
-                percent_of(p),
-                format!("Envoi — {} / {} · {} fichiers", human(p.done_bytes), human(p.total_bytes), p.total_files),
-            );
-        };
-        chunks::upload_missing(&state, &root, &files, &missing, &report).await.map_err(String::from)?;
-    }
-
-    // 6. Valider. `base_revision` : si un autre PC a envoyé entre-temps, le
-    //    serveur refuse (409) plutôt que d'écraser son travail.
-    progress(&app, "uploading", 99, "Finalisation…".into());
-    let committed = api::put(
-        &state,
-        &format!("/sync/instances/{}/manifest", remote.id),
-        json!({ "base_revision": remote.revision, "files": files }),
-    )
-    .await
-    .map_err(String::from)?;
-
-    progress(
-        &app,
-        "done",
-        100,
-        if referenced_count > 0 {
-            format!("Instance synchronisée — {} envoyés, {referenced_count} mods référencés", human(total))
-        } else {
-            format!("Instance synchronisée ({})", human(total))
-        },
-    );
-    serde_json::from_value(committed).map_err(|e| e.to_string())
+    run(&state, &app, &instance_id, remote.id, Prefer::Local).await
 }
 
-// ── Récupération ─────────────────────────────────────────────────────────────
-
+/// Récupère la config sur cette instance (le serveur l'emporte en cas de
+/// conflit), et retélécharge ce qui manque.
 #[tauri::command]
 pub async fn sync_pull_instance(
     state: tauri::State<'_, SharedState>,
     app: tauri::AppHandle,
     sync_id: i64,
     instance_id: String,
-) -> Result<(), String> {
-    let root = instance_dir(&instance_id);
-    tokio::fs::create_dir_all(&root).await.map_err(|e| e.to_string())?;
-
-    progress(&app, "comparing", 4, "Lecture du manifeste…".into());
-    let value = api::get(&state, &format!("/sync/instances/{sync_id}/manifest"), &[]).await.map_err(String::from)?;
-    let manifest: Manifest = serde_json::from_value(value).map_err(|e| e.to_string())?;
-    if manifest.files.is_empty() {
-        return Err("Cette instance n'a encore rien de synchronisé.".into());
-    }
-
-    let app_progress = app.clone();
-    let report = move |p: Progress| {
-        progress(
-            &app_progress,
-            "downloading",
-            percent_of(p),
-            format!(
-                "Téléchargement — {} / {} · fichier {}/{}",
-                human(p.done_bytes),
-                human(p.total_bytes),
-                p.done_files + 1,
-                p.total_files
-            ),
-        );
-    };
-    chunks::download(&state, &root, &manifest.files, &report).await.map_err(String::from)?;
-
-    // Les mods référencés se retéléchargent depuis leur source au lieu d'avoir
-    // occupé le quota. Le document vient d'arriver avec le manifeste.
-    let doc = {
-        let root = root.clone();
-        tokio::task::spawn_blocking(move || crate::sync::mods::read_doc(&root)).await.map_err(|e| e.to_string())?
-    };
-    let mut installed = 0;
-    if let Some(doc) = &doc {
-        if !doc.mods.is_empty() {
-            let http = state.read().await.http.clone();
-            let app_mods = app.clone();
-            let report = move |done: usize, total: usize, file: &str| {
-                let percent = if total > 0 { ((done * 99) / total).clamp(0, 99) as u8 } else { 99 };
-                progress(&app_mods, "installing_mods", percent, format!("Installation des mods — {done}/{total} · {file}"));
-            };
-            installed = crate::sync::mods::install(&http, &root, doc, &report).await.map_err(String::from)?;
-        }
-    }
-
-    // Ce qui n'est plus dans le manifeste part : sans ça, un mod retiré sur
-    // l'autre PC resterait ici et continuerait de casser le jeu. Limité aux
-    // dossiers synchronisés — on ne touche jamais aux mondes.
-    let removed = tokio::task::spawn_blocking({
-        let root = root.clone();
-        let mut kept: std::collections::HashSet<String> = manifest.files.iter().map(|f| f.path.clone()).collect();
-        // Les mods référencés ne sont PAS dans le manifeste : sans cette
-        // ligne, le ménage effacerait exactement ce qu'on vient d'installer.
-        kept.extend(doc.iter().flat_map(|d| d.mods.iter().map(|m| format!("mods/{}", m.file))));
-        move || prune(&root, &kept)
-    })
-    .await
-    .map_err(|e| e.to_string())?;
-
-    progress(
-        &app,
-        "done",
-        100,
-        // La révision est affichée : c'est elle qu'on compare entre deux PC
-        // quand quelqu'un se demande lequel est en retard.
-        {
-            let mut parts = vec![format!("{} fichiers récupérés", manifest.files.len())];
-            if installed > 0 {
-                parts.push(format!("{installed} mods installés"));
-            }
-            if removed > 0 {
-                parts.push(format!("{removed} retiré(s)"));
-            }
-            format!("{} — révision {}", parts.join(", "), manifest.revision)
-        },
-    );
-    Ok(())
-}
-
-/// Supprime, dans les dossiers synchronisés, ce qui n'est plus au manifeste.
-fn prune(root: &std::path::Path, kept: &std::collections::HashSet<String>) -> usize {
-    let Ok(local) = chunks::scan(root, &SYNCED.map(String::from), &NEVER) else { return 0 };
-    let mut removed = 0;
-    for file in local {
-        if kept.contains(&file.path) {
-            continue;
-        }
-        let path = root.join(file.path.replace('/', std::path::MAIN_SEPARATOR_STR));
-        if std::fs::remove_file(&path).is_ok() {
-            removed += 1;
-        }
-    }
-    removed
-}
-
-// ── Ce qui est réellement sauvegardé ─────────────────────────────────────────
-
-/// Le contenu exact d'une instance synchronisée : chaque fichier, sa taille,
-/// et la révision à laquelle il appartient.
-///
-/// Sans ça, la sync est une boîte noire : on clique « Envoyer », un chiffre
-/// change, et personne ne sait ce qu'il y a dedans. Le manifeste existe déjà
-/// côté serveur — le montrer ne coûte qu'un appel.
-#[tauri::command]
-pub async fn sync_manifest(state: tauri::State<'_, SharedState>, sync_id: i64) -> Result<Value, String> {
-    api::get(&state, &format!("/sync/instances/{sync_id}/manifest"), &[]).await.map_err(String::from)
-}
-
-/// Un mod référencé, tel que la page de détail l'affiche.
-#[derive(serde::Serialize)]
-pub struct ReferencedMod {
-    pub file: String,
-    pub project_id: String,
-    pub size: i64,
-    pub enabled: bool,
-}
-
-/// Les mods que l'instance synchronisée référence sans les stocker.
-///
-/// Indispensable à la page de détail : depuis qu'ils voyagent en référence,
-/// ils ne sont plus dans l'arborescence des fichiers. Une page qui prétend
-/// montrer « tout ce qui est sauvegardé » en les cachant serait pire que
-/// l'ancien panneau.
-#[tauri::command]
-pub async fn sync_referenced_mods(state: tauri::State<'_, SharedState>, sync_id: i64) -> Result<Vec<ReferencedMod>, String> {
-    let value = api::get(&state, &format!("/sync/instances/{sync_id}/manifest"), &[]).await.map_err(String::from)?;
-    let manifest: Manifest = serde_json::from_value(value).map_err(|e| e.to_string())?;
-
-    let Some(entry) = manifest.files.iter().find(|f| f.path == crate::sync::mods::DOC_PATH) else {
-        // Instance envoyée par un launcher d'avant le référencement : ses mods
-        // sont dans le manifeste, la page les montrera dans l'arborescence.
-        return Ok(Vec::new());
-    };
-    let Some(sha) = entry.chunks.first() else { return Ok(Vec::new()) };
-
-    let bytes = api::get_bytes(&state, &format!("/sync/chunks/{sha}"), std::time::Duration::from_secs(60))
-        .await
-        .map_err(String::from)?;
-    let doc: crate::sync::mods::ModsDoc = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-    Ok(doc
-        .mods
-        .iter()
-        .map(|m| ReferencedMod { file: m.file.clone(), project_id: m.project_id.clone(), size: m.size, enabled: m.enabled() })
-        .collect())
-}
-
-/// Un fichier qui diffère entre le PC et le serveur.
-#[derive(serde::Serialize)]
-pub struct DiffEntry {
-    pub path: String,
-    /// added | modified | removed
-    pub kind: String,
-    /// Taille locale pour un ajout ou une modification, taille distante pour
-    /// une suppression.
-    pub size: i64,
-}
-
-/// Ce qui changerait si on envoyait maintenant.
-#[derive(serde::Serialize)]
-pub struct SyncDiff {
-    pub revision: i64,
-    pub entries: Vec<DiffEntry>,
-    pub unchanged: usize,
-    /// Octets réellement à téléverser — pas la taille des fichiers modifiés,
-    /// mais celle des morceaux que le serveur n'a pas encore. Un mod remis à
-    /// sa place à l'identique ne pèse rien.
-    pub upload_bytes: i64,
-    pub local_files: usize,
-    pub local_bytes: i64,
-}
-
-/// Compare le dossier local au manifeste du serveur, sans rien envoyer.
-///
-/// C'est ce que le protocole par morceaux permet et que personne ne montre :
-/// annoncer « 3 mods ajoutés, 1 modifié, 12 Mo à envoyer » **avant** de
-/// cliquer, au lieu de lancer un transfert en espérant.
-#[tauri::command]
-pub async fn sync_diff(state: tauri::State<'_, SharedState>, sync_id: i64, instance_id: String) -> Result<SyncDiff, String> {
-    let root = instance_dir(&instance_id);
-    let scan_root = root.clone();
-    let local: Vec<FileEntry> = tokio::task::spawn_blocking(move || chunks::scan(&scan_root, &SYNCED.map(String::from), &NEVER))
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| format!("Lecture de l'instance impossible : {e}"))?;
-
-    let value = api::get(&state, &format!("/sync/instances/{sync_id}/manifest"), &[]).await.map_err(String::from)?;
-    let remote: Manifest = serde_json::from_value(value).map_err(|e| e.to_string())?;
-
-    let remote_by_path: std::collections::HashMap<&str, &FileEntry> = remote.files.iter().map(|f| (f.path.as_str(), f)).collect();
-    let local_by_path: std::collections::HashMap<&str, &FileEntry> = local.iter().map(|f| (f.path.as_str(), f)).collect();
-
-    let mut entries = Vec::new();
-    let mut unchanged = 0;
-    for file in &local {
-        match remote_by_path.get(file.path.as_str()) {
-            None => entries.push(DiffEntry { path: file.path.clone(), kind: "added".into(), size: file.size }),
-            // Les empreintes, pas la taille : deux fichiers de même longueur
-            // au contenu différent sont bien une modification.
-            Some(r) if r.chunks != file.chunks => entries.push(DiffEntry { path: file.path.clone(), kind: "modified".into(), size: file.size }),
-            Some(_) => unchanged += 1,
-        }
-    }
-    for file in &remote.files {
-        if !local_by_path.contains_key(file.path.as_str()) {
-            entries.push(DiffEntry { path: file.path.clone(), kind: "removed".into(), size: file.size });
-        }
-    }
-    entries.sort_by(|a, b| a.kind.cmp(&b.kind).then(a.path.cmp(&b.path)));
-
-    // Le serveur seul sait ce qu'il a déjà : on le lui demande plutôt que de
-    // l'estimer.
-    let missing = api::post(&state, &format!("/sync/instances/{sync_id}/missing"), json!({ "files": local }))
-        .await
-        .map_err(String::from)?;
-    let upload_bytes = missing.get("total_bytes").and_then(Value::as_i64).unwrap_or(0);
-
-    Ok(SyncDiff {
-        revision: remote.revision,
-        entries,
-        unchanged,
-        upload_bytes,
-        local_files: local.len(),
-        local_bytes: local.iter().map(|f| f.size).sum(),
-    })
+) -> Result<SyncOutcome, String> {
+    run(&state, &app, &instance_id, sync_id, Prefer::Remote).await
 }
 
 #[tauri::command]
 pub async fn sync_delete_instance(state: tauri::State<'_, SharedState>, sync_id: i64) -> Result<(), String> {
     api::delete(&state, &format!("/sync/instances/{sync_id}")).await.map(|_| ()).map_err(String::from)
+}
+
+/// Un fichier de config, tel que l'arborescence de l'écran l'affiche.
+#[derive(Serialize)]
+pub struct ConfigFileView {
+    pub path: String,
+    pub size: i64,
+    /// Toujours vide : gardé pour la forme qu'attend l'écran.
+    pub chunks: Vec<String>,
+}
+
+#[derive(Serialize)]
+pub struct ConfigView {
+    pub revision: i64,
+    pub files: Vec<ConfigFileView>,
+}
+
+/// Les fichiers de config stockés sur le serveur.
+#[tauri::command]
+pub async fn sync_manifest(state: tauri::State<'_, SharedState>, sync_id: i64) -> Result<ConfigView, String> {
+    let (remote, revision) = fetch_remote(&state, sync_id).await?;
+    let files = remote
+        .map(|d| d.files.into_iter().map(|(path, data)| ConfigFileView { path, size: data.len() as i64, chunks: Vec::new() }).collect())
+        .unwrap_or_default();
+    Ok(ConfigView { revision, files })
+}
+
+/// Un mod, un pack ou un shader de l'instance synchronisée.
+#[derive(Serialize)]
+pub struct ReferencedMod {
+    pub folder: String,
+    pub file: String,
+    pub project_id: String,
+    pub size: i64,
+    pub enabled: bool,
+    /// modrinth | curseforge | horizon | unknown
+    pub source: String,
+    /// Se retélécharge seul.
+    pub automatic: bool,
+    /// Où le télécharger à la main.
+    pub page_url: Option<String>,
+}
+
+fn view_of(r: &ContentRef) -> ReferencedMod {
+    let (source, project_id, page_url) = match &r.origin {
+        Origin::Modrinth { project_id, .. } => ("modrinth", project_id.clone(), Some(format!("https://modrinth.com/project/{project_id}"))),
+        Origin::Curseforge { mod_id, .. } => ("curseforge", mod_id.to_string(), Some(format!("https://www.curseforge.com/projects/{mod_id}"))),
+        Origin::Horizon { project_id, .. } => ("horizon", project_id.clone(), None),
+        Origin::Unknown => ("unknown", String::new(), None),
+    };
+    ReferencedMod {
+        folder: r.folder.clone(),
+        file: r.file.clone(),
+        project_id,
+        size: r.size as i64,
+        enabled: !r.file.to_ascii_lowercase().ends_with(".disabled"),
+        source: source.into(),
+        automatic: r.origin.automatic(),
+        page_url,
+    }
+}
+
+/// Mods, packs et shaders de l'instance synchronisée.
+#[tauri::command]
+pub async fn sync_referenced_mods(state: tauri::State<'_, SharedState>, sync_id: i64) -> Result<Vec<ReferencedMod>, String> {
+    let (remote, _) = fetch_remote(&state, sync_id).await?;
+    Ok(remote.map(|d| d.refs.values().map(view_of).collect()).unwrap_or_default())
+}
+
+/// Un élément qui diffère entre cet appareil et le serveur.
+#[derive(Serialize)]
+pub struct DiffEntry {
+    pub path: String,
+    /// added | modified | removed
+    pub kind: String,
+    pub size: i64,
+}
+
+#[derive(Serialize)]
+pub struct SyncDiff {
+    pub revision: i64,
+    pub entries: Vec<DiffEntry>,
+    pub unchanged: usize,
+    /// Taille du bloc qui partirait (config compressée).
+    pub upload_bytes: i64,
+    pub local_files: usize,
+    pub local_bytes: i64,
+}
+
+/// Compare cet appareil au serveur, sans rien envoyer.
+#[tauri::command]
+pub async fn sync_diff(state: tauri::State<'_, SharedState>, sync_id: i64, instance_id: String) -> Result<SyncDiff, String> {
+    let root = instance_dir(&instance_id);
+    let (remote, revision) = fetch_remote(&state, sync_id).await?;
+    let (local_state, base) = {
+        let root = root.clone();
+        tokio::task::spawn_blocking(move || load_state(&root, sync_id)).await.map_err(|e| e.to_string())?
+    };
+    let (local, _) = local_doc(&state, &root, &instance_id, base.as_ref().or(remote.as_ref()), &local_state.missing).await?;
+    let remote = remote.unwrap_or_default();
+
+    let mut entries = Vec::new();
+    let mut unchanged = 0;
+    let mut compare = |path: String, l: Option<i64>, r: Option<i64>, same: bool| match (l, r) {
+        (Some(size), None) => entries.push(DiffEntry { path, kind: "added".into(), size }),
+        (None, Some(size)) => entries.push(DiffEntry { path, kind: "removed".into(), size }),
+        (Some(size), Some(_)) if !same => entries.push(DiffEntry { path, kind: "modified".into(), size }),
+        (Some(_), Some(_)) => unchanged += 1,
+        (None, None) => {}
+    };
+    let paths: BTreeSet<&String> = local.files.keys().chain(remote.files.keys()).collect();
+    for p in paths {
+        let (l, r) = (local.files.get(p), remote.files.get(p));
+        compare(p.clone(), l.map(|d| d.len() as i64), r.map(|d| d.len() as i64), l == r);
+    }
+    let keys: BTreeSet<&String> = local.refs.keys().chain(remote.refs.keys()).collect();
+    for k in keys {
+        let (l, r) = (local.refs.get(k), remote.refs.get(k));
+        compare(k.clone(), l.map(|x| x.size as i64), r.map(|x| x.size as i64), l.map(|x| &x.sha1) == r.map(|x| &x.sha1));
+    }
+    entries.sort_by(|a, b| a.kind.cmp(&b.kind).then(a.path.cmp(&b.path)));
+
+    Ok(SyncDiff {
+        revision,
+        entries,
+        unchanged,
+        upload_bytes: local.encode().map(|b| b.len() as i64).unwrap_or(0),
+        local_files: local.items(),
+        local_bytes: local.files.values().map(|d| d.len() as i64).sum(),
+    })
+}
+
+// ── Réglages d'une instance d'un autre appareil (téléphone) ──────────────────
+
+/// Les fichiers dont on règle les valeurs à distance.
+const REMOTE_SETTINGS: [&str; 3] = ["options.txt", "optionsof.txt", config::CLIENT_OPTIONS];
+
+#[derive(Serialize)]
+pub struct RemoteSettingsFile {
+    pub path: String,
+    /// (clé, valeur), dans l'ordre du fichier.
+    pub entries: Vec<(String, String)>,
+}
+
+#[derive(Serialize)]
+pub struct RemoteSettings {
+    pub revision: i64,
+    pub files: Vec<RemoteSettingsFile>,
+}
+
+/// Le `.properties` du client intégré est en ISO-8859-1, les autres en UTF-8.
+fn decode_text(path: &str, bytes: &[u8]) -> String {
+    if path == config::CLIENT_OPTIONS {
+        bytes.iter().map(|&b| b as char).collect()
+    } else {
+        String::from_utf8_lossy(bytes).into_owned()
+    }
+}
+
+fn encode_text(path: &str, text: &str) -> Vec<u8> {
+    if path == config::CLIENT_OPTIONS {
+        text.chars().map(|c| if (c as u32) <= 0xFF { c as u8 } else { b'?' }).collect()
+    } else {
+        text.as_bytes().to_vec()
+    }
+}
+
+/// Les réglages d'une instance synchronisée, lus sur le serveur : de quoi les
+/// changer depuis un appareil qui n'a pas cette instance (le téléphone pour
+/// une instance Java du PC).
+#[tauri::command]
+pub async fn sync_remote_settings(state: tauri::State<'_, SharedState>, sync_id: i64) -> Result<RemoteSettings, String> {
+    let (remote, revision) = fetch_remote(&state, sync_id).await?;
+    let doc = remote.unwrap_or_default();
+    let files = REMOTE_SETTINGS
+        .iter()
+        .filter_map(|path| {
+            let data = doc.files.get(*path)?;
+            let sep = merge::kv_separator(path)?;
+            let entries = merge::kv_map(data, sep).into_iter().map(|(k, v)| (decode_text(path, &k), decode_text(path, &v))).collect();
+            Some(RemoteSettingsFile { path: path.to_string(), entries })
+        })
+        .collect();
+    Ok(RemoteSettings { revision, files })
+}
+
+/// Change des réglages d'une instance synchronisée, directement sur le
+/// serveur. `None` retire le réglage. L'appareil qui a l'instance les prend à
+/// sa prochaine synchronisation (avant le prochain lancement).
+#[tauri::command]
+pub async fn sync_remote_settings_set(
+    state: tauri::State<'_, SharedState>,
+    sync_id: i64,
+    path: String,
+    changes: HashMap<String, Option<String>>,
+) -> Result<(), String> {
+    if !REMOTE_SETTINGS.contains(&path.as_str()) {
+        return Err("Ce fichier ne se règle pas à distance".into());
+    }
+    if changes.iter().any(|(k, v)| k.is_empty() || k.contains(['\n', '\r', ':', '=']) || v.as_deref().is_some_and(|v| v.contains(['\n', '\r']))) {
+        return Err("Réglage invalide".into());
+    }
+    let sep = merge::kv_separator(&path).ok_or("Ce fichier ne se règle pas à distance")?;
+    for _ in 0..ATTEMPTS {
+        let (remote, revision) = fetch_remote(&state, sync_id).await?;
+        let mut doc = remote.ok_or("Cette instance n'a encore rien de synchronisé.")?;
+        let current = doc.files.get(&path).cloned().unwrap_or_default();
+        let mut values = merge::kv_map(&current, sep);
+        for (k, v) in &changes {
+            let key = encode_text(&path, k);
+            match v {
+                Some(v) => values.insert(key, encode_text(&path, v)),
+                None => values.remove(&key),
+            };
+        }
+        doc.files.insert(path.clone(), merge::kv_rewrite(&current, b"", sep, &values));
+        let bytes = doc.encode()?;
+        if bytes.len() > ACCOUNT_MAX {
+            return Err(too_big(&doc, bytes.len()));
+        }
+        match send(&state, sync_id, revision, &doc, bytes).await? {
+            Sent::Done(_) => return Ok(()),
+            Sent::Conflict => continue,
+        }
+    }
+    Err("Un autre appareil envoie en même temps : réessaie dans un instant".into())
+}
+
+// ── Réglages partagés avec une autre instance (jeu du téléphone ↔ PC) ────────
+
+/// Une instance liée à une instance synchronisée d'un autre appareil : elles
+/// partagent les réglages d'`options.txt` qu'elles ont toutes les deux
+/// (touches, graphismes, son), et seulement ceux-là — Horizon et le jeu Java
+/// n'ont pas toutes les mêmes options.
+#[derive(Serialize, Deserialize, Default)]
+struct Link {
+    sync_id: i64,
+    /// Valeurs partagées lors du dernier échange.
+    #[serde(default)]
+    base: BTreeMap<String, String>,
+}
+
+fn read_link(root: &Path) -> Option<Link> {
+    serde_json::from_slice(&std::fs::read(root.join(LINK_FILE)).ok()?).ok()
+}
+
+fn options_path(root: &Path) -> PathBuf {
+    root.join("options.txt")
+}
+
+/// Échange les réglages partagés. Rend vrai si quelque chose a changé.
+async fn link_exchange(state: &SharedState, root: &Path, link: &mut Link, prefer: Prefer) -> Result<bool, String> {
+    const PATH: &str = "options.txt";
+    for _ in 0..ATTEMPTS {
+        let (remote, revision) = fetch_remote(state, link.sync_id).await?;
+        let Some(mut doc) = remote else { return Ok(false) };
+        let remote_bytes = doc.files.get(PATH).cloned().unwrap_or_default();
+        let local_bytes = std::fs::read(options_path(root)).unwrap_or_default();
+        let to_text = |m: BTreeMap<Vec<u8>, Vec<u8>>| -> BTreeMap<String, String> {
+            m.into_iter().map(|(k, v)| (String::from_utf8_lossy(&k).into_owned(), String::from_utf8_lossy(&v).into_owned())).collect()
+        };
+        let mut local = to_text(merge::kv_map(&local_bytes, b':'));
+        let mut remote_map = to_text(merge::kv_map(&remote_bytes, b':'));
+        let shared: Vec<String> = local.keys().filter(|k| remote_map.contains_key(*k)).cloned().collect();
+
+        let mut new_base = BTreeMap::new();
+        for k in &shared {
+            let (l, r) = (local[k].clone(), remote_map[k].clone());
+            let b = link.base.get(k);
+            let v = if l == r {
+                l
+            } else if b == Some(&l) {
+                r
+            } else if b == Some(&r) {
+                l
+            } else if prefer == Prefer::Local {
+                l
+            } else {
+                r
+            };
+            local.insert(k.clone(), v.clone());
+            remote_map.insert(k.clone(), v.clone());
+            new_base.insert(k.clone(), v);
+        }
+        let to_bytes = |m: &BTreeMap<String, String>| -> BTreeMap<Vec<u8>, Vec<u8>> {
+            m.iter().map(|(k, v)| (k.as_bytes().to_vec(), v.as_bytes().to_vec())).collect()
+        };
+        let new_local = merge::kv_rewrite(&local_bytes, b"", b':', &to_bytes(&local));
+        let new_remote = merge::kv_rewrite(&remote_bytes, b"", b':', &to_bytes(&remote_map));
+
+        let mut changed = false;
+        if new_remote != remote_bytes {
+            doc.files.insert(PATH.into(), new_remote);
+            let bytes = doc.encode()?;
+            match send(state, link.sync_id, revision, &doc, bytes).await? {
+                Sent::Done(_) => {}
+                Sent::Conflict => continue,
+            }
+            changed = true;
+        }
+        if new_local != local_bytes && !local_bytes.is_empty() {
+            std::fs::write(options_path(root), &new_local).map_err(|e| e.to_string())?;
+            changed = true;
+        }
+        link.base = new_base;
+        std::fs::create_dir_all(root.join(".yuyuframe")).map_err(|e| e.to_string())?;
+        std::fs::write(root.join(LINK_FILE), serde_json::to_vec_pretty(&link).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        return Ok(changed);
+    }
+    Err("Un autre appareil envoie en même temps : réessaie dans un instant".into())
+}
+
+async fn link_auto(state: &SharedState, root: &Path, prefer: Prefer) {
+    let Some(mut link) = read_link(root) else { return };
+    if let Err(e) = link_exchange(state, root, &mut link, prefer).await {
+        tracing::info!("[Sync] réglages partagés non échangés : {e}");
+    }
+}
+
+/// L'instance synchronisée avec laquelle cette instance partage ses réglages.
+#[tauri::command]
+pub async fn sync_link_get(instance_id: String) -> Result<Option<i64>, String> {
+    Ok(read_link(&instance_dir(&instance_id)).map(|l| l.sync_id))
+}
+
+/// Lie (ou délie, `None`) cette instance à une instance synchronisée d'un
+/// autre appareil, et fait un premier échange : celle de l'autre appareil
+/// l'emporte, c'est elle qu'on vient chercher.
+#[tauri::command]
+pub async fn sync_link_set(state: tauri::State<'_, SharedState>, instance_id: String, sync_id: Option<i64>) -> Result<(), String> {
+    let root = instance_dir(&instance_id);
+    let Some(sync_id) = sync_id else {
+        return match std::fs::remove_file(root.join(LINK_FILE)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        };
+    };
+    let mut link = Link { sync_id, base: BTreeMap::new() };
+    link_exchange(&state, &root, &mut link, Prefer::Remote).await.map(|_| ())
 }
 
 // ── Détails de l'instance locale ─────────────────────────────────────────────
@@ -460,9 +713,7 @@ async fn instance_meta(state: &tauri::State<'_, SharedState>, instance_id: &str)
     let s = state.read().await;
     let user_id = s.current_yuyu_user_id().unwrap_or(0);
     let db = s.db.lock().await;
-    let row = crate::db::instance_get(&db, instance_id, user_id)
-        .map_err(|e| e.to_string())?
-        .ok_or("Instance introuvable")?;
+    let row = crate::db::instance_get(&db, instance_id, user_id).map_err(|e| e.to_string())?.ok_or("Instance introuvable")?;
     Ok((row.name, row.mc_version, row.loader, row.ram_mb))
 }
 
@@ -471,28 +722,33 @@ mod tests {
     use super::*;
 
     #[test]
-    fn worlds_are_never_part_of_the_sync() {
-        assert!(!SYNCED.contains(&"saves"), "les mondes relèvent du backup, pas de la sync");
+    fn the_sync_state_belongs_to_one_server_entry() {
+        let root = std::env::temp_dir().join(format!("yuyu-sync-state-{}", uuid::Uuid::new_v4()));
+        let mut doc = SyncDoc::default();
+        doc.files.insert("options.txt".into(), b"fov:0.5\n".to_vec());
+        save_state(&root, &LocalState { sync_id: 7, revision: 3, missing: Vec::new() }, &doc.encode().unwrap()).unwrap();
+        let (state, base) = load_state(&root, 7);
+        assert_eq!(state.revision, 3);
+        assert_eq!(base, Some(doc));
+        // Relié à une autre entrée du serveur : pas de base, pour ne rien
+        // supprimer à tort.
+        let (other, none) = load_state(&root, 8);
+        assert_eq!(other.revision, 0);
+        assert!(none.is_none());
+        assert_eq!(synced_id(&root), Some(7));
+        std::fs::remove_dir_all(&root).ok();
     }
 
     #[test]
-    fn regenerated_folders_are_left_out() {
-        for noise in ["logs", "crash-reports", "cache"] {
-            assert!(NEVER.contains(&noise), "{noise} change à chaque lancement et n'a rien à faire dans un manifeste");
-        }
+    fn the_client_options_keep_their_encoding() {
+        let text = decode_text(config::CLIENT_OPTIONS, &[b'a', 0xE9]);
+        assert_eq!(text, "aé");
+        assert_eq!(encode_text(config::CLIENT_OPTIONS, &text), vec![b'a', 0xE9]);
+        assert_eq!(encode_text("options.txt", "é"), "é".as_bytes());
     }
 
     #[test]
-    fn sizes_are_readable() {
-        assert_eq!(human(512), "512.0 o");
-        assert_eq!(human(1536), "1.5 Ko");
-        assert_eq!(human(3 * 1024 * 1024 * 1024), "3.0 Go");
-    }
-
-    #[test]
-    fn the_bar_never_claims_to_be_finished_early() {
-        let full = Progress { done_bytes: 100, total_bytes: 100, done_files: 1, total_files: 1 };
-        assert_eq!(percent_of(full), 99, "100 % est réservé à la fin réelle");
-        assert_eq!(percent_of(Progress { done_bytes: 0, total_bytes: 0, done_files: 0, total_files: 0 }), 99);
+    fn the_cap_matches_the_server() {
+        assert_eq!(ACCOUNT_MAX, 600 * 1024);
     }
 }

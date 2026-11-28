@@ -5,7 +5,7 @@ import type { LocalCrashReport, LocalCrashSummary, RemoteCrashSummary } from '@/
 import type { ApiBoard, ApiFriendCompetitive, ApiHistoryPage, ApiOverview, ApiPass, ApiSummary, ModeKey } from '@/lib/competitive'
 import type { BackupDetail, BackupOverview, BackupSettings, BackupSummary, InstanceBackupSettings } from '@/types/backup'
 import type { HorizonDataPack, HorizonEngineSettings, HorizonFileItem, HorizonFolder, HorizonInstalled, HorizonInstalledPack, HorizonNativeReport, HorizonNativeStatus, HorizonRegistry, HorizonWorld } from '@/types/horizon'
-import type { AuthStatus, CompatResult, DetectedLauncher, DeviceAuthResponse, ImportResult, Instance, JvmConfigPreview, JvmFormValues, HealthCheck, JavaReport, JavaStatus, JvmProfile, LoaderVersion, McOption, OptionsSummary, Mod, ModpackImportResult, ModpackIndexInfo, ModpackMeta, PackInfo, PackKind, PollResponse, SaveInfo, OptionsLinkInfo, ScanResult, SharedOptionsStatus, ShareExport, ShareLinkStatus, ShareImport, SharePreview, ShareScan, ShareSource, StatsData, StatsQuery, ReferencedMod, SyncDiff, SyncInstance, SyncManifest, SystemMemoryInfo, Version } from '@/types'
+import type { AuthStatus, CompatResult, DetectedLauncher, DeviceAuthResponse, ImportResult, Instance, JvmConfigPreview, JvmFormValues, HealthCheck, JavaReport, JavaStatus, JvmProfile, LoaderVersion, McOption, OptionsSummary, Mod, ModpackImportResult, ModpackIndexInfo, ModpackMeta, PackInfo, PackKind, PollResponse, SaveInfo, OptionsLinkInfo, ScanResult, SharedOptionsStatus, ShareExport, ShareLinkStatus, ShareImport, SharePreview, ShareScan, ShareSource, StatsData, StatsQuery, ReferencedMod, RemoteSettings, SyncDiff, SyncInstance, SyncManifest, SyncOutcome, SyncUsage, SystemMemoryInfo, Version } from '@/types'
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -1005,21 +1005,33 @@ export const api = {
     list: () => invoke<SyncInstance[]>('sync_list_instances'),
     listSaves: (instanceId: string) =>
       invoke<SaveInfo[]>('sync_list_saves', { instanceId }),
-    /** Mods, configurations, packs de ressources et shaders. Jamais les
-     *  mondes : ils relèvent du backup, qui empile des versions datées au
-     *  lieu de prétendre fusionner deux parties jouées en parallèle. */
-    push: (instanceId: string) => invoke<SyncInstance>('sync_push_instance', { instanceId }),
+    /** Envoie la config de l'instance ; les mods, packs et shaders ne
+     *  partent qu'en référence. Ce PC l'emporte sur un vrai conflit. Jamais
+     *  les mondes. */
+    push: (instanceId: string) => invoke<SyncOutcome>('sync_push_instance', { instanceId }),
+    /** Récupère la config et retélécharge ce qui manque. Le serveur l'emporte
+     *  sur un vrai conflit. */
     pull: (syncId: number, instanceId: string) =>
-      invoke<void>('sync_pull_instance', { syncId, instanceId }),
+      invoke<SyncOutcome>('sync_pull_instance', { syncId, instanceId }),
     delete: (syncId: number) =>
       invoke<void>('sync_delete_instance', { syncId }),
-    /** Le contenu exact stocké sur le serveur — ce que la sync gardait
-     *  jusqu'ici invisible. */
+    /** Les fichiers de config stockés sur le serveur. */
     manifest: (syncId: number) => invoke<SyncManifest>('sync_manifest', { syncId }),
     /** Ce qui changerait si on envoyait maintenant, sans rien envoyer. */
     diff: (syncId: number, instanceId: string) => invoke<SyncDiff>('sync_diff', { syncId, instanceId }),
-    /** Les mods référencés : stockés comme une liste, pas comme des jars. */
+    /** Mods, packs et shaders décrits par le bloc. */
     referencedMods: (syncId: number) => invoke<ReferencedMod[]>('sync_referenced_mods', { syncId }),
+    usage: () => invoke<SyncUsage>('sync_usage'),
+    /** Réglages d'une instance synchronisée, lus sur le serveur (pour les
+     *  changer depuis un appareil qui ne l'a pas). */
+    remoteSettings: (syncId: number) => invoke<RemoteSettings>('sync_remote_settings', { syncId }),
+    /** `null` retire le réglage. Appliqué par l'appareil qui a l'instance
+     *  avant son prochain lancement. */
+    setRemoteSettings: (syncId: number, path: string, changes: Record<string, string | null>) =>
+      invoke<void>('sync_remote_settings_set', { syncId, path, changes }),
+    /** Instance synchronisée avec laquelle cette instance partage ses réglages. */
+    link: (instanceId: string) => invoke<number | null>('sync_link_get', { instanceId }),
+    setLink: (instanceId: string, syncId: number | null) => invoke<void>('sync_link_set', { instanceId, syncId }),
   },
 
   /** Fenêtre principale et arrière-plan. */

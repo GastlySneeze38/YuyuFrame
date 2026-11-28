@@ -471,20 +471,50 @@ export interface Account {
   is_offline: boolean
 }
 
-/** Un mod synchronisé par référence : le serveur n'en stocke pas le contenu,
- *  seulement de quoi le retélécharger. */
+/** Un mod, un pack ou un shader de l'instance synchronisée : le serveur n'en
+ *  stocke jamais le contenu, seulement de quoi le retélécharger (ou son nom,
+ *  quand personne ne le connaît). */
 export interface ReferencedMod {
+  folder: 'mods' | 'resourcepacks' | 'shaderpacks' | 'horizon-mods' | 'horizon-native-mods'
   file: string
   project_id: string
   size: number
   enabled: boolean
+  source: 'modrinth' | 'curseforge' | 'horizon' | 'unknown'
+  /** Se retélécharge seul. Faux : à remettre à la main. */
+  automatic: boolean
+  /** Où le télécharger à la main. */
+  page_url: string | null
 }
 
-/** Un fichier du manifeste : son chemin, sa taille, ses morceaux. */
+/** Un fichier de config stocké (`chunks` toujours vide, gardé pour la forme). */
 export interface SyncFile {
   path: string
   size: number
   chunks: string[]
+}
+
+/** Ce qu'une synchronisation a fait. */
+export interface SyncOutcome {
+  instance: SyncInstance | null
+  /** `dossier/fichier` encore absents de cet appareil : à remettre à la main. */
+  missing: string[]
+  /** Fichiers de config trop gros pour partir. */
+  skipped: { path: string; size: number }[]
+}
+
+/** Place occupée sur le compte. */
+export interface SyncUsage {
+  used_bytes: number
+  max_bytes: number
+  instances: number
+  max_instances: number
+}
+
+/** Les réglages d'une instance synchronisée, lus sur le serveur. */
+export interface RemoteSettings {
+  revision: number
+  files: { path: string; entries: [string, string][] }[]
 }
 
 export interface SyncManifest {
@@ -504,8 +534,7 @@ export interface SyncDiff {
   revision: number
   entries: SyncDiffEntry[]
   unchanged: number
-  /** Octets réellement à téléverser — pas la taille des fichiers modifiés,
-   *  mais celle des morceaux que le serveur n'a pas encore. */
+  /** Taille de la config compressée qui partirait. */
   upload_bytes: number
   local_files: number
   local_bytes: number
@@ -518,13 +547,14 @@ export interface SyncInstance {
   mc_version: string
   loader: string
   ram_mb: number
-  /** Toujours 0 depuis que les mondes relèvent du backup et non de la sync. */
-  save_count: number
-  save_names: string[]
   /** Augmente à chaque envoi validé : c'est elle qui détecte un conflit. */
   revision: number
+  /** Taille de la config compressée : ce qui compte dans la place du compte. */
   total_bytes: number
+  /** Fichiers de config + mods, packs et shaders. */
   file_count: number
+  /** Éléments à retélécharger à la main. */
+  missing_count: number
   /** ISO 8601. */
   updated_at: string
 }
