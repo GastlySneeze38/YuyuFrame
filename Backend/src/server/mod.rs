@@ -143,13 +143,13 @@ pub async fn put_bytes(
 }
 
 /// Récupère un corps binaire brut, avec la valeur d'un en-tête de la réponse
-/// (la révision d'un bloc de sync). Un 204 rend un corps vide.
+/// (la révision d'un bloc de sync). Un 204 rend un corps vide, un 304 `None`.
 pub async fn get_bytes(
     state: &SharedState,
     path: &str,
     header: &str,
     timeout: std::time::Duration,
-) -> ApiResult<(Vec<u8>, Option<String>)> {
+) -> ApiResult<(Option<Vec<u8>>, Option<String>)> {
     let mut token = valid_access_token(state).await?;
 
     for attempt in 0..2 {
@@ -162,10 +162,15 @@ pub async fn get_bytes(
             .await
             .map_err(ApiError::network)?;
 
+        // 304 : l'appelant a déjà ce contenu (`None`).
+        if resp.status() == reqwest::StatusCode::NOT_MODIFIED {
+            let value = resp.headers().get(header).and_then(|v| v.to_str().ok()).map(str::to_string);
+            return Ok((None, value));
+        }
         if resp.status().is_success() {
             let value = resp.headers().get(header).and_then(|v| v.to_str().ok()).map(str::to_string);
             let body = resp.bytes().await.map(|b| b.to_vec()).map_err(ApiError::network)?;
-            return Ok((body, value));
+            return Ok((Some(body), value));
         }
         let e = ApiError::from_response(resp).await;
         if attempt == 0 && e.is_expired_access() {

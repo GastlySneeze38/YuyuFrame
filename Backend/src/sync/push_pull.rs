@@ -84,6 +84,18 @@ fn busy() -> &'static std::sync::Mutex<BTreeSet<String>> {
     BUSY.get_or_init(Default::default)
 }
 
+fn take(instance_id: &str) -> bool {
+    busy().lock().unwrap().insert(instance_id.to_string())
+}
+
+/// Le `code` d'une erreur du serveur (sérialisée en JSON), s'il y en a un.
+fn error_code(error: &str) -> Option<String> {
+    serde_json::from_str::<api::error::ApiError>(error).ok().map(|e| e.code)
+}
+
+/// En deçà, la passe du démarrage laisse une instance tranquille.
+const RECENT_SECS: i64 = 5 * 60;
+
 /// Passe sur toutes les instances en cours (`sync_all`).
 static SWEEPING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -101,6 +113,12 @@ fn load_state(root: &Path, sync_id: i64) -> (LocalState, Option<SyncDoc>) {
 fn save_state(root: &Path, state: &LocalState, base: &[u8]) -> std::io::Result<()> {
     std::fs::create_dir_all(root.join(".yuyuframe"))?;
     std::fs::write(root.join(BASE_FILE), base)?;
+    save_state_only(root, state)
+}
+
+/// L'état seul, la base n'ayant pas changé.
+fn save_state_only(root: &Path, state: &LocalState) -> std::io::Result<()> {
+    std::fs::create_dir_all(root.join(".yuyuframe"))?;
     std::fs::write(root.join(STATE_FILE), serde_json::to_vec_pretty(state)?)
 }
 
@@ -112,14 +130,28 @@ fn synced_id(root: &Path) -> Option<i64> {
 // ── Serveur ──────────────────────────────────────────────────────────────────
 
 async fn fetch_remote(state: &SharedState, sync_id: i64) -> Result<(Option<SyncDoc>, i64), String> {
-    let (bytes, revision) = api::get_bytes(state, &format!("/sync/instances/{sync_id}/payload"), "x-sync-revision", TIMEOUT)
-        .await
-        .map_err(String::from)?;
+    fetch_remote_since(state, sync_id, None).await
+}
+
+/// Comme `fetch_remote`, mais sans retélécharger le bloc si le serveur est
+/// toujours à la révision `known` dont on garde la copie (304) — le cas de
+/// presque toutes les synchronisations automatiques.
+async fn fetch_remote_since(state: &SharedState, sync_id: i64, known: Option<(i64, &SyncDoc)>) -> Result<(Option<SyncDoc>, i64), String> {
+    let path = match known {
+        Some((revision, _)) => format!("/sync/instances/{sync_id}/payload?known={revision}"),
+        None => format!("/sync/instances/{sync_id}/payload"),
+    };
+    let (bytes, revision) = api::get_bytes(state, &path, "x-sync-revision", TIMEOUT).await.map_err(String::from)?;
     let revision = revision.and_then(|r| r.parse().ok()).unwrap_or(0);
-    if bytes.is_empty() {
-        return Ok((None, revision));
+    match bytes {
+        None => match known {
+            Some((known_revision, doc)) if known_revision == revision => Ok((Some(doc.clone()), revision)),
+            // 304 sans qu'on ait rien demandé : on relit en entier.
+            _ => Box::pin(fetch_remote_since(state, sync_id, None)).await,
+        },
+        Some(bytes) if bytes.is_empty() => Ok((None, revision)),
+        Some(bytes) => Ok((Some(SyncDoc::decode(&bytes)?), revision)),
     }
-    Ok((Some(SyncDoc::decode(&bytes)?), revision))
 }
 
 enum Sent {
@@ -233,12 +265,6 @@ pub struct SyncOutcome {
     pub skipped: Vec<Skipped>,
 }
 
-async fn remote_instance(state: &SharedState, sync_id: i64) -> Result<Option<SyncInstance>, String> {
-    let value = api::get(state, "/sync/instances", &[]).await.map_err(String::from)?;
-    let list: Vec<SyncInstance> = serde_json::from_value(value).map_err(|e| e.to_string())?;
-    Ok(list.into_iter().find(|i| i.id == sync_id))
-}
-
 /// Une synchronisation complète d'une instance avec son entrée du serveur.
 async fn run(state: &SharedState, app: &tauri::AppHandle, instance_id: &str, sync_id: i64, prefer: Prefer) -> Result<SyncOutcome, String> {
     let root = instance_dir(instance_id);
@@ -250,7 +276,10 @@ async fn run(state: &SharedState, app: &tauri::AppHandle, instance_id: &str, syn
 
     for _ in 0..ATTEMPTS {
         progress(app, "comparing", 5, "Lecture du serveur…".into());
-        let (remote, revision) = fetch_remote(state, sync_id).await?;
+        // La base est la copie exacte du bloc à `local_state.revision` : si le
+        // serveur n'a pas bougé, il ne renvoie rien.
+        let known = base.as_ref().filter(|_| local_state.revision > 0).map(|b| (local_state.revision, b));
+        let (remote, revision) = fetch_remote_since(state, sync_id, known).await?;
         if remote.is_none() && prefer == Prefer::Remote {
             return Err("Cette instance n'a encore rien de synchronisé.".into());
         }
@@ -261,9 +290,21 @@ async fn run(state: &SharedState, app: &tauri::AppHandle, instance_id: &str, syn
         let merged = merge::merge(base.as_ref(), &local, remote.as_ref().unwrap_or(&empty), prefer);
 
         let missing = apply(app, &root, instance_id, &local, &merged).await?;
+        let unchanged = remote.as_ref() == Some(&merged);
+        // Rien n'a bougé nulle part (le cas de presque toutes les passes) :
+        // ni compression (zstd 19) ni réécriture de la base.
+        if unchanged && base.as_ref() == Some(&merged) {
+            let (root, s) = (root.clone(), LocalState { sync_id, revision, missing: missing.clone(), synced_at: chrono::Utc::now().timestamp() });
+            tokio::task::spawn_blocking(move || save_state_only(&root, &s))
+                .await
+                .map_err(|e| e.to_string())?
+                .map_err(|e| format!("État de synchronisation non enregistré : {e}"))?;
+            progress(app, "done", 100, "Instance synchronisée".into());
+            return Ok(SyncOutcome { instance: None, missing: missing.iter().map(ContentRef::key).collect(), skipped });
+        }
         let bytes = merged.encode()?;
 
-        let (instance, revision) = if remote.as_ref() != Some(&merged) {
+        let (instance, revision) = if !unchanged {
             if bytes.len() > ACCOUNT_MAX {
                 return Err(too_big(&merged, bytes.len()));
             }
@@ -281,7 +322,9 @@ async fn run(state: &SharedState, app: &tauri::AppHandle, instance_id: &str, syn
                 }
             }
         } else {
-            (remote_instance(state, sync_id).await?, revision)
+            // L'écran relit la liste lui-même : pas une requête de plus par
+            // instance à chaque passe.
+            (None, revision)
         };
 
         {
@@ -353,25 +396,36 @@ pub async fn auto(state: &SharedState, app: &tauri::AppHandle, instance_id: &str
     if !can_sync(state).await || !auto_enabled(state).await {
         return;
     }
-    if !busy().lock().unwrap().insert(instance_id.to_string()) {
-        return;
+    // Déjà en cours (la passe du démarrage, par exemple) : on attend qu'elle
+    // finisse plutôt que de lancer le jeu pendant qu'elle écrit sa config.
+    let mut waited = 0;
+    while !take(instance_id) {
+        if waited >= 150 {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        waited += 1;
     }
     let _ = app.emit("sync_status", ());
     let root = instance_dir(instance_id);
 
-    let result = async {
-        let (sync_id, prefer) = match synced_id(&root) {
-            Some(id) => (id, prefer),
-            None => {
-                let remote = ensure_remote(state, instance_id).await?;
-                // Rien encore sur le serveur : c'est cet appareil qui le remplit.
-                (remote.id, if remote.revision == 0 { Prefer::Local } else { prefer })
-            }
-        };
+    let timed = |sync_id: i64, prefer: Prefer| async move {
         match tokio::time::timeout(std::time::Duration::from_secs(30), run(state, app, instance_id, sync_id, prefer)).await {
             Ok(r) => r.map(|_| ()),
             Err(_) => Err(json!({ "code": "network", "message": "Délai dépassé" }).to_string()),
         }
+    };
+    let result = async {
+        if let Some(id) = synced_id(&root) {
+            match timed(id, prefer).await {
+                // Entrée supprimée du serveur : on relie l'instance de nouveau.
+                Err(e) if error_code(&e).as_deref() == Some("not_found") => {}
+                other => return other,
+            }
+        }
+        let remote = ensure_remote(state, instance_id).await?;
+        // Rien encore sur le serveur : c'est cet appareil qui le remplit.
+        timed(remote.id, if remote.revision == 0 { Prefer::Local } else { prefer }).await
     }
     .await;
 
@@ -412,8 +466,19 @@ pub async fn sync_all(state: SharedState, app: tauri::AppHandle) {
             .unwrap_or_default()
     };
     let _ = app.emit("sync_status", ());
+    let now = chrono::Utc::now().timestamp();
     for id in ids {
-        auto(&state, &app, &id, Prefer::Remote).await;
+        // Synchronisée il y a moins de 5 min (launcher relancé) : rien à
+        // demander au serveur, le prochain lancement relira de toute façon.
+        let recent = std::fs::read(instance_dir(&id).join(STATE_FILE))
+            .ok()
+            .and_then(|d| serde_json::from_slice::<LocalState>(&d).ok())
+            .is_some_and(|s| now - s.synced_at < RECENT_SECS);
+        // Lancée pendant la passe : sa partie la synchronisera en finissant.
+        let running = state.read().await.running_instances.contains(&id);
+        if !recent && !running {
+            auto(&state, &app, &id, Prefer::Remote).await;
+        }
     }
     SWEEPING.store(false, Ordering::SeqCst);
     let _ = app.emit("sync_status", ());

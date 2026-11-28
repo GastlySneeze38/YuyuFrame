@@ -240,7 +240,7 @@ function SyncContent() {
         <StatTile
           label={t('sync.statSpace')}
           value={usage ? formatBytes(usage.used_bytes) : '—'}
-          sub={usage ? t('sync.statSpaceSub', { max: formatBytes(usage.max_bytes), count: usage.instances, instances: usage.max_instances }) : undefined}
+          sub={usage ? t('sync.statSpaceSub', { max: formatBytes(usage.max_bytes), count: usage.instances }) : undefined}
         >
           <Meter ratio={usage ? usage.used_bytes / usage.max_bytes : 0} />
         </StatTile>
@@ -256,10 +256,10 @@ function SyncContent() {
         />
       </div>
 
-      {/* Le plan ne suit plus : on le dit une fois, au-dessus de la liste. */}
-      {stats.waitingForRoom > 0 && usage && (
+      {/* La place du compte est pleine : on le dit une fois, au-dessus de la liste. */}
+      {stats.waitingForRoom > 0 && (
         <div className="rounded-xl border border-[rgba(251,191,36,0.25)] bg-[rgba(251,191,36,0.06)] px-4 py-2.5 text-[11.5px] leading-relaxed text-[rgba(251,191,36,0.9)]">
-          {t('sync.issueQuota', { count: stats.waitingForRoom, max: usage.max_instances })}
+          {t('sync.issueQuota', { count: stats.waitingForRoom })}
         </div>
       )}
 
