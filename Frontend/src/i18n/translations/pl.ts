@@ -2658,6 +2658,9 @@ export const pl: TranslationSchema = {
       sending: 'Wysyłanie…',
       sent: 'Wysłano — zespół ma raport.',
       sentWithRef: 'Wysłano — numer {{ref}}.',
+      titleRecovered: 'Aplikacja zamknęła się ostatnim razem',
+      introRecovered:
+        '{{instance}} zamknęło się podczas ostatniej sesji. Raport został na twoim telefonie i nic nie zostało wysłane.',
       review: 'Przeczytaj raport',
       openSupport: 'Śledź odpowiedź',
       later: 'Później',

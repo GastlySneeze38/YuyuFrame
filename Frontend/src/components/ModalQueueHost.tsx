@@ -87,6 +87,7 @@ export function ModalQueueHost() {
           instanceId={current.data.instanceId}
           title={current.data.title}
           cause={current.data.cause}
+          recovered={current.data.recovered}
           counter={counter}
           onClose={close}
         />

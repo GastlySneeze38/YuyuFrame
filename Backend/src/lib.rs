@@ -40,6 +40,8 @@ pub fn run() {
     // disponible à ce stade, avant même `tauri::Builder`. Filtre et taille du
     // fichier : `app/logging.rs`.
     let _log_guard = app::logging::init(&paths::root().join(".minecraft"));
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    play::phone_crashes::keep_panics();
 
     let builder = tauri::Builder::default();
     // Doit être le tout premier plugin enregistré (contrainte de la crate) :
@@ -189,6 +191,13 @@ pub fn run() {
             let mc_session = account::minecraft::startup_session(&conn);
 
             let instance_id_migrations = app::startup::migrate_legacy_instance_ids(&conn);
+
+            // Téléphone : les plantages de la dernière fois (appli ou jeu)
+            // deviennent des rapports locaux, rangés dans Support → Plantages,
+            // et la modale de plantage les propose à l'ouverture. Rien ne part
+            // sans un clic. Avant la page : la modale les lit à son montage.
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            play::phone_crashes::collect(&conn);
 
             // Timeout par défaut généreux mais fini : les appels LauncherAPI
             // classiques (auth, métadonnées sync) répondent en dessous de la

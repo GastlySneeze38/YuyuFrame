@@ -65,7 +65,7 @@ type ModalPayload =
   | { kind: 'patchNotes'; data: { title: string; version: string; body: string; publishedAt: string | null } }
   | { kind: 'yuyuReconnect'; data: null }
   | { kind: 'reconnect'; data: null }
-  | { kind: 'crash'; data: { reportId: string; instanceId: string; title: string; cause: string } }
+  | { kind: 'crash'; data: { reportId: string; instanceId: string; title: string; cause: string; recovered?: boolean } }
   | { kind: 'crashStatus'; data: { reportId: string; publicId: string; title: string; status: string; note: string | null } }
   | { kind: 'support'; data: { ticketId: string; publicId: string; subject: string; status: string } }
   | { kind: 'offlineReminder'; data: null }

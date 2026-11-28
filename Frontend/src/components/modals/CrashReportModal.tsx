@@ -31,6 +31,7 @@ export function CrashReportModal({
   instanceId,
   title,
   cause,
+  recovered = false,
   onClose,
   counter,
 }: QueuedModalProps & {
@@ -38,6 +39,12 @@ export function CrashReportModal({
   instanceId: string
   title: string
   cause: string
+  /**
+   * Téléphone : le plantage date de la session d'avant et vient d'être
+   * retrouvé au démarrage (`play::phone_crashes`). L'appli entière s'est
+   * arrêtée avec lui, donc la modale le dit au passé, à l'ouverture.
+   */
+  recovered?: boolean
 }) {
   const t = useT()
   const navigate = useNavigate()
@@ -46,7 +53,9 @@ export function CrashReportModal({
   const [sending, setSending] = useState(false)
   const [sent, setSent] = useState<string | null>(null)
 
-  const instanceName = instances.find((i) => i.id === instanceId)?.name ?? instanceId
+  // Une panique de l'appli hors partie n'a pas d'instance : c'est YuyuFrame
+  // lui-même qui s'est arrêté.
+  const instanceName = instances.find((i) => i.id === instanceId)?.name ?? (instanceId || 'YuyuFrame')
   // Les genres connus ont un libellé. Pour un genre ajouté côté serveur sans
   // traduction, `t` rend la clé elle-même : on affiche alors le genre brut,
   // plutôt qu'un « crash.kind.machin » en pleine modale.
@@ -86,10 +95,14 @@ export function CrashReportModal({
   }
 
   return (
-    <ModalShell title={t('crash.modal.title')} onClose={onClose} counter={counter}>
+    <ModalShell
+      title={recovered ? t('crash.modal.titleRecovered') : t('crash.modal.title')}
+      onClose={onClose}
+      counter={counter}
+    >
       <div className="flex flex-col gap-5">
         <p className="text-[13px] leading-relaxed text-txt-secondary">
-          {t('crash.modal.intro', { instance: instanceName })}
+          {t(recovered ? 'crash.modal.introRecovered' : 'crash.modal.intro', { instance: instanceName })}
         </p>
 
         {/* La cause du plantage est la seule ligne technique de la fenêtre :

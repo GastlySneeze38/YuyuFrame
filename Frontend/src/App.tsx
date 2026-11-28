@@ -381,8 +381,11 @@ export default function App() {
     if (!running) considerReviewPrompt()
   }
 
-  const onGameCrashed = ({ instance_id, report_id, title, kind }: {
+  const onGameCrashed = ({ instance_id, report_id, title, kind, recovered }: {
     instance_id: string; report_id: string; title: string; kind: string
+    /** Téléphone : plantage de la dernière session, retrouvé au démarrage
+     *  (`play::phone_crashes`), et non une partie qui vient de se fermer. */
+    recovered?: boolean
   }) => {
     lastCrashAt.current = Date.now()
     pushModal({
@@ -390,7 +393,7 @@ export default function App() {
       // Un rapport donné ne se propose qu'une fois, même après un
       // redémarrage : la clé est celle du rapport.
       key: `crash-${report_id}`,
-      data: { reportId: report_id, instanceId: instance_id, title, cause: kind },
+      data: { reportId: report_id, instanceId: instance_id, title, cause: kind, recovered: !!recovered },
     })
   }
 

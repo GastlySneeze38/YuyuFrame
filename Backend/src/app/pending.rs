@@ -55,6 +55,18 @@ pub fn emit_or_stash(app: &tauri::AppHandle, name: &str, payload: Value) {
     pending.push(PendingEvent { name: name.to_string(), payload });
 }
 
+/// Garde l'événement pour la fenêtre à venir, sans l'émettre : pour ce qui est
+/// trouvé au démarrage, avant que la page n'existe (plantages d'un téléphone,
+/// `play::phone_crashes`).
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub fn stash(name: &str, payload: Value) {
+    let mut pending = PENDING.lock().unwrap();
+    if pending.len() >= MAX {
+        pending.remove(0);
+    }
+    pending.push(PendingEvent { name: name.to_string(), payload });
+}
+
 /// Vidée par le frontend à son montage — une seule fenêtre les rejoue.
 #[tauri::command]
 pub fn take_pending_events() -> Vec<PendingEvent> {

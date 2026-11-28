@@ -2657,6 +2657,9 @@ export const ru: TranslationSchema = {
       sending: 'Отправка…',
       sent: 'Отправлено — отчёт у команды.',
       sentWithRef: 'Отправлено — номер {{ref}}.',
+      titleRecovered: 'Приложение закрылось в прошлый раз',
+      introRecovered:
+        '{{instance}} закрылось во время прошлой сессии. Отчёт остался на твоём телефоне, ничего не отправлено.',
       review: 'Прочитать отчёт',
       openSupport: 'Следить за ответом',
       later: 'Позже',

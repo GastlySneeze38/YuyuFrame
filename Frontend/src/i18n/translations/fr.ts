@@ -2679,6 +2679,9 @@ export const fr = {
       sending: 'Envoi…',
       sent: 'Envoyé — l’équipe a le rapport.',
       sentWithRef: 'Envoyé — référence {{ref}}.',
+      titleRecovered: 'L’appli s’est arrêtée la dernière fois',
+      introRecovered:
+        '{{instance}} s’est arrêté pendant ta dernière session. Le rapport est resté sur ton téléphone, et rien n’a été envoyé.',
       review: 'Lire le rapport',
       openSupport: 'Suivre la réponse',
       later: 'Plus tard',

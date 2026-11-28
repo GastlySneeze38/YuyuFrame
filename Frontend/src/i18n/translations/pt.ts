@@ -2658,6 +2658,9 @@ export const pt: TranslationSchema = {
       sending: 'Enviando…',
       sent: 'Enviado — o time tem o relatório.',
       sentWithRef: 'Enviado — referência {{ref}}.',
+      titleRecovered: 'O app fechou da última vez',
+      introRecovered:
+        '{{instance}} fechou durante sua última sessão. O relatório ficou no seu celular e nada foi enviado.',
       review: 'Ler o relatório',
       openSupport: 'Acompanhar a resposta',
       later: 'Mais tarde',

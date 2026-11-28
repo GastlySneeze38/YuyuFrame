@@ -9,6 +9,8 @@
 
 pub mod game_link;
 pub mod launch;
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub mod phone_crashes;
 pub mod presence;
 pub mod recovery;
 pub mod stats;

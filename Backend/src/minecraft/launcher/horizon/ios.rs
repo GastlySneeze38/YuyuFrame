@@ -120,6 +120,21 @@ pub async fn launch(app: tauri::AppHandle, run: HorizonLaunch<'_>, mut cancel: w
     ]);
     let mut args = launch.arguments();
     args.extend(["--resources".to_owned(), resources_dir().display().to_string()]);
+    // Le jeu tourne dans ce processus : une panique sera rattachée à cette
+    // instance (`play::phone_crashes`).
+    let instance_name = {
+        let state = app.state::<crate::state::SharedState>();
+        let db = state.read().await.db.clone();
+        let conn = db.lock().await;
+        conn.query_row("SELECT name FROM instances WHERE id = ?1", [run.instance_id], |r| r.get::<_, String>(0))
+            .unwrap_or_else(|_| run.instance_id.to_string())
+    };
+    crate::play::phone_crashes::set_playing(Some((
+        run.instance_id.to_string(),
+        instance_name,
+        super::GAME_VERSION.to_string(),
+        "horizon".to_string(),
+    )));
     let started = on_main_thread(&app, move || {
         // Le moteur lit ses variables dans le processus, qui est le nôtre ; le
         // fil principal est le seul à y toucher pendant ce temps.

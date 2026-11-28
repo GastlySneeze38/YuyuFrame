@@ -2657,6 +2657,9 @@ export const en: TranslationSchema = {
       sending: 'Sending…',
       sent: 'Sent — the team has the report.',
       sentWithRef: 'Sent — reference {{ref}}.',
+      titleRecovered: 'The app stopped last time',
+      introRecovered:
+        '{{instance}} stopped during your last session. The report stayed on your phone and nothing was sent.',
       review: 'Read the report',
       openSupport: 'Follow the reply',
       later: 'Later',
