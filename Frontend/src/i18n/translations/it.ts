@@ -1096,7 +1096,7 @@ export const it: TranslationSchema = {
     proSeePlansTitle: 'Vedi i piani Pro',
     features: {
       syncTitle: 'Sincronizzazione cloud',
-      syncDesc: 'Ritrova le tue istanze, le tue mod e le tue configurazioni su ognuno dei tuoi PC.',
+      syncDesc: 'Le tue impostazioni e le tue mod sul PC e sul telefono.',
       statsTitle: 'Statistiche avanzate',
       statsDesc: 'Conteggio del tempo per sessione, cronologia dettagliata per istanza e grafici settimanali. Osserva le tue abitudini di gioco e confronta i tuoi risultati nel tempo.',
       proTitle: 'Accesso Pro',
@@ -1915,7 +1915,7 @@ export const it: TranslationSchema = {
     soonBadge: 'Presto',
     pausedBadge: 'In pausa',
     syncTitle: 'Sincronizzazione cloud',
-    syncText: 'Ritrova le tue istanze, le tue mod e i tuoi mondi su ognuno dei tuoi PC.',
+    syncText: 'Le tue impostazioni e le tue mod su tutti i dispositivi, e le impostazioni di un’istanza modificabili dal telefono.',
     backupTitle: 'Backup',
     backupText: 'Copie datate dei tuoi mondi e delle tue istanze, da ripristinare quando qualcosa va storto.',
     statsTitle: 'Statistiche di gioco',

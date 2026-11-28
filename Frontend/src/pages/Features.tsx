@@ -37,7 +37,7 @@ const FEATURES: Feature[] = [
   // et restent gardées par le plan — mais « bientôt » les rend inertes ici,
   // ce qui est plus honnête que de mener à un écran qui ne pourrait rien
   // stocker.
-  { key: 'sync', path: '/sync', status: 'soon', paid: true, icon: 'M7 18a5 5 0 01-.5-9.97A6 6 0 0118 8.5 4.5 4.5 0 0117.5 18H7z' },
+  { key: 'sync', path: '/sync', status: 'ready', paid: true, icon: 'M7 18a5 5 0 01-.5-9.97A6 6 0 0118 8.5 4.5 4.5 0 0117.5 18H7z' },
   { key: 'backup', path: '/backup', status: 'soon', paid: true, icon: 'M3 7h18v4H3zM5 11v8h14v-8M10 15h4' },
   { key: 'stats', path: '/stats', status: 'ready', icon: 'M4 20V10M10 20V4M16 20v-7M22 20H2' },
   { key: 'jvm', path: '/jvm', status: 'ready', icon: 'M4 6h16M4 12h16M4 18h10' },

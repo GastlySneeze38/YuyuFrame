@@ -1096,7 +1096,7 @@ export const en: TranslationSchema = {
     proSeePlansTitle: 'See Pro plans',
     features: {
       syncTitle: 'Cloud sync',
-      syncDesc: 'Find your instances, mods and configs again on every one of your PCs.',
+      syncDesc: 'Your settings and mods on your PC and on your phone.',
       statsTitle: 'Advanced statistics',
       statsDesc: 'Session time tracking, detailed per-instance history and weekly charts. Visualize your play habits and compare your performance over time.',
       proTitle: 'Pro access',
@@ -1915,7 +1915,7 @@ export const en: TranslationSchema = {
     soonBadge: 'Soon',
     pausedBadge: 'Paused',
     syncTitle: 'Cloud sync',
-    syncText: 'Find your instances, mods and worlds again on every one of your PCs.',
+    syncText: 'Your settings and mods on all your devices, and an instance’s settings editable from your phone.',
     backupTitle: 'Backups',
     backupText: 'Dated copies of your worlds and instances, to restore when things go wrong.',
     statsTitle: 'Play statistics',

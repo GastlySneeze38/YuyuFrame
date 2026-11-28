@@ -1096,7 +1096,7 @@ export const de: TranslationSchema = {
     proSeePlansTitle: 'Pro-Tarife ansehen',
     features: {
       syncTitle: 'Cloud-Sync',
-      syncDesc: 'Finde deine Instanzen, Mods und Konfigurationen auf jedem deiner PCs wieder.',
+      syncDesc: 'Deine Einstellungen und Mods auf dem PC und auf dem Handy.',
       statsTitle: 'Erweiterte Statistiken',
       statsDesc: 'Sitzungsdauer, detaillierter Verlauf pro Instanz und Wochendiagramme. Sieh dir deine Spielgewohnheiten an und vergleiche sie über die Zeit.',
       proTitle: 'Pro-Zugang',
@@ -1915,7 +1915,7 @@ export const de: TranslationSchema = {
     soonBadge: 'Bald',
     pausedBadge: 'Pausiert',
     syncTitle: 'Cloud-Sync',
-    syncText: 'Finde deine Instanzen, deine Mods und deine Welten auf jedem deiner PCs wieder.',
+    syncText: 'Deine Einstellungen und Mods auf allen Geräten, und die Einstellungen einer Instanz vom Handy aus änderbar.',
     backupTitle: 'Sicherungen',
     backupText: 'Datierte Kopien deiner Welten und Instanzen, zum Wiederherstellen, wenn etwas schiefgeht.',
     statsTitle: 'Spielstatistiken',

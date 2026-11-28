@@ -1099,7 +1099,7 @@ export const fr = {
     proSeePlansTitle: 'Voir les plans Pro',
     features: {
       syncTitle: 'Sync cloud',
-      syncDesc: 'Retrouve tes instances, tes mods et tes configurations sur chacun de tes PC.',
+      syncDesc: 'Retrouve tes réglages et tes mods sur ton PC comme sur ton téléphone.',
       statsTitle: 'Statistiques avancées',
       statsDesc: 'Suivi du temps de session, historique détaillé par instance et graphiques hebdomadaires. Visualise tes habitudes de jeu et compare tes performances dans le temps.',
       proTitle: 'Accès Pro',
@@ -1924,7 +1924,7 @@ export const fr = {
     soonBadge: 'Bientôt',
     pausedBadge: 'En pause',
     syncTitle: 'Sync cloud',
-    syncText: 'Retrouve tes instances, tes mods et tes mondes sur chacun de tes PC.',
+    syncText: 'Tes réglages et tes mods sur tous tes appareils, et les réglages d’une instance modifiables depuis ton téléphone.',
     backupTitle: 'Sauvegardes',
     backupText: 'Des copies datées de tes mondes et de tes instances, à restaurer quand ça tourne mal.',
     statsTitle: 'Statistiques de jeu',
