@@ -40,6 +40,11 @@ async function runOnce(fromHere: boolean): Promise<void> {
     try { await applySettingChanges(changes) } finally { applying = false }
   }
   if (res.accounts_changed) window.dispatchEvent(new Event('yf-accounts-changed'))
+  // Ce qui vient d'arriver d'un autre appareil : la petite carte « mis à jour
+  // depuis un autre appareil » (`SyncNotice`). Rien si rien n'a changé ici.
+  if (changes.length + res.accounts + res.skins > 0) {
+    window.dispatchEvent(new CustomEvent('yf-sync-applied', { detail: { settings: changes.length, accounts: res.accounts, skins: res.skins } }))
+  }
   // L'écran Sync relit le profil (onglet Profil, chiffres de la vue d'ensemble).
   window.dispatchEvent(new Event(PROFILE_SYNCED_EVENT))
 }

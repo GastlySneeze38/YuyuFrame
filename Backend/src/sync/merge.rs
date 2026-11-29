@@ -78,6 +78,32 @@ fn lines(data: &[u8], sep: u8) -> Vec<Line<'_>> {
 }
 
 /// Les réglages d'un fichier d'options, par clé.
+/// Ce qui distingue `after` de `before` : réglages changés (une ligne d'un
+/// fichier clé/valeur compte pour un), fichiers changés (les autres), et
+/// mods, packs et shaders ajoutés ou retirés. Sert à dire à l'interface
+/// qu'un autre appareil vient de changer quelque chose (`sync_applied`).
+pub fn count_changes(before: &SyncDoc, after: &SyncDoc) -> (usize, usize, usize) {
+    let (mut settings, mut files) = (0, 0);
+    let paths: BTreeSet<&String> = before.files.keys().chain(after.files.keys()).collect();
+    for path in paths {
+        let (b, a) = (before.files.get(path), after.files.get(path));
+        if b == a {
+            continue;
+        }
+        match kv_separator(path) {
+            Some(sep) => {
+                let (bm, am) = (kv_map(b.map(Vec::as_slice).unwrap_or_default(), sep), kv_map(a.map(Vec::as_slice).unwrap_or_default(), sep));
+                let keys: BTreeSet<&Vec<u8>> = bm.keys().chain(am.keys()).collect();
+                settings += keys.into_iter().filter(|k| bm.get(*k) != am.get(*k)).count();
+            }
+            None => files += 1,
+        }
+    }
+    let refs = before.refs.keys().filter(|k| !after.refs.contains_key(*k)).count()
+        + after.refs.keys().filter(|k| !before.refs.contains_key(*k)).count();
+    (settings, files, refs)
+}
+
 pub fn kv_map(data: &[u8], sep: u8) -> BTreeMap<Vec<u8>, Vec<u8>> {
     lines(data, sep)
         .into_iter()

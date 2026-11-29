@@ -290,6 +290,16 @@ async fn run(state: &SharedState, app: &tauri::AppHandle, instance_id: &str, syn
         let merged = merge::merge(base.as_ref(), &local, remote.as_ref().unwrap_or(&empty), prefer);
 
         let missing = apply(app, &root, instance_id, &local, &merged).await?;
+        // Ce qui vient d'arriver d'un autre appareil : l'interface le dit, en
+        // passant (`components/sync/SyncNotice.tsx`). Rien quand c'est cet
+        // appareil qui envoie (`merged` = `local`).
+        let (settings, files, refs) = merge::count_changes(&local, &merged);
+        if settings + files + refs > 0 {
+            let _ = app.emit(
+                "sync_applied",
+                json!({ "instance_id": instance_id, "settings": settings, "files": files, "refs": refs }),
+            );
+        }
         let unchanged = remote.as_ref() == Some(&merged);
         // Rien n'a bougé nulle part (le cas de presque toutes les passes) :
         // ni compression (zstd 19) ni réécriture de la base.

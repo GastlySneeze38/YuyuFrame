@@ -45,6 +45,7 @@ import { HorizonResourcesSheet } from '@/components/settings/HorizonIosResources
 import { launchInstance } from '@/mobile/home/useMobileLaunch'
 import { KeptTabs } from '@/mobile/KeptTabs'
 import { useProfileSync } from '@/lib/profileSync'
+import { SyncNotice } from '@/components/sync/SyncNotice'
 
 // Chargées à la demande — évite de tout regrouper dans un seul chunk JS au
 // premier chargement (pages secondaires comme Legal/Information/Stats
@@ -907,6 +908,8 @@ export default function App() {
       )}
       {!onboarding && <FleetNotices />}
       {!onboarding && <InviteStack />}
+      {/* « Mis à jour depuis un autre appareil » : discret, se ferme seul. */}
+      {!onboarding && <SyncNotice />}
       {passwordResetRequired && !passwordLater && (
         <PasswordChangeModal forced onClose={() => {}} onLater={() => setPasswordLater(true)} />
       )}

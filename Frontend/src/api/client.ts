@@ -1031,7 +1031,7 @@ export const api = {
     /** Le profil du compte : réglages du launcher (texte `clé=valeur`),
      *  comptes hors ligne et skins publiés. Rend les réglages fusionnés. */
     profile: (settings: string, fromHere: boolean) =>
-      invoke<{ settings: string | null; accounts_changed: boolean }>('sync_profile', { settings, fromHere }),
+      invoke<{ settings: string | null; accounts_changed: boolean; accounts: number; skins: number }>('sync_profile', { settings, fromHere }),
     /** La dernière version synchronisée du profil, lue sur cet appareil. */
     profileView: () => invoke<ProfileView>('sync_profile_view'),
     /** Allumer lance tout de suite une passe sur toutes les instances. */

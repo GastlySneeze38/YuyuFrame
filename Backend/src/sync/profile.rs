@@ -53,6 +53,16 @@ pub struct ProfileOutcome {
     /// `None` : pas de sync (pas d'abonnement, interrupteur coupé).
     pub settings: Option<String>,
     pub accounts_changed: bool,
+    /// Comptes hors ligne et skins changés par un autre appareil (pour la
+    /// notification « mis à jour depuis un autre appareil »).
+    pub accounts: usize,
+    pub skins: usize,
+}
+
+/// Lignes qui diffèrent entre deux versions d'un fichier du profil.
+fn changed_lines(before: &SyncDoc, after: &SyncDoc, path: &str) -> usize {
+    let (b, a) = (read_kv(before.files.get(path)), read_kv(after.files.get(path)));
+    b.keys().chain(a.keys()).collect::<std::collections::BTreeSet<_>>().into_iter().filter(|k| b.get(*k) != a.get(*k)).count()
 }
 
 /// Une seule sync du profil à la fois : le frontend en demande une à chaque
@@ -287,7 +297,7 @@ pub async fn run(state: &SharedState, settings: &str, prefer: Prefer) -> Result<
             let changed = apply(&conn, &local, &merged)?;
             (local, changed, merged)
         };
-        let _ = local;
+        let (accounts, skins) = (changed_lines(&local, &merged, OFFLINE), changed_lines(&local, &merged, SKINS));
 
         let unchanged = remote.as_ref() == Some(&merged);
         if unchanged && base.as_ref() == Some(&merged) {
@@ -308,7 +318,7 @@ pub async fn run(state: &SharedState, settings: &str, prefer: Prefer) -> Result<
                 .map_err(|e| e.to_string())?;
         }
         let settings = String::from_utf8_lossy(merged.files.get(SETTINGS).map(Vec::as_slice).unwrap_or_default()).into_owned();
-        return Ok(ProfileOutcome { settings: Some(settings), accounts_changed });
+        return Ok(ProfileOutcome { settings: Some(settings), accounts_changed, accounts, skins });
     }
     Err("Un autre appareil envoie en même temps : réessaie dans un instant".into())
 }

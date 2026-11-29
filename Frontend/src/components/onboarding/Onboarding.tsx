@@ -13,8 +13,10 @@ import { InstanceStep } from './steps/InstanceStep'
 import { FriendsStep } from './steps/FriendsStep'
 import { ProfileStep } from './steps/ProfileStep'
 import { DoneStep } from './steps/DoneStep'
+import { SyncStep } from './steps/SyncStep'
+import { useSyncAccess } from '@/components/sync/SyncMark'
 
-type StepId = 'account' | 'microsoft' | 'instance' | 'friends' | 'profile' | 'done'
+type StepId = 'account' | 'microsoft' | 'instance' | 'friends' | 'profile' | 'sync' | 'done'
 
 /** La capture derrière chaque étape. */
 const SCENES: Record<StepId, Scene> = {
@@ -23,6 +25,8 @@ const SCENES: Record<StepId, Scene> = {
   instance: 'redstone',
   friends: 'overworld',
   profile: 'nether',
+  // La redstone : la scène des écrans payants, et de la sync.
+  sync: 'redstone',
   done: 'overworld',
 }
 
@@ -71,6 +75,8 @@ export default function Onboarding({ ready, preview = false, onFinished }: {
   // que le compte hors ligne, le seul qu'on puisse créer sans réseau.
   const [online, setOnline] = useState<boolean | null>(initial.current.microsoft && !preview ? null : true)
   const [skippedAccount, setSkippedAccount] = useState(false)
+  // La sync : à utiliser (abonné), à découvrir (sinon), ou absente.
+  const syncAccess = useSyncAccess()
   const [step, setStep] = useState<StepId | null>(null)
   const [leaving, setLeaving] = useState(false)
   // Les étapes faites pour de bon (pas passées) : coche au rail, récapitulatif à la fin.
@@ -118,11 +124,14 @@ export default function Onboarding({ ready, preview = false, onFinished }: {
     if (needsInstance) list.push('instance')
     // En aperçu, elles restent quoi qu'il arrive : c'est pour les voir.
     if (preview || (!skipped && (signedIn || accountOffered))) list.push('friends', 'profile')
+    // La sync, pour tous : proposée à un abonné, présentée aux autres (sauf
+    // si elle est coupée par le code ou par la flotte).
+    if (preview || syncAccess !== 'hidden') list.push('sync')
     list.push('done')
     return list
   }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const steps = useMemo(() => buildSteps(skippedAccount), [needsInstance, skippedAccount, signedIn, serverUp])
+  const steps = useMemo(() => buildSteps(skippedAccount), [needsInstance, skippedAccount, signedIn, serverUp, syncAccess])
 
   // Premier écran une fois qu'on sait s'il faut une instance et si le
   // serveur répond.
@@ -178,7 +187,7 @@ export default function Onboarding({ ready, preview = false, onFinished }: {
           {/* Le texte de l'étape. */}
           <div className={mobile ? 'mt-6 mb-5' : 'flex min-w-0 flex-1 flex-col justify-between self-stretch py-6'}>
             <div className={mobile ? '' : 'my-auto'}>
-              <Headline step={current} index={index} total={steps.length} mobile={mobile} offline={online === false} />
+              <Headline step={current} index={index} total={steps.length} mobile={mobile} offline={online === false} syncLocked={syncAccess !== 'on'} />
               {/* Le compte attendra : dit une fois, et tenu sur toutes les étapes. */}
               {serverUp === false && initial.current.account && !preview && (
                 <motion.div
@@ -252,6 +261,7 @@ export default function Onboarding({ ready, preview = false, onFinished }: {
                   {current === 'instance' && <InstanceStep onDone={() => next('instance')} onSkip={() => next()} />}
                   {current === 'friends' && <FriendsStep onNext={() => next()} />}
                   {current === 'profile' && <ProfileStep onNext={() => next()} />}
+                  {current === 'sync' && <SyncStep onNext={() => next(syncAccess === 'on' ? 'sync' : undefined)} />}
                   {current === 'done' && <DoneStep onEnter={finish} summary={completed.map((c) => t(`onboarding.steps.${c}`))} />}
                 </motion.div>
               </AnimatePresence>
@@ -268,7 +278,15 @@ export default function Onboarding({ ready, preview = false, onFinished }: {
  * ensuite, une phrase qui entre mot à mot par le bas, chaque mot derrière son
  * cache (rien ne déborde, on voit le mot sortir de la ligne).
  */
-function Headline({ step, index, total, mobile, offline }: { step: StepId; index: number; total: number; mobile: boolean; offline: boolean }) {
+function Headline({ step, index, total, mobile, offline, syncLocked }: {
+  step: StepId
+  index: number
+  total: number
+  mobile: boolean
+  offline: boolean
+  /** Sans abonnement, l'étape de la sync présente au lieu de proposer. */
+  syncLocked: boolean
+}) {
   const t = useT()
   const first = useRef(true)
   // Le tout premier titre attend que la scène soit posée ; les suivants non.
@@ -278,7 +296,7 @@ function Headline({ step, index, total, mobile, offline }: { step: StepId; index
   }, [])
   const optional = OPTIONAL.includes(step)
   // Sans réseau, l'étape Minecraft ne parle pas de Microsoft : on y choisit un pseudo.
-  const textKey = step === 'microsoft' && offline ? 'microsoftOffline' : step
+  const textKey = step === 'microsoft' && offline ? 'microsoftOffline' : step === 'sync' && syncLocked ? 'syncLocked' : step
 
   return (
     <AnimatePresence mode="wait" initial={true}>
