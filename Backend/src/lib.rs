@@ -337,6 +337,10 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| match event {
+            // iOS : le launcher reste en portrait (le jeu, lui, en paysage), au
+            // démarrage et au retour de l'arrière-plan.
+            #[cfg(target_os = "ios")]
+            tauri::RunEvent::Ready | tauri::RunEvent::Resumed => horizon_client::ios::settle_orientation(),
             tauri::RunEvent::ExitRequested { api, .. } => {
                 // Deux raisons de rester : surveiller une partie quand
                 // l'arrière-plan est autorisé, ou attendre que le jeu démarre

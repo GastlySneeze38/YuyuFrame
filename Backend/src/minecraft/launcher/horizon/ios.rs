@@ -142,11 +142,9 @@ pub async fn launch(app: tauri::AppHandle, run: HorizonLaunch<'_>, mut cancel: w
             std::env::set_var(name, value);
         }
         let started = horizon_game::start_in_app(args);
-        // La fenêtre du launcher se cache derrière celle du jeu, comme « Revenir au jeu ».
-        // Restée visible, elle redevenait la fenêtre active dès que le jeu libérait une des
-        // siennes (au passage de l'écran de chargement au jeu) : UIKit appelait alors
-        // `becomeKeyWindow` sur la fenêtre de tao entre deux tours de sa boucle, tao paniquait
-        // dans une méthode Objective-C et l'appli s'arrêtait (`abort` sous `-[UIWindow dealloc]`).
+        // La fenêtre du jeu n'existe pas encore ici (winit la crée au tour suivant) : c'est le
+        // moteur qui cache celle du launcher en créant la sienne. Cet appel ne sert que si elle
+        // existait déjà.
         if started.is_ok() {
             horizon_client::ios::show_game();
         }
