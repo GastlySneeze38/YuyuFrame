@@ -63,6 +63,11 @@ installExternalLinks()
 // en français le temps d'arriver. `loadLanguage` ne rejette jamais.
 const ready = loadLanguage(useStore.getState().language)
 
+// Plan imposé par l'atelier (Ctrl+Maj+M), en développement seulement.
+if (import.meta.env.DEV) {
+  void import('./dev/planOverride').then((m) => m.installPlanOverride())
+}
+
 if (import.meta.env.DEV && !inTauri) {
   import('./dev/browserPreview')
     .then((preview) => preview.installBrowserPreview())

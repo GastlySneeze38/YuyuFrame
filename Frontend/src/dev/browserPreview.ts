@@ -20,6 +20,7 @@
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
 import { emit } from '@tauri-apps/api/event'
 import { useStore } from '@/stores/useStore'
+import { YUYU_AUTH_VERSION } from '@/config/authVersion'
 import type { AuthStatus, Instance, Mod, SystemMemoryInfo } from '@/types'
 import type { AgentStatus, FleetConfig, McAccountInfo, SavedServer, ServerPingInfo, YuyuStatusResp } from '@/api/client'
 
@@ -263,6 +264,108 @@ function demoStats() {
   }
 }
 
+// ── Synchronisation ─────────────────────────────────────────────────────────
+// Le cloud de l'aperçu : les trois instances de ce PC, une instance d'un autre
+// PC et une du téléphone (ni l'une ni l'autre ici), et un profil rempli.
+// Le compte est abonné ; l'atelier (Ctrl+Maj+M → Plan affiché) montre le reste.
+
+const DAY = 86_400
+const nowSecs = () => Math.floor(Date.now() / 1000)
+
+const SYNC_CLOUD = [
+  { id: 101, instance_name: 'Survie Horizon', mc_version: '26.3', loader: 'horizon', ram_mb: 4096, revision: 14, total_bytes: 38_400, file_count: 41, missing_count: 0, platforms: ['windows', 'android'] },
+  { id: 102, instance_name: 'Fabric 1.21.11', mc_version: '1.21.11', loader: 'fabric', ram_mb: 6144, revision: 7, total_bytes: 112_900, file_count: 186, missing_count: 2, platforms: ['windows'] },
+  { id: 103, instance_name: 'PvP 1.8.9', mc_version: '1.8.9', loader: 'vanilla', ram_mb: 3072, revision: 3, total_bytes: 9_800, file_count: 6, missing_count: 0, platforms: ['windows'] },
+  { id: 104, instance_name: 'Modpack du salon', mc_version: '1.20.1', loader: 'forge', ram_mb: 8192, revision: 21, total_bytes: 164_200, file_count: 312, missing_count: 5, platforms: ['windows'] },
+  { id: 105, instance_name: 'Survie téléphone', mc_version: '26.3', loader: 'horizon', ram_mb: 2048, revision: 4, total_bytes: 12_300, file_count: 18, missing_count: 0, platforms: ['android'] },
+].map((s, i) => ({ ...s, updated_at: new Date(Date.now() - i * 5 * 3600_000).toISOString() }))
+
+let syncAuto = true
+
+function syncOverview() {
+  return {
+    auto: syncAuto,
+    sweeping: false,
+    instances: [
+      { instance_id: 'preview-horizon', sync_id: 101, synced_at: nowSecs() - 600, missing: 0, syncing: false, issue: null },
+      { instance_id: 'preview-fabric', sync_id: 102, synced_at: nowSecs() - DAY, missing: 2, syncing: false, issue: null },
+      { instance_id: 'preview-pvp', sync_id: 103, synced_at: nowSecs() - 3 * DAY, missing: 0, syncing: false, issue: { kind: 'offline', message: 'Serveur injoignable' } },
+    ],
+  }
+}
+
+const SYNC_DEVICES = [
+  { device_name: 'PC du bureau', os: 'windows', current: true, instances: 3 },
+  { device_name: 'Portable', os: 'windows', current: false, instances: 1 },
+  { device_name: 'Pixel 8', os: 'android', current: false, instances: 2 },
+]
+
+const SYNC_PROFILE = {
+  synced: true,
+  bytes: 2_140,
+  revision: 9,
+  settings: [
+    ['accentColor', 'violet'], ['appearanceTheme', 'night'], ['uiScale', '100'], ['reduceMotion', 'false'],
+    ['closeOnLaunch', 'false'], ['allowBackground', 'true'], ['osNotifications', 'true'], ['defaultRam', '4096'],
+  ],
+  offline: [
+    { uuid: '6ab43178-89fd-4905-9d2b-8c4a7e1f2b33', name: 'Alex_Offline', skin_url: 'https://mc-heads.net/skin/jeb_', variant: 'classic' },
+    { uuid: '1f2e3d4c-5b6a-3978-8a9b-0c1d2e3f4a5b', name: 'SucreNormal', skin_url: '', variant: 'classic' },
+  ],
+  skins: ['jeb_', 'Dinnerbone', 'Grumm', 'Technoblade', 'Dream', 'Herobrine', 'Steve', 'Alex'].map((name, i) => ({
+    uuid: i % 2 ? '1f2e3d4c-5b6a-3978-8a9b-0c1d2e3f4a5b' : '6ab43178-89fd-4905-9d2b-8c4a7e1f2b33',
+    url: `https://mc-heads.net/skin/${name}`,
+    variant: i % 3 ? 'classic' : 'slim',
+  })),
+}
+
+const SYNC_FILES = [
+  'options.txt', 'servers.dat', 'optionsof.txt', 'config/sodium-options.json', 'config/iris.properties',
+  'config/xaero/minimap.txt', 'config/xaero/worldmap.txt', 'config/modmenu.json', 'config/jei/jei-client.ini',
+  'config/fabric/indigo-renderer.properties', 'yuyuframe/agent.properties',
+].map((path, i) => ({ path, size: 180 + ((i * 7919) % 6400), chunks: [] as string[] }))
+
+const SYNC_MODS = [
+  { folder: 'mods', file: 'sodium-fabric-0.6.5+mc1.21.1.jar', project_id: 'AANobbMI', size: 1_245_000, enabled: true, source: 'modrinth', automatic: true, page_url: null },
+  { folder: 'mods', file: 'lithium-fabric-0.14.3.jar', project_id: 'gvQqBUqZ', size: 712_000, enabled: true, source: 'modrinth', automatic: true, page_url: null },
+  { folder: 'mods', file: 'iris-fabric-1.8.1+mc1.21.1.jar', project_id: 'YL57xq9U', size: 2_310_000, enabled: false, source: 'modrinth', automatic: true, page_url: null },
+  { folder: 'mods', file: 'jei-1.21.1-fabric-19.8.2.jar', project_id: '238222', size: 1_480_000, enabled: true, source: 'curseforge', automatic: true, page_url: null },
+  { folder: 'mods', file: 'mon-mod-perso.jar', project_id: '', size: 84_000, enabled: true, source: 'unknown', automatic: false, page_url: null },
+  { folder: 'resourcepacks', file: 'Faithful 32x - 1.21.zip', project_id: 'faithful-32x', size: 8_600_000, enabled: true, source: 'modrinth', automatic: true, page_url: null },
+  { folder: 'shaderpacks', file: 'BSL_v8.2.09.zip', project_id: 'Q1vvjJYV', size: 412_000, enabled: true, source: 'modrinth', automatic: true, page_url: null },
+  { folder: 'shaderpacks', file: 'shader-maison.zip', project_id: '', size: 230_000, enabled: true, source: 'unknown', automatic: false, page_url: 'https://exemple.fr/shader' },
+]
+
+function syncAnswer(cmd: string, payload: unknown): { hit: boolean; value?: unknown } {
+  const p = (payload ?? {}) as { syncId?: number; enabled?: boolean; instanceId?: string }
+  switch (cmd) {
+    case 'sync_overview': return { hit: true, value: syncOverview() }
+    case 'sync_list_instances': return { hit: true, value: SYNC_CLOUD }
+    case 'sync_usage': return { hit: true, value: { used_bytes: SYNC_CLOUD.reduce((s, c) => s + c.total_bytes, 0) + SYNC_PROFILE.bytes, max_bytes: 600 * 1024, instances: SYNC_CLOUD.length, max_instances: 300 } }
+    case 'sync_devices': return { hit: true, value: SYNC_DEVICES }
+    case 'sync_profile_view': return { hit: true, value: SYNC_PROFILE }
+    case 'sync_profile': return { hit: true, value: { settings: null, accounts_changed: false, accounts: 0, skins: 0 } }
+    case 'sync_set_auto':
+      syncAuto = !!p.enabled
+      void emit('sync_status', { instance_id: '' })
+      return { hit: true, value: null }
+    case 'sync_manifest': return { hit: true, value: { revision: SYNC_CLOUD.find((c) => c.id === p.syncId)?.revision ?? 1, files: SYNC_FILES } }
+    case 'sync_referenced_mods': return { hit: true, value: p.syncId === 103 || p.syncId === 105 ? [] : SYNC_MODS }
+    case 'sync_diff': return { hit: true, value: { revision: 7, entries: [{ path: 'options.txt', kind: 'modified', size: 2_400 }], unchanged: 10, upload_bytes: 3_100, local_files: 11, local_bytes: 28_000 } }
+    case 'sync_remote_settings': return { hit: true, value: { revision: 4, files: [{ path: 'options.txt', entries: [['renderDistance', '8'], ['fov', '70'], ['maxFps', '60'], ['guiScale', '2']] }] } }
+    case 'sync_remote_settings_set': return { hit: true, value: null }
+    case 'sync_link_get': return { hit: true, value: null }
+    case 'sync_link_set': return { hit: true, value: null }
+    case 'sync_push_instance':
+    case 'sync_pull_instance': {
+      const entry = SYNC_CLOUD.find((c) => c.id === p.syncId) ?? SYNC_CLOUD[0]
+      return { hit: true, value: { instance: entry, missing: [], skipped: [] } }
+    }
+    case 'sync_delete_instance': return { hit: true, value: null }
+    default: return { hit: false }
+  }
+}
+
 /** Partie simulée : il n'y a pas de jeu derrière, donc personne pour annoncer
  *  sa fin. Sans ça, l'accueil resterait sur « En jeu… » pour toujours, et
  *  même après un rechargement (les instances lancées sont retenues). */
@@ -290,6 +393,10 @@ function answer(cmd: string, payload: unknown): unknown {
     return ANSWERS[key]
   }
   if (cmd === 'stats_get') return demoStats()
+  if (cmd.startsWith('sync_')) {
+    const sync = syncAnswer(cmd, payload)
+    if (sync.hit) return sync.value
+  }
   // Écran Serveurs : la liste multijoueur de chaque instance, et un catalogue fictif.
   if (cmd === 'servers_all') {
     return INSTANCES.map((i, n) => ({
@@ -348,6 +455,16 @@ export function installBrowserPreview(): void {
   // Une partie restée « en cours » d'une session précédente de l'aperçu ne
   // finira jamais : on repart sans.
   useStore.setState({ runningInstances: [], gameRunning: false })
+  // Un compte YuyuFrame abonné, pour voir la sync et les écrans réservés. Une
+  // seule fois : se déconnecter dans l'aperçu doit rester possible. Le plan
+  // gratuit se voit par l'atelier (Ctrl+Maj+M → Plan affiché).
+  // La version d'authentification est marquée à jour, sinon `App.tsx` y
+  // verrait une session d'avant la déconnexion générale et la fermerait.
+  useStore.setState({ yuyuAuthVersion: YUYU_AUTH_VERSION })
+  if (!localStorage.getItem('yf-preview-yuyu-account-v2')) {
+    localStorage.setItem('yf-preview-yuyu-account-v2', '1')
+    useStore.setState({ yuyuSignedIn: true, yuyuUsername: 'Steve', yuyuEmail: 'steve@exemple.fr', yuyuPlan: 'premium', yuyuPlanExpiresAt: null })
+  }
   // L'aperçu s'ouvre avec les serveurs sur l'accueil (réglage éteint par
   // défaut dans le launcher) : c'est la vue qu'on veut explorer. Une seule
   // fois, pour que le réglage reste ensuite libre de changer dans Réglages.

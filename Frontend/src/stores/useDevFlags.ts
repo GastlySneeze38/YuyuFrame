@@ -13,9 +13,17 @@ import { persist } from 'zustand/middleware'
  * Lu seulement derrière `import.meta.env.DEV` : en production, `isDemo()`
  * vaut toujours faux, quoi que contienne le stockage.
  */
+/** Plan imposé à l'interface par l'atelier : `real` = celui du compte. */
+export type DevPlan = 'real' | 'free' | 'premium' | 'ultimate'
+
 interface DevFlags {
   demoData: boolean
   setDemoData: (on: boolean) => void
+  /** Voir le launcher comme un autre plan (`dev/planOverride.ts`). */
+  plan: DevPlan
+  /** Le vrai plan du compte, gardé de côté tant qu'un autre est imposé. */
+  realPlan: { plan: 'free' | 'premium' | 'ultimate'; expiresAt: number | null } | null
+  setPlan: (plan: DevPlan) => void
 }
 
 export const useDevFlags = create<DevFlags>()(
@@ -23,6 +31,9 @@ export const useDevFlags = create<DevFlags>()(
     (set) => ({
       demoData: true,
       setDemoData: (demoData) => set({ demoData }),
+      plan: 'real',
+      realPlan: null,
+      setPlan: (plan) => set({ plan }),
     }),
     { name: 'yuyuframe-dev-flags' },
   ),

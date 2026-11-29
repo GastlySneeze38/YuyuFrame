@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/Button'
 import { useNavigate } from 'react-router-dom'
 import { useModalQueue, type QueuedModal } from '@/stores/useModalQueue'
 import { useFleet } from '@/stores/useFleet'
-import { useDevFlags } from '@/stores/useDevFlags'
+import { useDevFlags, type DevPlan } from '@/stores/useDevFlags'
 import { Toggle } from '@/components/ui/Toggle'
 import { api, type FleetAnnouncement } from '@/api/client'
 import { useState } from 'react'
@@ -257,6 +257,45 @@ function FriendNotificationsDemo({ demo }: { demo: boolean }) {
   )
 }
 
+/** Voir le launcher comme un autre plan, sans toucher au compte (`dev/planOverride.ts`). */
+function PlanOverride() {
+  const plan = useDevFlags((s) => s.plan)
+  const setPlan = useDevFlags((s) => s.setPlan)
+  const realPlan = useDevFlags((s) => s.realPlan)
+  const signedIn = useStore((s) => s.yuyuSignedIn)
+  const options: { value: DevPlan; label: string }[] = [
+    { value: 'real', label: 'Réel' },
+    { value: 'free', label: 'Gratuit' },
+    { value: 'premium', label: 'Premium' },
+    { value: 'ultimate', label: 'Ultimate' },
+  ]
+  return (
+    <div className="flex items-center justify-between gap-4 border-t border-border pt-4">
+      <div className="flex min-w-0 flex-col">
+        <span className="text-[13px] font-semibold text-txt-primary">Plan affiché</span>
+        <span className="text-[11px] text-txt-muted">
+          L’interface seule change : les routes payantes répondent toujours selon le vrai plan.
+          {realPlan && <> Vrai plan : <b className="text-txt-secondary">{realPlan.plan}</b>.</>}
+          {!signedIn && <> Pas de compte YuyuFrame connecté : les écrans réservés restent fermés.</>}
+        </span>
+      </div>
+      <div className="flex shrink-0 rounded-lg border border-border bg-surface-2 p-0.5">
+        {options.map((o) => (
+          <button
+            key={o.value}
+            onClick={() => setPlan(o.value)}
+            className={`rounded-md px-3 py-1.5 text-[12px] font-semibold transition-colors ${
+              plan === o.value ? 'bg-surface-3 text-txt-primary' : 'text-txt-muted hover:text-txt-secondary'
+            }`}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 export default function DevModals() {
   const navigate = useNavigate()
   const devHomeBanner = useFleet((s) => s.devHomeBanner)
@@ -338,6 +377,8 @@ export default function DevModals() {
           </div>
           <Toggle checked={demoData} onChange={() => setDemoData(!demoData)} />
         </div>
+
+        <PlanOverride />
 
         <FriendNotificationsDemo demo={demoData} />
 

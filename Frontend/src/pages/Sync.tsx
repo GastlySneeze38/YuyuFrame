@@ -643,7 +643,7 @@ function ProfileTab({ profile }: { profile: ProfileView | null }) {
                 profile.offline.map((a) => (
                   <div key={a.uuid} className="flex items-center gap-3 border-b border-white/[0.06] py-2.5">
                     {a.skin_url ? (
-                      <SkinFace dataUri={a.skin_url} size={4} className="shrink-0 rounded" />
+                      <SkinFace dataUri={a.skin_url} size={32} className="shrink-0 rounded" />
                     ) : (
                       <span className="h-8 w-8 shrink-0 rounded bg-white/[0.06]" />
                     )}
@@ -662,10 +662,10 @@ function ProfileTab({ profile }: { profile: ProfileView | null }) {
               {profile.skins.length === 0 ? (
                 <p className="py-2 text-[12.5px] text-txt-secondary">{t('sync.profile.noSkins')}</p>
               ) : (
-                <div className="flex flex-wrap gap-2 py-1">
+                <div className="flex flex-wrap gap-2.5 py-1">
                   {profile.skins.map((s) => (
-                    <span key={`${s.uuid}:${s.variant}:${s.url}`} title={`${nameOf(s.uuid)} · ${s.variant}`} className="rounded-md bg-white/[0.05] p-1">
-                      <SkinFace dataUri={s.url} size={4} />
+                    <span key={`${s.uuid}:${s.variant}:${s.url}`} title={`${nameOf(s.uuid)} · ${s.variant}`} className="rounded-lg bg-white/[0.05] p-1.5">
+                      <SkinFace dataUri={s.url} size={44} className="rounded" />
                     </span>
                   ))}
                 </div>
