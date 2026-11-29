@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '@/api/client'
-import { useStorePick } from '@/stores/useStore'
-import type { Instance, InstanceSyncStatus, ReferencedMod, SyncDevice, SyncInstance, SyncManifest, SyncOverview, SyncUsage } from '@/types'
+import { useStore, useStorePick } from '@/stores/useStore'
+import type { Instance, InstanceSyncStatus, ProfileView, ReferencedMod, SyncDevice, SyncInstance, SyncManifest, SyncOverview, SyncUsage } from '@/types'
+import { SHARED_SETTINGS } from '@/lib/launcherSettingsShare'
+import { PROFILE_SYNCED_EVENT } from '@/lib/profileSync'
+import { SkinFace } from '@/components/ui/SkinFace'
 import { formatBytes } from '@/lib/format'
 import { loaderColor } from '@/lib/loader'
 import { openExternal } from '@/lib/openExternal'
@@ -59,7 +62,7 @@ const DOT: Record<RowState, string> = {
 type Pick = { kind: 'local'; id: string } | { kind: 'cloud'; id: number }
 
 /// Les trois vues de la barre latérale.
-const VIEWS = ['overview', 'instances', 'settings'] as const
+const VIEWS = ['overview', 'instances', 'profile', 'settings'] as const
 type View = (typeof VIEWS)[number]
 
 // ── Contenu ───────────────────────────────────────────────────────────────────
@@ -73,6 +76,15 @@ function SyncContent() {
   const [cloud, setCloud] = useState<SyncInstance[] | null>(null)
   const [usage, setUsage] = useState<SyncUsage | null>(null)
   const [devices, setDevices] = useState<SyncDevice[] | null>(null)
+  // Le profil du compte (réglages, comptes hors ligne, skins) : lu sur cet
+  // appareil, relu après chaque sync du profil.
+  const [profile, setProfile] = useState<ProfileView | null>(null)
+  useEffect(() => {
+    const load = () => { api.sync.profileView().then(setProfile).catch(() => {}) }
+    load()
+    window.addEventListener(PROFILE_SYNCED_EVENT, load)
+    return () => window.removeEventListener(PROFILE_SYNCED_EVENT, load)
+  }, [])
   const [query, setQuery] = useState('')
 
   useEffect(() => { api.analytics.track('sync_page_viewed') }, [])
@@ -231,6 +243,7 @@ function SyncContent() {
           items={[
             { key: 'overview', label: t('sync.nav.overview'), icon: <IconStats /> },
             { key: 'instances', label: t('sync.nav.instances'), icon: <IconList />, badge: stats.issues || instances.length, hot: stats.issues > 0 },
+            { key: 'profile', label: t('sync.nav.profile'), icon: <IconUser /> },
             { key: 'settings', label: t('sync.nav.settings'), icon: <IconGear /> },
           ]}
           footer={
@@ -364,7 +377,37 @@ function SyncContent() {
             </div>
           ))}
             </section>
+
+            {/* ── Profil du compte ── réglages, comptes hors ligne, skins. */}
+            <section className="flex min-w-0 flex-col xl:col-span-2">
+              <SectionLabel>{t('sync.profile.title')}</SectionLabel>
+              {profile === null ? (
+                <SkeletonLines />
+              ) : !profile.synced ? (
+                <p className="py-2 text-[12.5px] text-txt-secondary">{t('sync.profile.notYet')}</p>
+              ) : (
+                <button
+                  onClick={() => goView('profile')}
+                  className="group flex flex-wrap items-end gap-x-12 gap-y-4 border-b border-white/[0.07] py-3 text-left transition-colors duration-150 hover:bg-white/[0.03]"
+                >
+                  <MiniFigure value={String(profile.settings.length)} label={t('sync.profile.statSettings')} />
+                  <MiniFigure value={String(profile.offline.length)} label={t('sync.profile.statAccounts')} />
+                  <MiniFigure value={String(profile.offline.filter((a) => a.skin_url).length)} label={t('sync.profile.statPublished')} />
+                  <MiniFigure value={String(profile.skins.length)} label={t('sync.profile.statSkins')} />
+                  <MiniFigure value={formatBytes(profile.bytes)} label={t('sync.profile.statWeight')} />
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" className="mb-1 ml-auto h-4 w-4 shrink-0 text-white/40 transition-transform duration-150 group-hover:translate-x-0.5">
+                    <path d="M9 6l6 6-6 6" />
+                  </svg>
+                </button>
+              )}
+            </section>
           </div>
+        </div>
+      )}
+
+      {view === 'profile' && (
+        <div key="profile" className="paid-swap h-full overflow-y-auto px-10 py-8">
+          <ProfileTab profile={profile} />
         </div>
       )}
 
@@ -479,6 +522,12 @@ const IconList = () => (
     <path d="M14 6h7M14 9.5h5M14 15h7M14 18.5h5" />
   </svg>
 )
+const IconUser = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" className={ICON}>
+    <circle cx="12" cy="8" r="4" />
+    <path d="M4 21c0-4 3.6-7 8-7s8 3 8 7" />
+  </svg>
+)
 const IconGear = () => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={ICON}>
     <circle cx="12" cy="12" r="3" />
@@ -517,6 +566,115 @@ function Meter({ ratio, width = 'w-[180px]' }: { ratio: number; width?: string }
         className={`h-full w-full origin-left rounded-full transition-transform duration-500 ease-[cubic-bezier(0.23,1,0.32,1)] ${clamped > 0.9 ? 'bg-[rgb(var(--paid-hot))]' : 'bg-[rgb(var(--paid))]'}`}
         style={{ transform: `scaleX(${clamped})` }}
       />
+    </div>
+  )
+}
+
+/// Un chiffre plus petit que ceux d'en tête, pour les stats du profil.
+function MiniFigure({ value, label }: { value: string; label: string }) {
+  return (
+    <span className="flex flex-col gap-1">
+      <span className="text-[22px] font-black leading-none tracking-[-0.02em] tabular-nums text-txt-primary">{value}</span>
+      <span className="text-[11.5px] text-txt-secondary">{label}</span>
+    </span>
+  )
+}
+
+// ── Onglet Profil ─────────────────────────────────────────────────────────────
+
+/**
+ * Ce que la sync du compte fait voyager, tel que cet appareil l'a synchronisé
+ * en dernier : les réglages du launcher (avec leur libellé et leur valeur
+ * lisible, ceux de la page Paramètres), les comptes hors ligne et leur skin
+ * publié, et les skins portés qui ont une adresse.
+ */
+function ProfileTab({ profile }: { profile: ProfileView | null }) {
+  const t = useT()
+  const accounts = useStore((s) => s.accounts)
+  if (profile === null) return <SkeletonLines />
+
+  const nameOf = (uuid: string) =>
+    profile.offline.find((a) => a.uuid === uuid)?.name ?? accounts.find((a) => a.uuid === uuid)?.username ?? uuid.slice(0, 8)
+
+  // Chaque réglage avec le libellé et le format de la page Paramètres ; un
+  // réglage inconnu de cette version reste affiché tel quel.
+  const settings = profile.settings.map(([key, raw]) => {
+    const s = SHARED_SETTINGS.find((x) => x.key === key)
+    const value = s?.parse(raw)
+    return {
+      key,
+      label: s ? t(s.label) : key,
+      shown: s && value !== undefined ? s.format(value, t) : raw,
+    }
+  })
+
+  return (
+    <div className="flex flex-col gap-8">
+      <section className="flex flex-wrap items-end gap-x-14 gap-y-6">
+        <Figure value={String(profile.settings.length)} label={t('sync.profile.statSettings')} />
+        <Figure value={String(profile.offline.length)} label={t('sync.profile.statAccounts')} />
+        <Figure value={String(profile.skins.length)} label={t('sync.profile.statSkins')} />
+        <Figure value={formatBytes(profile.bytes)} label={t('sync.profile.statWeight')} note={t('sync.profile.weightNote')} />
+      </section>
+      <p className="-mt-3 max-w-2xl text-[12px] leading-relaxed text-txt-secondary">{t('sync.profile.intro')}</p>
+
+      {!profile.synced ? (
+        <p className="text-[12.5px] text-txt-secondary">{t('sync.profile.notYet')}</p>
+      ) : (
+        <div className="grid grid-cols-1 gap-x-14 gap-y-10 xl:grid-cols-2">
+          {/* ── Réglages ── */}
+          <section className="flex min-w-0 flex-col">
+            <SectionLabel>{t('sync.profile.settingsTitle')}</SectionLabel>
+            {settings.map((s) => (
+              <div key={s.key} className="flex items-baseline gap-4 border-b border-white/[0.06] py-2">
+                <span className="min-w-0 flex-1 truncate text-[12.5px] text-txt-secondary">{s.label}</span>
+                <span className="shrink-0 text-[12.5px] font-semibold text-txt-primary">{s.shown}</span>
+              </div>
+            ))}
+          </section>
+
+          <div className="flex min-w-0 flex-col gap-10">
+            {/* ── Comptes hors ligne ── */}
+            <section className="flex min-w-0 flex-col">
+              <SectionLabel>{t('sync.profile.accountsTitle')}</SectionLabel>
+              {profile.offline.length === 0 ? (
+                <p className="py-2 text-[12.5px] text-txt-secondary">{t('sync.profile.noAccounts')}</p>
+              ) : (
+                profile.offline.map((a) => (
+                  <div key={a.uuid} className="flex items-center gap-3 border-b border-white/[0.06] py-2.5">
+                    {a.skin_url ? (
+                      <SkinFace dataUri={a.skin_url} size={4} className="shrink-0 rounded" />
+                    ) : (
+                      <span className="h-8 w-8 shrink-0 rounded bg-white/[0.06]" />
+                    )}
+                    <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-txt-primary">{a.name}</span>
+                    <span className={`shrink-0 text-[11.5px] ${a.skin_url ? 'text-[rgb(var(--paid))]' : 'text-txt-secondary'}`}>
+                      {a.skin_url ? t('sync.profile.skinPublished') : t('sync.profile.skinLocal')}
+                    </span>
+                  </div>
+                ))
+              )}
+            </section>
+
+            {/* ── Skins portés ── seulement ceux qui ont une adresse. */}
+            <section className="flex min-w-0 flex-col">
+              <SectionLabel>{t('sync.profile.skinsTitle')}</SectionLabel>
+              {profile.skins.length === 0 ? (
+                <p className="py-2 text-[12.5px] text-txt-secondary">{t('sync.profile.noSkins')}</p>
+              ) : (
+                <div className="flex flex-wrap gap-2 py-1">
+                  {profile.skins.map((s) => (
+                    <span key={`${s.uuid}:${s.variant}:${s.url}`} title={`${nameOf(s.uuid)} · ${s.variant}`} className="rounded-md bg-white/[0.05] p-1">
+                      <SkinFace dataUri={s.url} size={4} />
+                    </span>
+                  ))}
+                </div>
+              )}
+              <p className="pt-2 text-[11.5px] text-txt-secondary">{t('sync.profile.skinsNote')}</p>
+            </section>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

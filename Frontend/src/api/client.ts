@@ -1,11 +1,12 @@
 import { invoke } from '@tauri-apps/api/core'
+import { thenProfileSync } from '@/lib/profileSyncBus'
 import type { SupportCategory, TicketDetail, TicketSummary } from '@/types/support'
 import type { ApiReceivedInvite, DiscordLink, FriendEvent, FriendList, FriendSettings, LookupResult, MyProfile, MyStatus, MyStatusKind, PublicProfile, ReportReason, RequestSent } from '@/types/friends'
 import type { LocalCrashReport, LocalCrashSummary, RemoteCrashSummary } from '@/types/crash'
 import type { ApiBoard, ApiFriendCompetitive, ApiHistoryPage, ApiOverview, ApiPass, ApiSummary, ModeKey } from '@/lib/competitive'
 import type { BackupDetail, BackupOverview, BackupSettings, BackupSummary, InstanceBackupSettings } from '@/types/backup'
 import type { HorizonDataPack, HorizonEngineSettings, HorizonFileItem, HorizonFolder, HorizonInstalled, HorizonInstalledPack, HorizonNativeReport, HorizonNativeStatus, HorizonRegistry, HorizonWorld } from '@/types/horizon'
-import type { AuthStatus, CompatResult, DetectedLauncher, DeviceAuthResponse, ImportResult, Instance, JvmConfigPreview, JvmFormValues, HealthCheck, JavaReport, JavaStatus, JvmProfile, LoaderVersion, McOption, OptionsSummary, Mod, ModpackImportResult, ModpackIndexInfo, ModpackMeta, PackInfo, PackKind, PollResponse, SaveInfo, OptionsLinkInfo, ScanResult, SharedOptionsStatus, ShareExport, ShareLinkStatus, ShareImport, SharePreview, ShareScan, ShareSource, StatsData, StatsQuery, ReferencedMod, RemoteSettings, SyncDiff, SyncInstance, SyncManifest, SyncDevice, SyncOutcome, SyncOverview, SyncUsage, SystemMemoryInfo, Version } from '@/types'
+import type { AuthStatus, CompatResult, DetectedLauncher, DeviceAuthResponse, ImportResult, Instance, JvmConfigPreview, JvmFormValues, HealthCheck, JavaReport, JavaStatus, JvmProfile, LoaderVersion, McOption, OptionsSummary, Mod, ModpackImportResult, ModpackIndexInfo, ModpackMeta, PackInfo, PackKind, PollResponse, SaveInfo, OptionsLinkInfo, ScanResult, SharedOptionsStatus, ShareExport, ShareLinkStatus, ShareImport, SharePreview, ShareScan, ShareSource, StatsData, StatsQuery, ReferencedMod, RemoteSettings, SyncDiff, SyncInstance, SyncManifest, ProfileView, SyncDevice, SyncOutcome, SyncOverview, SyncUsage, SystemMemoryInfo, Version } from '@/types'
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -729,8 +730,9 @@ export const api = {
     accounts: () => invoke<McAccountInfo[]>('mc_list_accounts'),
     switch: (uuid: string) => invoke<McAccountInfo>('mc_switch', { uuid }),
     /** Renvoie le compte actif après suppression (`null` s'il n'en reste aucun). */
-    delete: (uuid: string) => invoke<McAccountInfo | null>('mc_delete', { uuid }),
-    addOffline: (username: string) => invoke<McAccountInfo>('mc_add_offline', { username }),
+    // Ajouter ou retirer un compte hors ligne change le profil synchronisé.
+    delete: (uuid: string) => thenProfileSync(invoke<McAccountInfo | null>('mc_delete', { uuid })),
+    addOffline: (username: string) => thenProfileSync(invoke<McAccountInfo>('mc_add_offline', { username })),
   },
 
   /**
@@ -766,17 +768,17 @@ export const api = {
      * eux, ce qui le transforme en skin hébergé. Hors ligne : enregistré ici.
      */
     apply: (uuid: string, kind: SkinKind, source: string, variant: SkinVariant, origin: string) =>
-      invoke<SkinRef>('skin_apply', { uuid, kind, source, variant, origin }),
+      thenProfileSync(invoke<SkinRef>('skin_apply', { uuid, kind, source, variant, origin })),
     /**
      * Compte hors ligne : fait héberger par Mojang le skin que porte le compte,
      * et rend son adresse. Demande un compte YuyuFrame connecté ; un échec ne
      * retire pas le skin, il reste seulement invisible des autres joueurs.
      */
-    host: (uuid: string) => invoke<string>('skin_host', { uuid }),
+    host: (uuid: string) => thenProfileSync(invoke<string>('skin_host', { uuid })),
     /** Skins déjà portés, du plus récent au plus ancien. */
     history: (uuid: string) => invoke<SkinHistoryEntry[]>('skin_history', { uuid }),
-    historyForget: (uuid: string, id: number) => invoke<void>('skin_history_forget', { uuid, id }),
-    remove: (uuid: string) => invoke<void>('skin_remove', { uuid }),
+    historyForget: (uuid: string, id: number) => thenProfileSync(invoke<void>('skin_history_forget', { uuid, id })),
+    remove: (uuid: string) => thenProfileSync(invoke<void>('skin_remove', { uuid })),
     current: (uuid: string) => invoke<SkinRef | null>('skin_current', { uuid }),
     /** Data URI du skin enregistré — `null` si aucun, ou aperçu indisponible. */
     preview: (uuid: string) => invoke<string | null>('skin_preview_for_account', { uuid }),
@@ -1026,6 +1028,12 @@ export const api = {
     overview: () => invoke<SyncOverview>('sync_overview'),
     /** Les appareils qui synchronisent des instances du compte. */
     devices: () => invoke<SyncDevice[]>('sync_devices'),
+    /** Le profil du compte : réglages du launcher (texte `clé=valeur`),
+     *  comptes hors ligne et skins publiés. Rend les réglages fusionnés. */
+    profile: (settings: string, fromHere: boolean) =>
+      invoke<{ settings: string | null; accounts_changed: boolean }>('sync_profile', { settings, fromHere }),
+    /** La dernière version synchronisée du profil, lue sur cet appareil. */
+    profileView: () => invoke<ProfileView>('sync_profile_view'),
     /** Allumer lance tout de suite une passe sur toutes les instances. */
     setAuto: (enabled: boolean) => invoke<void>('sync_set_auto', { enabled }),
     /** Réglages d'une instance synchronisée, lus sur le serveur (pour les

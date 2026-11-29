@@ -537,6 +537,18 @@ export interface SyncDevice {
   instances: number
 }
 
+/** La dernière version synchronisée du profil du compte (`sync_profile_view`). */
+export interface ProfileView {
+  synced: boolean
+  /** Poids du bloc compressé sur le serveur. */
+  bytes: number
+  revision: number
+  /** `[réglage, valeur]` tels qu'ils voyagent. */
+  settings: [string, string][]
+  offline: { uuid: string; name: string; skin_url: string; variant: string }[]
+  skins: { uuid: string; url: string; variant: string }[]
+}
+
 /** Place occupée sur le compte. */
 export interface SyncUsage {
   used_bytes: number

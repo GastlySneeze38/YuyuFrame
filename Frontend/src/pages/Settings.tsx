@@ -23,6 +23,7 @@ import { playHalloweenLaunchSound } from '@/components/home/Halloween'
 import { useT, LANGUAGES } from '@/i18n'
 import { useIsMobile } from '@/mobile/useIsMobile'
 import { MobileSettings } from '@/mobile/settings/MobileSettings'
+import { ProfileSyncMark } from '@/components/sync/SyncMark'
 
 /** Valeurs courantes proposées en puces pour la RAM personnalisée (>8 Go) —
  * choix rapide sans taper, le champ Mo juste en dessous reste ouvert pour
@@ -292,6 +293,7 @@ export default function Settings() {
           <div id="lancement" ref={(el) => { sectionRefs.current.lancement = el }} className="scroll-mt-8">
           <SCard
             title={t('settings.lancement.title')}
+            synced
             icon={
               <svg viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4">
                 <path d="M8 5v14l11-7z" />
@@ -542,6 +544,7 @@ export default function Settings() {
           <div id="instances" ref={(el) => { sectionRefs.current.instances = el }} className="scroll-mt-8">
           <SCard
             title={t('settings.instances.title')}
+            synced
             icon={
               <svg viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4">
                 <path d="M12 2L1 9l11 7 9-5.73V17h2V9L12 2zM3 13.18v4.91L12 23l9-4.91v-4.91l-9 5.73-9-5.73z" />
@@ -754,6 +757,7 @@ export default function Settings() {
           <div id="serveurs" ref={(el) => { sectionRefs.current.serveurs = el }} className="scroll-mt-8">
           <SCard
             title={t('settings.serveurs.title')}
+            synced
             icon={
               <svg viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4">
                 <path d="M4 1h16a1 1 0 011 1v4a1 1 0 01-1 1H4a1 1 0 01-1-1V2a1 1 0 011-1zm3 2.5a1 1 0 100 2 1 1 0 000-2zM4 9h16a1 1 0 011 1v4a1 1 0 01-1 1H4a1 1 0 01-1-1v-4a1 1 0 011-1zm3 2.5a1 1 0 100 2 1 1 0 000-2zM4 17h16a1 1 0 011 1v4a1 1 0 01-1 1H4a1 1 0 01-1-1v-4a1 1 0 011-1zm3 2.5a1 1 0 100 2 1 1 0 000-2z" />
@@ -795,6 +799,7 @@ export default function Settings() {
           <div id="confidentialite" ref={(el) => { sectionRefs.current.confidentialite = el }} className="scroll-mt-8">
           <SCard
             title={t('settings.confidentialite.title')}
+            synced
             icon={
               <svg viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4">
                 <path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z" />
@@ -829,6 +834,7 @@ export default function Settings() {
           <div id="apparence" ref={(el) => { sectionRefs.current.apparence = el }} className="scroll-mt-8">
           <SCard
             title={t('settings.apparence.title')}
+            synced
             icon={
               <svg viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4">
                 <path d="M12 3c-4.97 0-9 4.03-9 9s4.03 9 9 9c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c2.76 0 5-2.24 5-5 0-4.42-4.03-8-9-8zm-5.5 9c-.83 0-1.5-.67-1.5-1.5S5.67 9 6.5 9 8 9.67 8 10.5 7.33 12 6.5 12zm3-4C8.67 8 8 7.33 8 6.5S8.67 5 9.5 5s1.5.67 1.5 1.5S10.33 8 9.5 8zm5 0c-.83 0-1.5-.67-1.5-1.5S13.67 5 14.5 5s1.5.67 1.5 1.5S15.33 8 14.5 8zm3 4c-.83 0-1.5-.67-1.5-1.5S16.67 9 17.5 9s1.5.67 1.5 1.5-.67 1.5-1.5 1.5z" />
@@ -1015,10 +1021,12 @@ export default function Settings() {
  * s'agiter des cartes que personne ne regarde. `once: false` pour que la
  * page reste vivante quand on la reparcourt.
  */
-function SCard({ title, icon, children, onTitleClick }: {
+function SCard({ title, icon, children, onTitleClick, synced }: {
   title: string
   icon: React.ReactNode
   children: React.ReactNode
+  /** Les réglages de cette carte suivent la sync du compte : son nuage à côté du titre. */
+  synced?: boolean
   /** Rend l'en-tête cliquable. Une seule carte s'en sert — voir l'easter egg
    *  de la section Langue. Sans lui, l'en-tête reste un simple titre. */
   onTitleClick?: () => void
@@ -1048,6 +1056,7 @@ function SCard({ title, icon, children, onTitleClick }: {
           {icon}
         </motion.div>
         <h2 className="text-[14px] font-bold tracking-[0.02em] text-white">{title}</h2>
+        {synced && <ProfileSyncMark size={14} />}
       </div>
       {children}
     </motion.section>

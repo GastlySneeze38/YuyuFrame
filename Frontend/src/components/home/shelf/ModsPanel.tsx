@@ -10,6 +10,7 @@ import {
   type ModrinthInfo, type ModUpdate,
 } from '@/components/mods/modUtils'
 import type { Instance, Mod } from '@/types'
+import { SyncMark } from '@/components/sync/SyncMark'
 import { DeleteButton, ShelfPanel, Switch, prettyName, queueIcon, useFileDrop, useStackCapacity } from './shared'
 
 /**
@@ -182,7 +183,7 @@ export function ModsPanel({ instance, running, open, onOpen, onClose }: {
 
   const header = (
     <>
-      <PanelTitle icon="M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5" label={t('home.shelf.mods')} count={mods?.length} />
+      <PanelTitle icon="M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5" label={t('home.shelf.mods')} count={mods?.length} sync={instance} />
       <div ref={stackRef} className="flex min-w-0 flex-1 items-center">
         {mods === null ? (
           <span className="h-[26px] w-24 animate-pulse rounded-md bg-[rgba(255,255,255,0.05)]" />
@@ -345,7 +346,13 @@ function ModIcon({ instanceId, mod, name, size, ring }: { instanceId: string; mo
   )
 }
 
-export function PanelTitle({ icon, label, count }: { icon: string; label: string; count?: number }) {
+export function PanelTitle({ icon, label, count, sync }: {
+  icon: string
+  label: string
+  count?: number
+  /** L'instance dont ces mods / packs suivent la sync : son nuage après le compte. */
+  sync?: Pick<Instance, 'id' | 'name'>
+}) {
   return (
     <span className="flex flex-shrink-0 items-center gap-2">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" className="h-[18px] w-[18px] text-[rgba(255,255,255,0.45)]">
@@ -353,6 +360,7 @@ export function PanelTitle({ icon, label, count }: { icon: string; label: string
       </svg>
       <span className="text-[13px] font-semibold text-white">{label}</span>
       {count !== undefined && <span className="text-[12px] tabular-nums text-[rgba(255,255,255,0.35)]">{count}</span>}
+      {sync && <SyncMark instance={sync} size={13} />}
     </span>
   )
 }

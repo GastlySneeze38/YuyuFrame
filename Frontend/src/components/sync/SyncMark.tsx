@@ -92,6 +92,47 @@ export function SyncMark({ instance, size = 14, className = '', passive = false 
   )
 }
 
+/**
+ * Le nuage de ce que la sync **du compte** fait voyager (réglages du
+ * launcher, comptes hors ligne, skins publiés) : pas d'état par élément, tout
+ * part dans le même petit bloc. Or quand la sync tourne, gris barré quand elle
+ * est coupée ; au clic, l'onglet Profil de l'écran Sync. Sans abonnement,
+ * barré et vers les offres, comme `SyncMark`.
+ */
+export function ProfileSyncMark({ size = 13, className = '', passive = false }: { size?: number; className?: string; passive?: boolean }) {
+  const t = useT()
+  const navigate = useNavigate()
+  const access = useSyncAccess()
+  const auto = useSyncState((s) => s.overview?.auto ?? true)
+  if (access === 'hidden') return null
+
+  const locked = access === 'locked'
+  const on = !locked && auto
+  const color = on ? GOLD : GREY
+  const label = locked ? t('sync.mark.locked') : on ? t('sync.mark.profile') : t('sync.row.off')
+  const glyph = <CloudGlyph state={locked ? 'locked' : on ? 'ok' : 'off'} size={size} />
+
+  if (passive) {
+    return (
+      <span title={label} style={{ color }} className={`inline-flex shrink-0 items-center opacity-80 ${className}`}>
+        {glyph}
+      </span>
+    )
+  }
+  return (
+    <button
+      onClick={(e) => { e.stopPropagation(); navigate(locked ? '/plans' : '/sync?v=profile') }}
+      onPointerDown={(e) => e.stopPropagation()}
+      title={label}
+      aria-label={label}
+      style={{ color }}
+      className={`inline-flex shrink-0 items-center justify-center rounded-md p-0.5 opacity-80 transition-[opacity,transform,background-color] duration-150 hover:bg-white/[0.08] hover:opacity-100 active:scale-[0.9] ${className}`}
+    >
+      {glyph}
+    </button>
+  )
+}
+
 /// Le nuage, et ce qu'il porte : une coche (synchronisée), un point
 /// d'exclamation (à regarder), une barre (pas de sync).
 export function CloudGlyph({ state, size = 14 }: { state: RowState | 'locked' | null; size?: number }) {

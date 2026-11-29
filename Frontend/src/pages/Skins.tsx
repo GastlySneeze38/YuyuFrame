@@ -22,6 +22,7 @@ import { POSES, applyPose } from '@/lib/skinPoses'
 import type { PoseId } from '@/lib/skinPoses'
 import { fadeVariants, fastTransition } from '@/lib/motion'
 import { useT } from '@/i18n'
+import { ProfileSyncMark } from '@/components/sync/SyncMark'
 import { useIsMobile } from '@/mobile/useIsMobile'
 import { ScreenHeader } from '@/mobile/ui/ScreenHeader'
 import { PushedMoreButton } from '@/mobile/ui/PushedScreen'
@@ -1680,7 +1681,11 @@ function History({
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-2.5 rounded-2xl border border-line bg-surface-1 p-3 lg:p-4">
-      <p className="text-[13.5px] font-semibold">{t('skins.history')}</p>
+      {/* Les skins portés qui ont une adresse suivent la sync du compte. */}
+      <p className="flex items-center gap-1.5 text-[13.5px] font-semibold">
+        {t('skins.history')}
+        <ProfileSyncMark size={13} />
+      </p>
 
       <div ref={boxRef} className="min-h-0 flex-1 overflow-hidden">
         {entries.length === 0 ? (

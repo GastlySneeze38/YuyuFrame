@@ -1221,16 +1221,24 @@ export default function Home() {
                 )
               )}
               {/* Toujours là : c'est l'entrée de l'écran Serveurs (mes
-                  serveurs, catalogue, ajout). */}
-              <button
-                onClick={() => navigate('/servers')}
-                title={t('home.allServers')}
-                className="flex-shrink-0 flex items-center justify-center w-9 rounded-xl bg-[rgba(255,255,255,0.02)] border border-[rgba(255,255,255,0.05)] text-[rgba(255,255,255,0.35)] transition-all duration-150 hover:bg-[rgb(var(--accent)/0.06)] hover:border-[rgb(var(--accent-hover)/0.25)] hover:text-white"
-              >
-                <svg viewBox="0 0 24 24" fill="currentColor" width={13} height={13}>
-                  <circle cx="12" cy="5" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="12" cy="19" r="1.8" />
-                </svg>
-              </button>
+                  serveurs, catalogue, ajout). Au-dessus, le nuage de la
+                  sync : la liste des serveurs voyage avec l'instance. */}
+              <div className="flex w-9 flex-shrink-0 flex-col gap-1.5">
+                {instance && (
+                  <span className="flex h-7 items-center justify-center rounded-xl border border-[rgba(255,255,255,0.05)] bg-[rgba(255,255,255,0.02)]">
+                    <SyncMark instance={instance} size={13} />
+                  </span>
+                )}
+                <button
+                  onClick={() => navigate('/servers')}
+                  title={t('home.allServers')}
+                  className="flex min-h-0 flex-1 items-center justify-center rounded-xl bg-[rgba(255,255,255,0.02)] border border-[rgba(255,255,255,0.05)] text-[rgba(255,255,255,0.35)] transition-all duration-150 hover:bg-[rgb(var(--accent)/0.06)] hover:border-[rgb(var(--accent-hover)/0.25)] hover:text-white"
+                >
+                  <svg viewBox="0 0 24 24" fill="currentColor" width={13} height={13}>
+                    <circle cx="12" cy="5" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="12" cy="19" r="1.8" />
+                  </svg>
+                </button>
+              </div>
             </>
           ) : (
             FEATURES.map((f, i) => (

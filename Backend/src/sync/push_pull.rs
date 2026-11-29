@@ -341,14 +341,14 @@ async fn run(state: &SharedState, app: &tauri::AppHandle, instance_id: &str, syn
 }
 
 /// Le réglage « synchronisation automatique » (Sync → interrupteur).
-async fn auto_enabled(state: &SharedState) -> bool {
+pub(crate) async fn auto_enabled(state: &SharedState) -> bool {
     let s = state.read().await;
     let conn = s.db.lock().await;
     crate::db::prefs::get_bool(&conn, crate::db::prefs::SYNC_AUTO, true)
 }
 
 /// Abonné connecté : sans ça le serveur refuse tout, inutile de lui demander.
-async fn can_sync(state: &SharedState) -> bool {
+pub(crate) async fn can_sync(state: &SharedState) -> bool {
     state.read().await.yuyu_session.as_ref().is_some_and(|y| y.is_premium())
 }
 

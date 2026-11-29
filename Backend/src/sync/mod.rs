@@ -18,5 +18,6 @@ pub mod chunks;
 pub mod config;
 pub mod doc;
 pub mod merge;
+pub mod profile;
 pub mod push_pull;
 pub mod refs;

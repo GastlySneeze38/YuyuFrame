@@ -113,7 +113,7 @@ export function HorizonModsPanel({ instance, running, open, onOpen, onClose }: {
 
   const header = (
     <>
-      <PanelTitle icon="M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5" label={t('home.shelf.mods')} count={mods?.length} />
+      <PanelTitle icon="M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5" label={t('home.shelf.mods')} count={mods?.length} sync={instance} />
       <div ref={stackRef} className="flex min-w-0 flex-1 items-center">
         {mods === null ? (
           <span className="h-[26px] w-24 animate-pulse rounded-md bg-[rgba(255,255,255,0.05)]" />

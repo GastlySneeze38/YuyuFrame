@@ -108,6 +108,11 @@ export const SHARED_SETTINGS: SharedSetting[] = [
     apply: (v) => store().setInstanceSyncMode(v as 'db_wins' | 'disk_wins'),
     format: (v, t) => (v === 'db_wins' ? t('settings.instances.dbWinsLabel') : t('settings.instances.diskWinsLabel')),
   },
+  // Ajoutés le 2026-11-29 : cette liste sert aussi à la sync du compte
+  // (`lib/profileSync.ts`), qui doit suivre tous les réglages du launcher.
+  toggle('closeOnLaunch', 'settings.lancement.hideOnLaunchLabel', () => store().closeOnLaunch, (v) => store().setCloseOnLaunch(v)),
+  toggle('allowBackground', 'settings.lancement.backgroundLabel', () => store().allowBackground, (v) => store().setAllowBackground(v)),
+  toggle('osNotifications', 'friends.settings.osNotifications', () => store().osNotifications, (v) => store().setOsNotifications(v)),
   toggle('showHomeServers', 'settings.serveurs.showHomeLabel', () => store().showHomeServers, (v) => store().setShowHomeServers(v)),
   toggle('confirmServerLaunch', 'settings.serveurs.confirmLaunchLabel', () => store().confirmServerLaunch, (v) => store().setConfirmServerLaunch(v)),
   {

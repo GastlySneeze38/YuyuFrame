@@ -125,7 +125,7 @@ export function PacksPanel({ instance, running, open, onOpen, onClose }: {
 
   const header = (
     <>
-      <PanelTitle icon="M4 6a2 2 0 012-2h12a2 2 0 012 2v12a2 2 0 01-2 2H6a2 2 0 01-2-2zM4 15l4-4 4 4 3-3 5 5" label={t('home.shelf.packs')} count={loading ? undefined : total} />
+      <PanelTitle icon="M4 6a2 2 0 012-2h12a2 2 0 012 2v12a2 2 0 01-2 2H6a2 2 0 01-2-2zM4 15l4-4 4 4 3-3 5 5" label={t('home.shelf.packs')} count={loading ? undefined : total} sync={instance} />
       <div ref={stackRef} className="flex min-w-0 flex-1 items-center">
         {loading ? (
           <span className="h-[26px] w-20 animate-pulse rounded-md bg-[rgba(255,255,255,0.05)]" />

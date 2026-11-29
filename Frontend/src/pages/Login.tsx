@@ -19,6 +19,7 @@ import { ModalShell } from '@/components/ui/ModalShell'
 import { fadeVariants, fastTransition, listItemVariants, listVariants, pressable } from '@/lib/motion'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useT } from '@/i18n'
+import { ProfileSyncMark } from '@/components/sync/SyncMark'
 import { holdLayout, useIsMobile } from '@/mobile/useIsMobile'
 import { MobileAccount } from '@/mobile/account/MobileAccount'
 
@@ -132,7 +133,7 @@ export default function Login() {
   }
 
   useEffect(() => {
-    api.mc.accounts()
+    const load = () => api.mc.accounts()
       .then((accs) => {
         const mapped: Account[] = accs.map((a) => ({ username: a.mc_username, uuid: a.mc_uuid, is_offline: a.is_offline }))
         setAccounts(mapped)
@@ -140,6 +141,11 @@ export default function Login() {
         if (active) setUser(active.mc_username, active.mc_uuid, active.is_offline)
       })
       .catch(() => {})
+    load()
+    // Un compte hors ligne arrivé (ou retiré) depuis un autre appareil par la
+    // sync du compte (`lib/profileSync.ts`).
+    window.addEventListener('yf-accounts-changed', load)
+    return () => window.removeEventListener('yf-accounts-changed', load)
   }, [])
 
   // Aperçu du skin enregistré, pour TOUS les comptes — un seul appel par
@@ -774,7 +780,12 @@ function AccountRow({
 
       {/* Info */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <p className="truncate text-[13px] font-semibold text-txt-primary">{acc.username}</p>
+        <p className="flex min-w-0 items-center gap-1.5 text-[13px] font-semibold text-txt-primary">
+          <span className="truncate">{acc.username}</span>
+          {/* Un compte hors ligne voyage avec le compte YuyuFrame (sync du
+              profil) ; un compte Microsoft se reconnecte sur chaque appareil. */}
+          {offline && <ProfileSyncMark size={12} />}
+        </p>
         <p className={`mt-px text-[10px] ${isActive ? 'text-success' : 'text-txt-muted'}`}>
           {isActive ? t('login.active') : t('login.savedAccount')}
         </p>

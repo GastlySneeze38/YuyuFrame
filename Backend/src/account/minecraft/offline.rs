@@ -9,7 +9,7 @@ use super::accounts::AccountInfo;
 /// non-premium (`UUID.nameUUIDFromBytes` sur `"OfflinePlayer:<pseudo>"`, MD5
 /// avec les bits de version(3)/variant forcés) : les serveurs en mode
 /// `online-mode=false` recalculent exactement le même UUID côté serveur.
-fn offline_uuid(username: &str) -> String {
+pub(crate) fn offline_uuid(username: &str) -> String {
     let input = format!("OfflinePlayer:{}", username);
     let mut hash: [u8; 16] = Md5::digest(input.as_bytes()).into();
     hash[6] = (hash[6] & 0x0f) | 0x30;
@@ -21,7 +21,7 @@ fn offline_uuid(username: &str) -> String {
 // Pas de vrai token Microsoft à rafraîchir pour un compte hors ligne — une
 // expiration très lointaine, en plus de `is_offline` (voir
 // `account::fresh_session`), garantit qu'aucun rafraîchissement n'est tenté.
-const NEVER_EXPIRES: i64 = 253_402_300_799; // 9999-12-31
+pub(crate) const NEVER_EXPIRES: i64 = 253_402_300_799; // 9999-12-31
 
 /// Ajoute un compte local "hors ligne" (pas d'authentification Microsoft) —
 /// utilisable uniquement sur des serveurs en mode `online-mode=false`.

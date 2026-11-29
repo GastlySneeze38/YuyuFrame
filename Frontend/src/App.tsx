@@ -44,6 +44,7 @@ import { DRAWER_ROOTS, NavDrawer } from '@/mobile/ui/NavDrawer'
 import { HorizonResourcesSheet } from '@/components/settings/HorizonIosResources'
 import { launchInstance } from '@/mobile/home/useMobileLaunch'
 import { KeptTabs } from '@/mobile/KeptTabs'
+import { useProfileSync } from '@/lib/profileSync'
 
 // Chargées à la demande — évite de tout regrouper dans un seul chunk JS au
 // premier chargement (pages secondaires comme Legal/Information/Stats
@@ -229,6 +230,9 @@ export default function App() {
   const firstRunRef = useRef(onboarding)
   // Ouvert par Ctrl+Maj+O (développement) : toutes les étapes, même faites.
   const [onboardingPreview, setOnboardingPreview] = useState(false)
+  // Sync du compte (réglages du launcher, comptes hors ligne, skins publiés),
+  // pour un abonné seulement : `lib/profileSync.ts`.
+  useProfileSync()
   useEffect(() => {
     if (!emailVerificationRequired) setVerifyLater(false)
   }, [emailVerificationRequired])

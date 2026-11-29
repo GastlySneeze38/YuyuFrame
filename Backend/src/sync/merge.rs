@@ -49,7 +49,9 @@ fn pick<'a, T: ?Sized>(base: Option<&T>, local: Option<&'a T>, remote: Option<&'
 /// d'Horizon, `clé=valeur` pour les `.properties` et les réglages de shaders.
 pub fn kv_separator(path: &str) -> Option<u8> {
     let name = path.rsplit('/').next().unwrap_or(path);
-    if path == CLIENT_OPTIONS || path.starts_with("shaderpacks/") {
+    // `profile/` : le bloc du compte (`sync::profile`), un réglage, un compte
+    // ou un skin par ligne.
+    if path == CLIENT_OPTIONS || path.starts_with("shaderpacks/") || path.starts_with("profile/") {
         return Some(b'=');
     }
     if name.starts_with("options") && name.ends_with(".txt") || name.starts_with("horizon-") && name.ends_with(".txt") {
