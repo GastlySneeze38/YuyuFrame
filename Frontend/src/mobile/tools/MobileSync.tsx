@@ -3,13 +3,16 @@ import { api } from '@/api/client'
 import { useT } from '@/i18n'
 import { useStorePick } from '@/stores/useStore'
 import { showApiError, showNotice } from '@/stores/useErrorToast'
-import { formatBytes, formatRelativeTime } from '@/lib/format'
+import { formatBytes } from '@/lib/format'
+import { useSyncState } from '@/stores/useSyncState'
+import { useSyncAccess, CloudGlyph } from '@/components/sync/SyncMark'
 import { ScreenHeader } from '@/mobile/ui/ScreenHeader'
 import { Sheet, SheetTitle } from '@/mobile/ui/Sheet'
 import { TouchRange } from '@/mobile/ui/TouchRange'
 import { CheckRow, LIST, Note, RowChevron, Section } from '@/mobile/ui/kit'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 import type { Instance, RemoteSettings, SyncInstance, SyncUsage } from '@/types'
+import { REMOTE_SLIDERS, isDesktopOnly, rowState, WARN } from '@/lib/syncShared'
 
 /**
  * La cloud sync sur téléphone (2026-11-28).
@@ -29,27 +32,8 @@ import type { Instance, RemoteSettings, SyncInstance, SyncUsage } from '@/types'
 
 type Options = Record<string, string>
 
-/** Les réglages qu'on règle au curseur, avec leur conversion depuis `options.txt`. */
-const SLIDERS: {
-  key: string
-  label: 'fov' | 'renderDistance' | 'simulationDistance' | 'sensitivity' | 'brightness' | 'volume' | 'guiScale' | 'maxFps'
-  min: number
-  max: number
-  /** Valeur du fichier → valeur affichée. */
-  read: (v: string) => number
-  /** Valeur affichée → valeur du fichier. */
-  write: (n: number) => string
-  unit?: string
-}[] = [
-  { key: 'fov', label: 'fov', min: 30, max: 110, read: (v) => Math.round(70 + 40 * Number(v)), write: (n) => String((n - 70) / 40), unit: '°' },
-  { key: 'renderDistance', label: 'renderDistance', min: 2, max: 32, read: Number, write: String },
-  { key: 'simulationDistance', label: 'simulationDistance', min: 5, max: 32, read: Number, write: String },
-  { key: 'mouseSensitivity', label: 'sensitivity', min: 0, max: 200, read: (v) => Math.round(Number(v) * 200), write: (n) => String(n / 200), unit: '%' },
-  { key: 'gamma', label: 'brightness', min: 0, max: 100, read: (v) => Math.round(Number(v) * 100), write: (n) => String(n / 100), unit: '%' },
-  { key: 'soundCategory_master', label: 'volume', min: 0, max: 100, read: (v) => Math.round(Number(v) * 100), write: (n) => String(n / 100), unit: '%' },
-  { key: 'guiScale', label: 'guiScale', min: 0, max: 6, read: Number, write: String },
-  { key: 'maxFps', label: 'maxFps', min: 10, max: 260, read: Number, write: String },
-]
+/** Les curseurs : partagés avec la fenêtre du PC (`lib/syncShared.ts`). */
+const SLIDERS = REMOTE_SLIDERS
 
 export default function MobileSync() {
   const t = useT()
@@ -59,7 +43,6 @@ export default function MobileSync() {
   const [editing, setEditing] = useState<SyncInstance | null>(null)
   const [linking, setLinking] = useState<Instance | null>(null)
   const [links, setLinks] = useState<Record<string, number | null>>({})
-  const [busy, setBusy] = useState<string | null>(null)
 
   const reload = () => {
     api.sync.list().then(setCloud).catch((e) => { setCloud([]); showApiError(e, t('common.serverUnreachable')) })
@@ -73,20 +56,15 @@ export default function MobileSync() {
     }
   }, [instances])
 
-  const byName = useMemo(() => new Map((cloud ?? []).map((c) => [c.instance_name, c])), [cloud])
-
-  const syncLocal = async (i: Instance) => {
-    setBusy(i.id)
-    try {
-      const outcome = await api.sync.push(i.id)
-      showNotice(outcome.missing.length > 0 ? t('sync.missingAfter', { count: outcome.missing.length }) : t('sync.savedToCloud'))
-      reload()
-    } catch (e) {
-      showApiError(e, t('common.serverUnreachable'))
-    } finally {
-      setBusy(null)
-    }
-  }
+  // La sync est automatique et continue (2026-11-29) : plus de bouton
+  // « Synchroniser » ni de « il y a… ». L'état de chaque instance du
+  // téléphone vient du magasin commun, comme sur PC.
+  useSyncAccess()
+  const overview = useSyncState((s) => s.overview)
+  const stateOf = (i: Instance) => (overview ? rowState(overview.instances.find((s) => s.instance_id === i.id), overview.auto) : null)
+  // Le cloud ne montre que ce qui n'est pas sur ce téléphone : les siennes
+  // sont dans la section du dessous.
+  const elsewhere = (cloud ?? []).filter((c) => !instances.some((i) => i.name === c.instance_name))
 
   return (
     <div className="flex h-full flex-col overflow-hidden bg-[rgb(var(--bg-primary))] text-txt-primary">
@@ -97,20 +75,21 @@ export default function MobileSync() {
           <Section title={t('sync.mobile.cloudSection')}>
             {cloud === null ? (
               <SkeletonRows count={3} />
-            ) : cloud.length === 0 ? (
+            ) : elsewhere.length === 0 ? (
               <Note>{t('sync.mobile.cloudEmpty')}</Note>
             ) : (
               <div className={LIST}>
-                {cloud.map((c) => (
+                {/* Une instance de PC ne se lance pas ici : on règle à distance. */}
+                {elsewhere.map((c) => (
                   <button key={c.id} onClick={() => setEditing(c)} className="press flex min-h-[60px] items-center gap-3 px-4 text-left active:bg-white/[0.04]">
                     <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="truncate text-[15px] font-semibold text-white">{c.instance_name}</span>
+                      <span className="truncate text-[15px] font-semibold text-white/80">{c.instance_name}</span>
                       <span className="truncate text-[13px] text-white/55">
-                        {c.mc_version} · {formatRelativeTime(Math.floor(new Date(c.updated_at).getTime() / 1000))}
+                        {c.mc_version} · {isDesktopOnly(c) ? t('sync.remote.onPc') : t('sync.detailOnlyElsewhere')}
                         {c.missing_count > 0 && ` · ${t('sync.mobile.manualCount', { count: c.missing_count })}`}
                       </span>
                     </span>
-                    <RowChevron />
+                    <span className="shrink-0 text-[13px] font-semibold text-[rgb(245_200_115)]">{t('sync.remote.editSettings')}</span>
                   </button>
                 ))}
               </div>
@@ -124,23 +103,17 @@ export default function MobileSync() {
               <div className={LIST}>
                 {instances.map((i) => {
                   const linked = links[i.id] ? (cloud ?? []).find((c) => c.id === links[i.id]) : undefined
-                  const synced = byName.get(i.name)
+                  const state = stateOf(i)
                   return (
                     <div key={i.id} className="flex flex-col gap-2 px-4 py-3">
                       <div className="flex items-center gap-3">
                         <span className="flex min-w-0 flex-1 flex-col">
                           <span className="truncate text-[15px] font-semibold text-white">{i.name}</span>
-                          <span className="truncate text-[13px] text-white/55">
-                            {synced ? t('sync.savedTimeAgo', { time: formatRelativeTime(Math.floor(new Date(synced.updated_at).getTime() / 1000)) }) : t('sync.neverSaved')}
+                          <span className={`flex items-center gap-1.5 truncate text-[13px] ${state && WARN.has(state) ? 'text-[rgb(255_107_99)]' : 'text-white/55'}`}>
+                            <CloudGlyph state={state} size={14} />
+                            {state ? t(`sync.row.${state}`) : t('common.loading')}
                           </span>
                         </span>
-                        <button
-                          onClick={() => syncLocal(i)}
-                          disabled={busy !== null}
-                          className="press h-10 shrink-0 rounded-xl bg-[rgb(var(--accent))] px-4 text-[14px] font-semibold text-white disabled:opacity-50"
-                        >
-                          {busy === i.id ? t('sync.saving') : t('sync.mobile.syncNow')}
-                        </button>
                       </div>
                       <button onClick={() => setLinking(i)} className="press flex min-h-[44px] items-center gap-2 rounded-xl bg-white/[0.04] px-3 text-left">
                         <span className="min-w-0 flex-1 truncate text-[13px] text-white/70">

@@ -27,6 +27,10 @@ pub struct SyncInstance {
     pub missing_count: i32,
     /// RFC 3339.
     pub updated_at: String,
+    /// Systèmes des appareils qui synchronisent cette instance (`windows`,
+    /// `android`…). Vide face à une API d'avant ce champ.
+    #[serde(default)]
+    pub platforms: Vec<String>,
 }
 
 /// Un monde de l'instance. Sert au backup, qui est désormais seul à s'en

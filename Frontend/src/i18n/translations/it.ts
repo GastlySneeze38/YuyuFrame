@@ -396,6 +396,19 @@ export const it: TranslationSchema = {
     tagline: 'Le tue impostazioni e le tue mod su tutti i dispositivi',
     detailNotSynced: 'Niente di questa istanza è nel cloud.',
     detailOnlyElsewhere: 'Solo su un altro dispositivo',
+    mark: {
+      locked: 'Non sincronizzata: la sincronizzazione è per gli abbonati',
+      open: 'apri la sincronizzazione',
+    },
+    remote: {
+      title: 'Sui tuoi altri dispositivi',
+      onPhone: 'Istanza del telefono',
+      onOtherPc: 'Su un altro PC',
+      onPc: 'Istanza del PC',
+      phoneHint: 'Non si avvia su PC: puoi cambiare le sue impostazioni, il telefono le applicherà.',
+      editSettings: 'Modifica impostazioni',
+      install: 'Installa qui',
+    },
     nav: {
       overview: 'Panoramica',
       instances: 'Istanze',

@@ -18,6 +18,7 @@ import { useAgentAvailable } from '@/lib/agentStatus'
 import { useLoadersFor } from '@/lib/loaderCompat'
 import { formatRam } from '@/lib/format'
 import { press } from '@/lib/motion'
+import { SyncMark } from '@/components/sync/SyncMark'
 import { InstanceIcon } from './InstanceIcon'
 import { useIsMobile } from '@/mobile/useIsMobile'
 import { ShareTab } from './ShareTab'
@@ -259,6 +260,7 @@ export function InstanceSettingsModal({
             <InstanceIcon instance={instance} size={36} />
             <div className="flex min-w-0 flex-1 items-baseline gap-2">
               <p className="truncate text-[15px] font-bold text-txt-primary">{instance.name}</p>
+              <SyncMark instance={instance} size={14} className="self-center" />
               <span className="shrink-0 text-txt-muted">›</span>
               <p className="shrink-0 text-[15px] font-bold text-txt-primary">{t('instancesPage.settings')}</p>
             </div>

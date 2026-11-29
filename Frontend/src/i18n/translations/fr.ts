@@ -398,6 +398,19 @@ export const fr = {
     tagline: 'Tes réglages et tes mods sur tous tes appareils',
     detailNotSynced: 'Rien de cette instance n’est dans le cloud.',
     detailOnlyElsewhere: 'Seulement sur un autre appareil',
+    mark: {
+      locked: 'Pas synchronisée : la sync est réservée aux abonnés',
+      open: 'voir la sync',
+    },
+    remote: {
+      title: 'Sur tes autres appareils',
+      onPhone: 'Instance de téléphone',
+      onOtherPc: 'Sur un autre PC',
+      onPc: 'Instance de PC',
+      phoneHint: 'Elle ne se lance pas sur PC : tu peux changer ses réglages, ton téléphone les prendra.',
+      editSettings: 'Modifier les réglages',
+      install: 'Installer ici',
+    },
     nav: {
       overview: 'Vue d’ensemble',
       instances: 'Instances',

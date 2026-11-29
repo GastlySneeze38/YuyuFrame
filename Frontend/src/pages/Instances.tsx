@@ -7,6 +7,7 @@ import type { Instance } from '@/types'
 import { ModsContent } from '@/pages/Mods'
 import { ImportSourceModal } from '@/components/import/ImportSourceModal'
 import { InstanceCard } from '@/components/instances/InstanceCard'
+import { RemoteInstanceCards } from '@/components/sync/RemoteInstanceCards'
 import { CreateInstanceModal } from '@/components/instances/CreateInstanceModal'
 import { InstanceSettingsModal } from '@/components/instances/InstanceSettingsModal'
 import { DuplicateInstanceModal } from '@/components/instances/DuplicateInstanceModal'
@@ -292,6 +293,10 @@ export default function Instances() {
                     </AnimatePresence>
                   </div>
                 )}
+
+                {/* Les instances qui ne sont que sur un autre appareil,
+                    grisées, à installer ici ou à régler à distance. */}
+                <RemoteInstanceCards onInstalled={setSelectedInstanceId} />
               </>
             )}
           </div>

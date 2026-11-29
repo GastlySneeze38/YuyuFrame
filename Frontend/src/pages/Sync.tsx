@@ -6,6 +6,8 @@ import type { Instance, InstanceSyncStatus, ReferencedMod, SyncDevice, SyncInsta
 import { formatBytes } from '@/lib/format'
 import { loaderColor } from '@/lib/loader'
 import { openExternal } from '@/lib/openExternal'
+import { installCloudInstance, isPhoneOnly, platformLabel, rowState, WARN, type RowState } from '@/lib/syncShared'
+import { RemoteSettingsModal } from '@/components/sync/RemoteSettingsModal'
 import { PremiumGate } from '@/components/ui/PremiumGate'
 import { InstanceIcon } from '@/components/instances/InstanceIcon'
 import { PageHeader } from '@/components/ui/PageHeader'
@@ -39,18 +41,6 @@ import { useT } from '@/i18n'
 /// Au-delà, une recherche apparaît en tête de liste.
 const SEARCH_ABOVE = 8
 
-type RowState = 'syncing' | 'ok' | 'pending' | 'off' | 'quota' | 'too_big' | 'offline' | 'other'
-
-function rowState(status: InstanceSyncStatus | undefined, auto: boolean): RowState {
-  if (!auto) return status?.syncing ? 'syncing' : 'off'
-  if (!status) return 'pending'
-  if (status.syncing) return 'syncing'
-  if (status.issue) return status.issue.kind
-  if (status.synced_at > 0) return 'ok'
-  return 'pending'
-}
-
-const WARN = new Set<RowState>(['quota', 'too_big', 'other'])
 
 /// Couleur de la pastille : or = suivie, rouge redstone = à regarder.
 const DOT: Record<RowState, string> = {
@@ -194,9 +184,7 @@ function SyncContent() {
 
   const handleRestore = async (ci: SyncInstance) => {
     try {
-      const created = await api.instances.create(ci.instance_name, ci.mc_version, ci.loader, ci.ram_mb)
-      addInstance(created)
-      const outcome = await api.sync.pull(ci.id, created.id)
+      const { instance: created, outcome } = await installCloudInstance(ci, addInstance)
       showNotice(outcome.missing.length > 0 ? t('sync.missingAfter', { count: outcome.missing.length }) : t('sync.dataRestored'))
       select({ kind: 'local', id: created.id })
       loadOverview()
@@ -320,7 +308,7 @@ function SyncContent() {
                           </span>
                         )}
                       </span>
-                      {d.os && <span className="block truncate text-[11.5px] text-txt-secondary">{d.os}</span>}
+                      {d.os && <span className="block truncate text-[11.5px] text-txt-secondary">{platformLabel(d.os)}</span>}
                     </span>
                     <span className="shrink-0 text-[12px] font-semibold tabular-nums text-txt-primary">{t('sync.deviceInstances', { count: d.instances })}</span>
                   </div>
@@ -792,6 +780,8 @@ function CloudDetail({ entry, onRestore, onForget }: {
 }) {
   const t = useT()
   const [busy, setBusy] = useState<'restore' | 'forget' | null>(null)
+  const [editing, setEditing] = useState(false)
+  const phone = isPhoneOnly(entry)
   const { manifest, mods, loading } = useCloudContent(entry.id, entry.revision)
   const run = async (what: 'restore' | 'forget') => {
     setBusy(what)
@@ -806,20 +796,23 @@ function CloudDetail({ entry, onRestore, onForget }: {
         loader={entry.loader}
         line={
           <>
-            <span className="text-txt-secondary">{t('sync.detailOnlyElsewhere')}</span>
+            <span className="text-txt-secondary">{phone ? t('sync.remote.onPhone') : t('sync.detailOnlyElsewhere')}</span>
             <Dot />
             <span className="tabular-nums">{formatBytes(entry.total_bytes)}</span>
           </>
         }
       />
+      {phone && <p className="-mt-2 text-[12px] text-txt-secondary">{t('sync.remote.phoneHint')}</p>}
       <div className="flex items-center gap-4">
+        {/* Une instance de téléphone ne se lance pas sur PC : on règle à
+            distance. Celle d'un autre PC s'installe ici. */}
         <button
-          onClick={() => run('restore')}
+          onClick={() => (phone ? setEditing(true) : run('restore'))}
           disabled={busy !== null}
           className="flex h-9 items-center gap-2 rounded-lg bg-[rgb(var(--paid))] px-4 text-[12px] font-bold text-black transition-[transform,filter] duration-150 ease-out hover:brightness-110 active:scale-[0.97] disabled:opacity-60"
         >
           {busy === 'restore' && <ButtonSpinner size={13} color="black" trackColor="rgba(0,0,0,0.15)" />}
-          {t('sync.downloadInstance')}
+          {phone ? t('sync.remote.editSettings') : t('sync.remote.install')}
         </button>
         <button
           onClick={() => run('forget')}
@@ -835,6 +828,7 @@ function CloudDetail({ entry, onRestore, onForget }: {
           {manifest && <CloudTabs files={manifest.files} mods={mods} rootLabel={entry.instance_name} />}
         </>
       )}
+      {editing && <RemoteSettingsModal entry={entry} onClose={() => setEditing(false)} />}
     </div>
   )
 }

@@ -591,6 +591,8 @@ export interface SyncInstance {
   missing_count: number
   /** ISO 8601. */
   updated_at: string
+  /** Systèmes des appareils qui la synchronisent (`windows`, `android`…). */
+  platforms?: string[]
 }
 
 export interface SaveInfo {

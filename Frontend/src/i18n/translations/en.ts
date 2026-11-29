@@ -396,6 +396,19 @@ export const en: TranslationSchema = {
     tagline: 'Your settings and mods on all your devices',
     detailNotSynced: 'Nothing from this instance is in the cloud.',
     detailOnlyElsewhere: 'Only on another device',
+    mark: {
+      locked: 'Not synced: sync is for subscribers',
+      open: 'open sync',
+    },
+    remote: {
+      title: 'On your other devices',
+      onPhone: 'Phone instance',
+      onOtherPc: 'On another PC',
+      onPc: 'PC instance',
+      phoneHint: 'It does not run on PC: you can change its settings, your phone will pick them up.',
+      editSettings: 'Edit settings',
+      install: 'Install here',
+    },
     nav: {
       overview: 'Overview',
       instances: 'Instances',

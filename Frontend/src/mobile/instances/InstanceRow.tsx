@@ -5,6 +5,7 @@ import { formatRam } from '@/lib/format'
 import { InstanceIcon } from '@/components/instances/InstanceIcon'
 import { loaderName } from '@/mobile/home/InstanceSheet'
 import { useT } from '@/i18n'
+import { SyncMark } from '@/components/sync/SyncMark'
 
 /**
  * Une instance dans la liste du téléphone : la carte du PC (`InstanceCard`),
@@ -52,7 +53,11 @@ export const InstanceRow = memo(function InstanceRow({ instance, selected, onOpe
         />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="truncate text-[15px] font-semibold text-white">{instance.name}</span>
-          <span className="truncate text-[13px] text-white/55">{details}</span>
+          <span className="flex min-w-0 items-center gap-1.5 text-[13px] text-white/55">
+            {/* L'état de sync, sans clic : la ligne est déjà un bouton. */}
+            <SyncMark instance={instance} size={13} passive />
+            <span className="truncate">{details}</span>
+          </span>
         </span>
       </button>
 

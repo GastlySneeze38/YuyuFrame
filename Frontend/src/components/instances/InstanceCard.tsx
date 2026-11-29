@@ -8,6 +8,7 @@ import { useT } from '@/i18n'
 import { SNAP, listItemVariants } from '@/lib/motion'
 import { MenuItem } from './MenuItem'
 import { InstanceIcon } from './InstanceIcon'
+import { SyncMark } from '@/components/sync/SyncMark'
 
 /** Mémoïsé : rendu en liste — les callbacks reçoivent l'id/l'instance pour
  * que le parent puisse passer des références stables (useCallback ou setter
@@ -282,6 +283,8 @@ export const InstanceCard = memo(forwardRef<HTMLDivElement, InstanceCardProps>(f
               <span key="v" className="text-[11px] text-[rgba(255,255,255,0.3)]">{instance.mc_version}</span>,
               <span key="l" className="text-[10px] font-semibold" style={{ color: loaderColor(instance.loader) }}>{instance.loader}</span>,
               showsRam(instance) && <span key="r" className="text-[10px] text-[rgba(255,255,255,0.2)]">{formatRam(instance.ram_mb)}</span>,
+              // Le nuage de la sync : son état au survol, l'écran Sync au clic.
+              <SyncMark key="s" instance={instance} size={12} className="-my-1" />,
             ].filter(Boolean).map((child, i) => (
               <motion.span
                 key={i}

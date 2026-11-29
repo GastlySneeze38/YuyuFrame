@@ -4,6 +4,8 @@ import { loaderColor, showsRam } from '@/lib/loader'
 import { formatRam } from '@/lib/format'
 import { ModalShell } from '@/components/ui/ModalShell'
 import { useT } from '@/i18n'
+import { SyncMark } from '@/components/sync/SyncMark'
+import { RemoteInstanceCards } from '@/components/sync/RemoteInstanceCards'
 
 /** Grille des instances (toutes les infos DB) ouverte depuis Home au lieu du
  * <select> natif — favoris séparés des autres (même découpage que la page
@@ -40,11 +42,15 @@ export function InstanceSwitchModal({
           <div className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl text-[15px] ${selected ? 'bg-[rgb(var(--accent)/0.3)]' : 'bg-[rgba(255,255,255,0.05)]'}`}>
             🧱
           </div>
-          {inst.favorite && (
-            <svg viewBox="0 0 24 24" fill="#facc15" width={13} height={13} className="flex-shrink-0 mt-1">
-              <path d="M11.48 3.499a.562.562 0 011.04 0l2.125 5.111a.563.563 0 00.475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 00-.182.557l1.285 5.385a.562.562 0 01-.84.61l-4.725-2.885a.563.563 0 00-.586 0L6.982 20.54a.562.562 0 01-.84-.61l1.285-5.386a.562.562 0 00-.182-.557l-4.204-3.602a.563.563 0 01.321-.988l5.518-.442a.563.563 0 00.475-.345L11.48 3.5z" />
-            </svg>
-          )}
+          <span className="mt-1 flex items-center gap-1.5">
+            {/* L'état de sync, sans clic : la carte entière est un bouton. */}
+            <SyncMark instance={inst} size={13} passive />
+            {inst.favorite && (
+              <svg viewBox="0 0 24 24" fill="#facc15" width={13} height={13} className="flex-shrink-0">
+                <path d="M11.48 3.499a.562.562 0 011.04 0l2.125 5.111a.563.563 0 00.475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 00-.182.557l1.285 5.385a.562.562 0 01-.84.61l-4.725-2.885a.563.563 0 00-.586 0L6.982 20.54a.562.562 0 01-.84-.61l1.285-5.386a.562.562 0 00-.182-.557l-4.204-3.602a.563.563 0 01.321-.988l5.518-.442a.563.563 0 00.475-.345L11.48 3.5z" />
+              </svg>
+            )}
+          </span>
         </div>
 
         <p className={`font-bold truncate text-[13px] w-full ${selected ? 'text-white' : 'text-[rgba(255,255,255,0.85)]'}`}>
@@ -109,6 +115,10 @@ export function InstanceSwitchModal({
             </div>
           </div>
         )}
+
+        {/* Les instances de tes autres appareils, grisées : à installer ici,
+            ou à régler à distance si elles vivent sur un téléphone. */}
+        <RemoteInstanceCards layout="grid" onInstalled={(id) => { onSelect(id); onClose() }} />
       </div>
     </ModalShell>
   )

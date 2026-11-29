@@ -396,6 +396,19 @@ export const pl: TranslationSchema = {
     tagline: 'Twoje ustawienia i mody na wszystkich urządzeniach',
     detailNotSynced: 'Nic z tej instancji nie ma w chmurze.',
     detailOnlyElsewhere: 'Tylko na innym urządzeniu',
+    mark: {
+      locked: 'Niezsynchronizowana: synchronizacja jest dla subskrybentów',
+      open: 'otwórz synchronizację',
+    },
+    remote: {
+      title: 'Na innych urządzeniach',
+      onPhone: 'Instancja z telefonu',
+      onOtherPc: 'Na innym PC',
+      onPc: 'Instancja z PC',
+      phoneHint: 'Nie uruchamia się na PC: możesz zmienić jej ustawienia, telefon je przejmie.',
+      editSettings: 'Zmień ustawienia',
+      install: 'Zainstaluj tutaj',
+    },
     nav: {
       overview: 'Przegląd',
       instances: 'Instancje',

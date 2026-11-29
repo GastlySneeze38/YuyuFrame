@@ -18,6 +18,7 @@ import { homeGreeting } from '@/lib/greeting'
 import { AccountNotice, HomeBanner, Confetti, useHomeBanner } from '@/components/home/HomeBanner'
 import { HomeRail } from '@/components/home/HomeRail'
 import { InstanceShelf } from '@/components/home/shelf/InstanceShelf'
+import { SyncMark } from '@/components/sync/SyncMark'
 import { LaunchTips } from '@/components/home/LaunchTips'
 import { LaunchProgress } from '@/components/home/LaunchProgress'
 import { HomeShortcuts } from '@/components/home/ChallengeShortcuts'
@@ -938,6 +939,15 @@ export default function Home() {
                     en objet : seuls les noms de variantes descendent aux
                     enfants, et c'est ce qui permet au chevron de réagir au
                     survol du bouton sans écouteur à lui. */}
+                {/* Le nuage de la sync est posé PAR-DESSUS le sélecteur, à
+                    gauche du chevron, et non dedans : un bouton ne peut pas
+                    en contenir un autre. */}
+                <div className="relative flex min-w-0 flex-1">
+                {instance && (
+                  <span className="absolute right-8 top-1/2 z-10 -translate-y-1/2">
+                    <SyncMark instance={instance} size={14} />
+                  </span>
+                )}
                 <motion.button
                   onClick={() => setShowInstanceSwitch(true)}
                   initial="rest"
@@ -946,9 +956,10 @@ export default function Home() {
                   whileTap={{ scale: 0.99 }}
                   variants={{ rest: { y: 0 }, hover: { y: -1 } }}
                   transition={SNAP}
-                  className="relative flex h-[clamp(34px,6.4vh,48px)] min-w-0 flex-1 items-center justify-between rounded-xl border border-[rgba(255,255,255,0.1)] bg-[rgba(0,0,0,0.45)] px-3.5 text-sm font-medium text-white outline-none transition-colors duration-150 hover:border-[rgb(var(--accent)/0.4)]"
+                  className="relative flex h-[clamp(34px,6.4vh,48px)] w-full min-w-0 items-center justify-between rounded-xl border border-[rgba(255,255,255,0.1)] bg-[rgba(0,0,0,0.45)] pl-3.5 pr-3.5 text-sm font-medium text-white outline-none transition-colors duration-150 hover:border-[rgb(var(--accent)/0.4)]"
                 >
-                  <span className="truncate">
+                  {/* `pr-7` : la place du nuage, posé par-dessus. */}
+                  <span className="truncate pr-7">
                     {instance ? `${instance.name} — ${instance.mc_version} (${instance.loader})` : t('home.chooseInstance')}
                   </span>
                   <motion.svg
@@ -959,6 +970,7 @@ export default function Home() {
                     <path d="M0 0l5 6 5-6z" />
                   </motion.svg>
                 </motion.button>
+                </div>
 
                 {/* Cet engrenage menait à la page des mods — un raccourci qui
                     ne manquait à personne, la barre y mène déjà. Il ouvre

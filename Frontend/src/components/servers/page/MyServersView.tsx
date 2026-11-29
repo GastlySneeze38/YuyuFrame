@@ -6,6 +6,7 @@ import { ButtonSpinner } from '@/components/ui/ButtonSpinner'
 import { SkeletonGrid, SkeletonRows } from '@/components/ui/Skeleton'
 import { Pagination, pageCountFor } from '@/components/ui/Pagination'
 import { InstanceIcon } from '@/components/instances/InstanceIcon'
+import { SyncMark } from '@/components/sync/SyncMark'
 import { useStore } from '@/stores/useStore'
 import { showError, showNotice } from '@/stores/useErrorToast'
 import { loaderColor } from '@/lib/loader'
@@ -311,7 +312,11 @@ export function MyServersView({
       <section className="flex min-w-0 flex-1 flex-col gap-3">
         <div className={`flex flex-wrap items-center gap-3 rounded-2xl px-4 py-3 ${PANEL}`}>
           <div className="min-w-0 flex-1">
-            <h2 className="truncate text-[16px] font-black text-white">{current.instance_name}</h2>
+            <div className="flex min-w-0 items-center gap-1.5">
+              <h2 className="truncate text-[16px] font-black text-white">{current.instance_name}</h2>
+              {/* La liste des serveurs voyage avec la config de l'instance. */}
+              <SyncMark instance={{ id: current.instance_id, name: current.instance_name }} size={14} />
+            </div>
             <p className="text-[11px] text-txt-muted">{t('servers.page.mine.sameAsGame')}</p>
           </div>
           <Button size="sm" variant="secondary" onClick={onCatalog}>
