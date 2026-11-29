@@ -399,9 +399,12 @@ function SyncContent() {
       )}
 
       {view === 'instances' && (
-        <div key="instances" className="paid-swap grid h-full min-h-0 grid-cols-[minmax(240px,300px)_1fr]">
+        // Une seule barre de défilement : c'est la vue entière qui défile, la
+        // liste reste collée en haut (`sticky`) et le détail s'allonge.
+        <div key="instances" className="paid-swap h-full overflow-y-auto">
+        <div className="grid min-h-full grid-cols-[minmax(240px,300px)_1fr]">
           {/* ── Liste ── */}
-          <aside className="min-h-0 overflow-y-auto border-r border-white/[0.07] py-3">
+          <aside className="sticky top-0 self-start py-3">
             {instances.length > SEARCH_ABOVE && (
               <input
                 value={query}
@@ -449,7 +452,7 @@ function SyncContent() {
           </aside>
 
           {/* ── Détail ── */}
-          <main className="min-h-0 overflow-y-auto px-10 py-7">
+          <main className="min-w-0 border-l border-white/[0.07] px-10 py-7">
             {selectedLocal ? (
               <LocalDetail
                 key={selectedLocal.id}
@@ -466,6 +469,7 @@ function SyncContent() {
               </p>
             ) : null}
           </main>
+        </div>
         </div>
       )}
     </PaidScreen>
@@ -734,7 +738,7 @@ function LocalDetail({ instance, status, state, cloud }: {
   const { manifest, mods, loading } = useCloudContent(syncId, cloud?.revision)
 
   return (
-    <div className="paid-swap flex flex-col gap-7">
+    <div className="paid-swap flex flex-col gap-5">
       <DetailHead
         name={instance.name}
         mcVersion={instance.mc_version}
@@ -773,7 +777,7 @@ function LocalDetail({ instance, status, state, cloud }: {
       ) : (
         <>
           {mods.length > 0 && <ReferencedMods mods={mods} />}
-          {manifest && <FileTree files={manifest.files} />}
+          {manifest && <CloudTabs files={manifest.files} mods={mods} rootLabel={instance.name} />}
         </>
       )}
     </div>
@@ -795,7 +799,7 @@ function CloudDetail({ entry, onRestore, onForget }: {
   }
 
   return (
-    <div className="paid-swap flex flex-col gap-7">
+    <div className="paid-swap flex flex-col gap-5">
       <DetailHead
         name={entry.instance_name}
         mcVersion={entry.mc_version}
@@ -828,7 +832,7 @@ function CloudDetail({ entry, onRestore, onForget }: {
       {loading ? null : (
         <>
           {mods.length > 0 && <ReferencedMods mods={mods} />}
-          {manifest && <FileTree files={manifest.files} />}
+          {manifest && <CloudTabs files={manifest.files} mods={mods} rootLabel={entry.instance_name} />}
         </>
       )}
     </div>
@@ -877,61 +881,153 @@ const SOURCE_LABEL: Record<ReferencedMod['source'], string> = {
  */
 function ReferencedMods({ mods }: { mods: ReferencedMod[] }) {
   const t = useT()
-  const [open, setOpen] = useState(false)
   const manual = mods.filter((m) => !m.automatic)
-  const automatic = mods.filter((m) => m.automatic)
-  const saved = automatic.reduce((sum, m) => sum + m.size, 0)
+  const saved = mods.filter((m) => m.automatic).reduce((sum, m) => sum + m.size, 0)
 
   return (
-    <section className="flex flex-col gap-3">
-      <div className="flex items-baseline justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-[13px] font-bold">{t('sync.referencedTitle', { count: mods.length })}</p>
-          <p className="mt-0.5 text-[12px] leading-relaxed text-txt-secondary">{t('sync.referencedText', { size: formatBytes(saved) })}</p>
-        </div>
-        {automatic.length > 0 && (
-          <button
-            onClick={() => setOpen((v) => !v)}
-            className="shrink-0 text-[11px] font-semibold text-[rgb(var(--paid)/0.8)] transition-colors duration-150 hover:text-[rgb(var(--paid))]"
-          >
-            {open ? t('sync.showLess') : t('sync.referencedSee')}
-          </button>
-        )}
-      </div>
+    // Deux lignes au plus : le total, puis ce qui est à remettre à la main.
+    // L'explication longue passe en bulle ; la liste complète est l'onglet
+    // « Mods, packs et shaders » de `CloudTabs`.
+    <section className="flex flex-col gap-2">
+      <p className="truncate text-[12.5px]">
+        <span className="font-bold text-txt-primary">{t('sync.referencedTitle', { count: mods.length })}</span>
+        <span className="text-txt-secondary"> · {t('sync.refsSaved', { size: formatBytes(saved) })}</span>
+      </p>
 
       {manual.length > 0 && (
-        <div className="flex flex-col gap-1.5 border-l-2 border-[rgb(var(--paid-hot)/0.7)] pl-4">
-          <p className="text-[12px] font-semibold text-[rgb(var(--paid-hot))]">{t('sync.manualTitle', { count: manual.length })}</p>
-          <p className="text-[12px] leading-relaxed text-txt-secondary">{t('sync.manualText')}</p>
-          {manual.map((m) => (
-            <div key={`${m.folder}/${m.file}`} className="flex items-center gap-3 py-0.5">
-              <span className="min-w-0 flex-1 truncate font-mono text-[10.5px] text-txt-secondary">{m.folder}/{m.file}</span>
-              {m.page_url ? (
-                <button onClick={() => openExternal(m.page_url!)} className="shrink-0 text-[10.5px] font-semibold text-[rgb(var(--paid))] hover:underline">
-                  {t('sync.manualOpen', { source: SOURCE_LABEL[m.source] })}
-                </button>
-              ) : (
-                <span className="shrink-0 text-[10px] text-txt-muted">{t('sync.unknownSource')}</span>
-              )}
-            </div>
-          ))}
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+          <span title={t('sync.manualText')} className="flex cursor-help items-center gap-1.5 text-[12px] font-semibold text-[rgb(var(--paid-hot))]">
+            <span className="h-1.5 w-1.5 rounded-full bg-[rgb(var(--paid-hot))]" />
+            {t('sync.manualTitle', { count: manual.length })}
+          </span>
+          {manual.map((m) => {
+            const label = `${m.folder}/${m.file}`
+            return m.page_url ? (
+              <button
+                key={label}
+                onClick={() => openExternal(m.page_url!)}
+                title={t('sync.manualOpen', { source: SOURCE_LABEL[m.source] })}
+                className="max-w-[260px] truncate rounded bg-[rgb(var(--paid-hot)/0.12)] px-1.5 py-0.5 font-mono text-[11px] text-txt-primary transition-colors duration-150 hover:bg-[rgb(var(--paid-hot)/0.2)] active:scale-[0.97]"
+              >
+                {label} ↗
+              </button>
+            ) : (
+              <span key={label} title={t('sync.unknownSource')} className="max-w-[260px] truncate rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[11px] text-txt-primary">
+                {label}
+              </span>
+            )
+          })}
         </div>
       )}
 
-      {open && (
-        <div className="paid-swap flex flex-col border-t border-white/[0.06] pt-1">
-          {automatic.map((m) => (
-            <div key={`${m.folder}/${m.file}`} className="flex items-center gap-3 border-b border-white/[0.04] py-1.5">
-              <span className={`min-w-0 flex-1 truncate font-mono text-[10.5px] ${m.enabled ? 'text-txt-secondary' : 'text-txt-muted line-through'}`}>
-                {m.folder}/{m.file}
-              </span>
-              <span className="shrink-0 text-[10px] text-[rgb(var(--paid)/0.65)]">{SOURCE_LABEL[m.source]}</span>
-              <span className="w-14 shrink-0 text-right text-[10px] tabular-nums text-txt-muted">{formatBytes(m.size)}</span>
-            </div>
-          ))}
-        </div>
-      )}
     </section>
+  )
+}
+
+/**
+ * Deux onglets au-dessus de l'explorateur : ce que le serveur stocke (la
+ * config, fichier par fichier) et les mods, packs et shaders qu'il ne stocke
+ * pas mais sait retrouver. Le trait d'or glisse d'un onglet à l'autre.
+ */
+function CloudTabs({ files, mods, rootLabel }: { files: SyncManifest['files']; mods: ReferencedMod[]; rootLabel: string }) {
+  const t = useT()
+  const [tab, setTab] = useState<'files' | 'mods'>('files')
+  const tabs = [
+    { key: 'files' as const, label: t('sync.storedContent'), count: files.length },
+    { key: 'mods' as const, label: t('sync.refsTitle'), count: mods.length },
+  ]
+
+  return (
+    <section className="flex flex-col">
+      <div role="tablist" className="flex gap-6 border-b border-white/[0.08]">
+        {tabs.map((x) => {
+          const on = tab === x.key
+          return (
+            <button
+              key={x.key}
+              role="tab"
+              aria-selected={on}
+              onClick={() => setTab(x.key)}
+              className={`relative flex items-center gap-2 pb-2 pt-1 text-[12.5px] font-semibold transition-colors duration-150 ${on ? 'text-txt-primary' : 'text-txt-secondary hover:text-txt-primary'}`}
+            >
+              {x.label}
+              <span className={`rounded px-1.5 text-[10.5px] font-bold tabular-nums ${on ? 'bg-[rgb(var(--paid)/0.18)] text-[rgb(var(--paid))]' : 'bg-white/[0.07] text-txt-secondary'}`}>
+                {x.count}
+              </span>
+              <span
+                className={`absolute inset-x-0 -bottom-px h-[2px] origin-center rounded-full bg-[rgb(var(--paid))] transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] ${on ? 'scale-x-100' : 'scale-x-0'}`}
+              />
+            </button>
+          )
+        })}
+      </div>
+      {tab === 'files' ? <FileTree files={files} rootLabel={rootLabel} /> : <ModsList mods={mods} />}
+    </section>
+  )
+}
+
+type ModSort = 'name' | 'source' | 'size'
+
+/// Les mods, packs et shaders en liste, aux colonnes de l'explorateur :
+/// ce qui est à remettre à la main en tête, puis par dossier et par nom.
+function ModsList({ mods }: { mods: ReferencedMod[] }) {
+  const t = useT()
+  const [sort, setSort] = useState<{ key: ModSort; desc: boolean }>({ key: 'name', desc: false })
+  const rows = useMemo(() => {
+    const dir = sort.desc ? -1 : 1
+    const label = (m: ReferencedMod) => `${m.folder}/${m.file}`
+    const by = (a: ReferencedMod, b: ReferencedMod) =>
+      sort.key === 'size' ? (a.size - b.size) * dir
+      : sort.key === 'source' ? (SOURCE_LABEL[a.source] || '~').localeCompare(SOURCE_LABEL[b.source] || '~') * dir || label(a).localeCompare(label(b))
+      : label(a).localeCompare(label(b), undefined, { numeric: true, sensitivity: 'base' }) * dir
+    return [...mods].sort((a, b) => Number(a.automatic) - Number(b.automatic) || by(a, b))
+  }, [mods, sort])
+  const toggle = (key: ModSort) => setSort((s) => (s.key === key ? { key, desc: !s.desc } : { key, desc: key === 'size' }))
+
+  if (mods.length === 0) return <p className="py-6 text-center text-[12.5px] text-txt-secondary">{t('sync.refsNone')}</p>
+  return (
+    <div className="flex flex-col">
+      <div className="grid grid-cols-[minmax(0,1fr)_130px_90px] border-b border-white/[0.08] text-[11.5px] text-txt-secondary">
+        <ModHead label={t('sync.explorer.name')} active={sort.key === 'name'} desc={sort.desc} onClick={() => toggle('name')} />
+        <ModHead label={t('sync.explorer.source')} active={sort.key === 'source'} desc={sort.desc} onClick={() => toggle('source')} />
+        <ModHead label={t('sync.explorer.size')} active={sort.key === 'size'} desc={sort.desc} onClick={() => toggle('size')} right />
+      </div>
+      {rows.map((m) => {
+        const label = `${m.folder}/${m.file}`
+        const open = m.page_url ? () => openExternal(m.page_url!) : undefined
+        return (
+          <button
+            key={label}
+            onClick={open}
+            title={!m.automatic ? t('sync.manualText') : undefined}
+            className={`grid grid-cols-[minmax(0,1fr)_130px_90px] items-center rounded-[4px] text-left text-[12.5px] transition-colors duration-100 hover:bg-white/[0.06] ${open ? '' : 'cursor-default'}`}
+          >
+            <span className="flex min-w-0 items-center gap-2 px-2 py-[5px]">
+              <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${m.automatic ? 'bg-white/25' : 'bg-[rgb(var(--paid-hot))]'}`} />
+              <span className={`truncate font-mono text-[11.5px] ${m.enabled ? 'text-txt-primary' : 'text-txt-secondary line-through'}`}>{label}</span>
+            </span>
+            <span className={`truncate px-2 ${m.automatic ? 'text-txt-secondary' : 'text-[rgb(var(--paid-hot))]'}`}>
+              {SOURCE_LABEL[m.source] || t('sync.unknownSource')}
+            </span>
+            <span className="px-2 text-right tabular-nums text-txt-secondary">{formatBytes(m.size)}</span>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+function ModHead({ label, active, desc, onClick, right }: { label: string; active: boolean; desc: boolean; onClick: () => void; right?: boolean }) {
+  return (
+    <button
+      onClick={onClick}
+      className={`flex items-center gap-1 px-2 py-1.5 transition-colors duration-150 hover:bg-white/[0.05] hover:text-txt-primary ${right ? 'justify-end' : ''} ${active ? 'text-txt-primary' : ''}`}
+    >
+      {label}
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" className={`h-3 w-3 transition-[opacity,transform] duration-150 ${active ? 'opacity-70' : 'opacity-0'} ${desc ? 'rotate-180' : ''}`}>
+        <path d="M6 15l6-6 6 6" />
+      </svg>
+    </button>
   )
 }
 

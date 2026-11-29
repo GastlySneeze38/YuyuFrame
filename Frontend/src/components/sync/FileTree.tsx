@@ -1,20 +1,16 @@
 import { useMemo, useState } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
-import { SNAP } from '@/lib/motion'
 import { formatBytes } from '@/lib/format'
 import { useT } from '@/i18n'
 import type { SyncFile } from '@/types'
 
 /**
- * L'arborescence de ce qui est réellement stocké sur le serveur.
+ * Ce qui est réellement stocké sur le serveur, présenté comme l'explorateur
+ * de fichiers de Windows 11 (2026-11-29) : une barre de chemin cliquable,
+ * puis le contenu du dossier en liste — dossiers en haut, fichiers en bas —
+ * avec leurs colonnes Nom, Type, Taille. Cliquer un dossier y entre.
  *
- * Le manifeste est une liste plate de chemins — deux mille lignes de
- * « config/quelquechose/…/truc.json » n'apprennent rien. Reconstruire les
- * dossiers et les replier permet enfin de répondre à la question qu'on se
- * pose : « qu'est-ce qu'il y a là-dedans, et qu'est-ce qui pèse ? »
- *
- * Les dossiers sont triés par taille, pas par nom : ce qui remplit le quota
- * se lit en haut, sans chercher.
+ * Aucune barre de défilement à elle : la liste prend sa hauteur et c'est le
+ * panneau qui défile, une seule barre pour tout l'écran.
  */
 
 interface Node {
@@ -22,123 +18,200 @@ interface Node {
   /** Chemin complet, pour les clés React. */
   path: string
   size: number
+  /** Fichiers contenus (récursivement) ; 1 pour un fichier. */
   files: number
-  children: Node[]
+  children: Map<string, Node>
+  isDir: boolean
 }
 
 function build(files: SyncFile[]): Node {
-  const root: Node = { name: '', path: '', size: 0, files: 0, children: [] }
-
+  const root: Node = { name: '', path: '', size: 0, files: 0, children: new Map(), isDir: true }
   for (const file of files) {
     const parts = file.path.split('/')
     let node = root
     node.size += file.size
     node.files += 1
-
-    for (let i = 0; i < parts.length; i++) {
-      const isLeaf = i === parts.length - 1
-      const path = parts.slice(0, i + 1).join('/')
-      let next = node.children.find((c) => c.name === parts[i])
+    parts.forEach((part, i) => {
+      const leaf = i === parts.length - 1
+      let next = node.children.get(part)
       if (!next) {
-        next = { name: parts[i], path, size: 0, files: 0, children: [] }
-        node.children.push(next)
+        next = { name: part, path: parts.slice(0, i + 1).join('/'), size: 0, files: 0, children: new Map(), isDir: !leaf }
+        node.children.set(part, next)
       }
       next.size += file.size
-      if (isLeaf) next.files = 1
-      else next.files += 1
+      next.files += 1
       node = next
-    }
+    })
   }
-
-  const sort = (n: Node) => {
-    // Les dossiers avant les fichiers, puis du plus lourd au plus léger.
-    n.children.sort((a, b) => Number(b.children.length > 0) - Number(a.children.length > 0) || b.size - a.size)
-    n.children.forEach(sort)
-  }
-  sort(root)
   return root
 }
 
-function Row({ node, depth, defaultOpen }: { node: Node; depth: number; defaultOpen: boolean }) {
-  const [open, setOpen] = useState(defaultOpen)
-  const isDir = node.children.length > 0
-  const t = useT()
+type SortKey = 'name' | 'type' | 'size'
 
-  return (
-    <>
-      <button
-        onClick={() => isDir && setOpen((v) => !v)}
-        disabled={!isDir}
-        style={{ paddingLeft: 2 + depth * 14 }}
-        className={`flex w-full items-center gap-2 py-1.5 pr-1 text-left transition-colors duration-150 ${
-          isDir ? 'hover:bg-white/[0.025]' : 'cursor-default'
-        }`}
-      >
-        {isDir ? (
-          <motion.svg viewBox="0 0 24 24" fill="currentColor" width={9} height={9} animate={{ rotate: open ? 90 : 0 }} transition={SNAP} className="shrink-0 text-txt-muted">
-            <path d="M8 5v14l11-7z" />
-          </motion.svg>
-        ) : (
-          <span className="h-[9px] w-[9px] shrink-0" />
-        )}
-        <span className={`min-w-0 flex-1 truncate text-[11.5px] ${isDir ? 'font-semibold text-txt-primary' : 'font-mono text-txt-secondary'}`}>
-          {node.name}
-        </span>
-        {isDir && <span className="shrink-0 text-[10px] text-txt-muted">{t('sync.fileCount', { count: node.files })}</span>}
-        <span className="w-16 shrink-0 text-right text-[10.5px] tabular-nums text-txt-muted">{formatBytes(node.size)}</span>
-      </button>
-
-      <AnimatePresence initial={false}>
-        {isDir && open && (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className="overflow-hidden"
-          >
-            {node.children.map((child) => (
-              <Row key={child.path} node={child} depth={depth + 1} defaultOpen={false} />
-            ))}
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </>
-  )
+function extension(name: string): string {
+  const dot = name.lastIndexOf('.')
+  return dot > 0 ? name.slice(dot + 1).toUpperCase() : ''
 }
 
-export function FileTree({ files }: { files: SyncFile[] }) {
+export function FileTree({ files, rootLabel }: { files: SyncFile[]; rootLabel: string }) {
   const t = useT()
+  const root = useMemo(() => build(files), [files])
+  const [path, setPath] = useState<string[]>([])
   const [query, setQuery] = useState('')
+  const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'name', desc: false })
 
-  const tree = useMemo(() => {
-    const needle = query.trim().toLowerCase()
-    return build(needle ? files.filter((f) => f.path.toLowerCase().includes(needle)) : files)
-  }, [files, query])
+  // Le dossier ouvert ; un chemin devenu invalide (contenu changé) retombe
+  // sur la racine.
+  const folder = useMemo(() => {
+    let node = root
+    for (const part of path) {
+      const next = node.children.get(part)
+      if (!next || !next.isDir) return root
+      node = next
+    }
+    return node
+  }, [root, path])
+
+  const typeOf = (n: Node) => (n.isDir ? t('sync.explorer.folder') : extension(n.name) ? t('sync.explorer.file', { ext: extension(n.name) }) : t('sync.explorer.fileNoExt'))
+
+  // Une recherche parcourt tout le dossier ouvert, sous-dossiers compris, et
+  // ne montre que des fichiers (avec leur chemin relatif).
+  const needle = query.trim().toLowerCase()
+  const rows = useMemo(() => {
+    let list: Node[]
+    if (needle) {
+      list = []
+      const walk = (n: Node) => n.children.forEach((c) => (c.isDir ? walk(c) : c.path.toLowerCase().includes(needle) && list.push(c)))
+      walk(folder)
+    } else {
+      list = [...folder.children.values()]
+    }
+    const dir = sort.desc ? -1 : 1
+    const by = (a: Node, b: Node) =>
+      sort.key === 'size' ? (a.size - b.size) * dir
+      : sort.key === 'type' ? typeOf(a).localeCompare(typeOf(b)) * dir || a.name.localeCompare(b.name)
+      : a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }) * dir
+    // Dossiers en haut, fichiers en bas, quel que soit le tri.
+    return list.sort((a, b) => Number(b.isDir) - Number(a.isDir) || by(a, b))
+    // `typeOf` ne dépend que de la langue, stable pour ces données.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [folder, needle, sort])
+
+  const toggleSort = (key: SortKey) => setSort((s) => (s.key === key ? { key, desc: !s.desc } : { key, desc: key === 'size' }))
+  const crumbs = [rootLabel, ...path]
+
+  if (files.length === 0) {
+    return <p className="py-4 text-[12.5px] text-txt-secondary">{t('sync.nothingStored')}</p>
+  }
 
   return (
-    <div className="flex min-h-0 flex-col gap-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-txt-muted">{t('sync.storedContent')}</span>
+    <section className="flex flex-col">
+      {/* ── Barre d'adresse ── (le titre est l'onglet au-dessus, `CloudTabs`) */}
+      <div className="flex items-center gap-2 border-b border-white/[0.08] py-1.5">
+        <button
+          onClick={() => setPath((p) => p.slice(0, -1))}
+          disabled={path.length === 0}
+          title={t('sync.explorer.up')}
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-white/80 transition-colors duration-150 hover:bg-white/[0.08] active:scale-[0.96] disabled:pointer-events-none disabled:opacity-30"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
+            <path d="M12 19V5M5 12l7-7 7 7" />
+          </svg>
+        </button>
+        <nav className="flex min-w-0 flex-1 items-center overflow-hidden rounded-md bg-white/[0.05] px-1.5 py-1">
+          <FolderIcon className="mx-1 h-4 w-4 shrink-0" />
+          {crumbs.map((c, i) => {
+            const last = i === crumbs.length - 1
+            return (
+              <span key={i} className={`flex items-center ${last ? 'min-w-0' : 'shrink-0'}`}>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" className="mx-0.5 h-3 w-3 shrink-0 text-white/45">
+                  <path d="M9 6l6 6-6 6" />
+                </svg>
+                <button
+                  onClick={() => { setPath(path.slice(0, i)); setQuery('') }}
+                  className={`truncate rounded px-1.5 py-0.5 text-[12.5px] transition-colors duration-150 hover:bg-white/[0.08] ${last ? 'font-semibold text-txt-primary' : 'text-txt-secondary'}`}
+                >
+                  {c}
+                </button>
+              </span>
+            )
+          })}
+        </nav>
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder={t('sync.searchFile')}
-          className="h-7 w-52 border-b border-line bg-transparent px-0.5 text-[11px] text-txt-primary outline-none transition-colors duration-150 placeholder:text-txt-muted focus:border-[rgb(var(--paid,var(--accent))/0.6)]"
+          placeholder={t('sync.explorer.searchIn', { name: crumbs[crumbs.length - 1] })}
+          className="h-[30px] w-52 shrink-0 rounded-md bg-white/[0.05] px-2.5 text-[12px] text-txt-primary outline-none ring-1 ring-transparent transition-shadow duration-150 placeholder:text-txt-secondary/70 focus:ring-[rgb(var(--paid,var(--accent))/0.6)]"
         />
       </div>
 
-      {tree.children.length === 0 ? (
-        <p className="py-6 text-center text-[11.5px] text-txt-muted">{query ? t('sync.noFileMatches') : t('sync.nothingStored')}</p>
+      {/* ── En-têtes de colonnes ── */}
+      <div className="grid grid-cols-[minmax(0,1fr)_150px_90px] border-b border-white/[0.08] text-[11.5px] text-txt-secondary">
+        <ColumnHead label={t('sync.explorer.name')} active={sort.key === 'name'} desc={sort.desc} onClick={() => toggleSort('name')} />
+        <ColumnHead label={t('sync.explorer.type')} active={sort.key === 'type'} desc={sort.desc} onClick={() => toggleSort('type')} />
+        <ColumnHead label={t('sync.explorer.size')} active={sort.key === 'size'} desc={sort.desc} onClick={() => toggleSort('size')} right />
+      </div>
+
+      {/* ── Contenu ── */}
+      {rows.length === 0 ? (
+        <p className="py-6 text-center text-[12.5px] text-txt-secondary">{needle ? t('sync.noFileMatches') : t('sync.explorer.empty')}</p>
       ) : (
-        <div className="max-h-[420px] overflow-y-auto">
-          {/* Les dossiers du premier niveau sont ouverts : c'est là que se
-              trouve ce qu'on vient voir. */}
-          {tree.children.map((child) => (
-            <Row key={child.path} node={child} depth={0} defaultOpen />
-          ))}
-        </div>
+        rows.map((n) => (
+          <button
+            key={n.path}
+            onClick={() => n.isDir && (setPath(n.path.split('/')), setQuery(''))}
+            className={`grid grid-cols-[minmax(0,1fr)_150px_90px] items-center rounded-[4px] text-left text-[12.5px] transition-colors duration-100 hover:bg-white/[0.06] ${n.isDir ? '' : 'cursor-default'}`}
+          >
+            <span className="flex min-w-0 items-center gap-2 px-2 py-[5px]">
+              {n.isDir ? <FolderIcon className="h-4 w-4 shrink-0" /> : <FileIcon className="h-4 w-4 shrink-0" />}
+              <span className="truncate text-txt-primary">{needle ? n.path.split('/').slice(path.length).join('/') : n.name}</span>
+            </span>
+            <span className="truncate px-2 text-txt-secondary">{n.isDir ? `${typeOf(n)} · ${t('sync.explorer.items', { count: n.files })}` : typeOf(n)}</span>
+            <span className="px-2 text-right tabular-nums text-txt-secondary">{formatBytes(n.size)}</span>
+          </button>
+        ))
       )}
-    </div>
+    </section>
+  )
+}
+
+function ColumnHead({ label, active, desc, onClick, right }: { label: string; active: boolean; desc: boolean; onClick: () => void; right?: boolean }) {
+  return (
+    <button
+      onClick={onClick}
+      className={`flex items-center gap-1 px-2 py-1.5 transition-colors duration-150 hover:bg-white/[0.05] hover:text-txt-primary ${right ? 'justify-end' : ''} ${active ? 'text-txt-primary' : ''}`}
+    >
+      {label}
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={2.2}
+        strokeLinecap="round"
+        className={`h-3 w-3 transition-[opacity,transform] duration-150 ${active ? 'opacity-70' : 'opacity-0'} ${desc ? 'rotate-180' : ''}`}
+      >
+        <path d="M6 15l6-6 6 6" />
+      </svg>
+    </button>
+  )
+}
+
+/// Le dossier jaune de l'explorateur, à l'or des écrans payants.
+function FolderIcon({ className }: { className: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className}>
+      {/* Une variable CSS ne marche pas dans un attribut SVG : par `style`. */}
+      <path d="M3 6.5A1.5 1.5 0 014.5 5h4.6l2 2H19.5A1.5 1.5 0 0121 8.5V18a1.5 1.5 0 01-1.5 1.5h-15A1.5 1.5 0 013 18z" style={{ fill: 'rgb(var(--paid, 245 200 115))' }} />
+      <path d="M3 9h18v9a1.5 1.5 0 01-1.5 1.5h-15A1.5 1.5 0 013 18z" style={{ fill: 'rgb(var(--paid-light, 255 234 196))', opacity: 0.55 }} />
+    </svg>
+  )
+}
+
+function FileIcon({ className }: { className: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinejoin="round" className={`${className} text-white/70`}>
+      <path d="M6 3h8l4 4v14H6z" />
+      <path d="M14 3v4h4" />
+    </svg>
   )
 }
