@@ -314,6 +314,17 @@ pub fn run() {
         // On laisse la fenêtre se détruire — c'est la webview qui pèse, et sa
         // destruction rend la mémoire — et on garde le cœur Rust, quelques
         // mégaoctets et un fil en attente.
+        // iOS : le launcher en portrait dès que sa fenêtre existe (au `Ready`, elle
+        // n'existe pas toujours encore), sur le fil principal qu'UIKit exige.
+        .on_page_load(|webview, _| {
+            #[cfg(target_os = "ios")]
+            {
+                use tauri::Manager;
+                let _ = webview.app_handle().run_on_main_thread(horizon_client::ios::settle_orientation);
+            }
+            #[cfg(not(target_os = "ios"))]
+            let _ = webview;
+        })
         .on_window_event(|window, event| {
             if window.label() != "main" {
                 return;
