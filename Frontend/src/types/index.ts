@@ -528,6 +528,15 @@ export interface SyncOverview {
   instances: InstanceSyncStatus[]
 }
 
+/** Un appareil qui synchronise des instances du compte (`/sync/devices`). */
+export interface SyncDevice {
+  device_name: string | null
+  os: string | null
+  /** Cet appareil-ci. */
+  current: boolean
+  instances: number
+}
+
 /** Place occupée sur le compte. */
 export interface SyncUsage {
   used_bytes: number

@@ -613,6 +613,17 @@ pub async fn sync_usage(state: tauri::State<'_, SharedState>) -> Result<Value, S
     api::get(&state, "/sync/usage", &[]).await.map_err(String::from)
 }
 
+/// Les appareils qui synchronisent des instances du compte. Une API d'avant
+/// cette route (404) rend une liste vide : l'écran n'affiche alors rien.
+#[tauri::command]
+pub async fn sync_devices(state: tauri::State<'_, SharedState>) -> Result<Value, String> {
+    match api::get(&state, "/sync/devices", &[]).await {
+        Ok(v) => Ok(v),
+        Err(e) if e.code == "not_found" => Ok(json!([])),
+        Err(e) => Err(String::from(e)),
+    }
+}
+
 /// Où en est chaque instance de cet appareil, pour l'écran de la sync.
 #[derive(Serialize)]
 pub struct InstanceSyncStatus {

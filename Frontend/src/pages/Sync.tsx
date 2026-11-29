@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '@/api/client'
-import { useStore, useStorePick } from '@/stores/useStore'
-import type { Instance, InstanceSyncStatus, SyncInstance, SyncOverview, SyncUsage } from '@/types'
+import { useStorePick } from '@/stores/useStore'
+import type { Instance, InstanceSyncStatus, ReferencedMod, SyncDevice, SyncInstance, SyncManifest, SyncOverview, SyncUsage } from '@/types'
 import { formatBytes } from '@/lib/format'
-import { relativeTime } from '@/lib/friends'
 import { loaderColor } from '@/lib/loader'
+import { openExternal } from '@/lib/openExternal'
 import { PremiumGate } from '@/components/ui/PremiumGate'
-import { OrphanCloudCard } from '@/components/sync/OrphanCloudCard'
 import { InstanceIcon } from '@/components/instances/InstanceIcon'
 import { PageHeader } from '@/components/ui/PageHeader'
-import { Toggle } from '@/components/ui/Toggle'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { ButtonSpinner } from '@/components/ui/ButtonSpinner'
+import { FileTree } from '@/components/sync/FileTree'
+import { PaidScreen, PaidSidebar, PaidSwitch } from '@/components/paid/PaidScreen'
 import { showError, showApiError, showNotice } from '@/stores/useErrorToast'
 import { isNetworkError } from '@/lib/apiError'
 import { useTauriEvent } from '@/hooks/useTauriEvent'
@@ -19,109 +20,88 @@ import { SYNC_ENABLED, SYNC_FLAG } from '@/config/features'
 import { useFleet } from '@/stores/useFleet'
 import { useT } from '@/i18n'
 
-/// Au-delà, la liste se replie et une recherche apparaît.
-const COLLAPSE_ABOVE = 8
+/**
+ * L'écran de la synchronisation (refonte du 2026-11-29).
+ *
+ * La sync est automatique et en continu : l'écran ne propose plus d'envoyer
+ * ni de récupérer, et ne parle jamais de moments (« il y a… », « au prochain
+ * lancement »). Il dit où en est chaque instance, ce qui est suivi, et ce qui
+ * reste à remettre à la main.
+ *
+ * Un seul écran, sans cartes, avec une barre latérale repliable
+ * (`PaidSidebar`) et trois vues : Vue d'ensemble (les chiffres, et seulement
+ * ce qui demande un regard), Instances (liste à gauche, détail à droite :
+ * l'ancienne page `/sync/:id` y a été fondue et redirige ici) et Réglages
+ * (l'interrupteur, ce qui est synchronisé). Vue et sélection vivent dans
+ * l'adresse (`?v=`, `?i=`, `?cloud=`).
+ */
 
-/// L'état d'une instance tel que l'écran le dit.
+/// Au-delà, une recherche apparaît en tête de liste.
+const SEARCH_ABOVE = 8
+
 type RowState = 'syncing' | 'ok' | 'pending' | 'off' | 'quota' | 'too_big' | 'offline' | 'other'
 
 function rowState(status: InstanceSyncStatus | undefined, auto: boolean): RowState {
-  if (!status) return auto ? 'pending' : 'off'
+  if (!auto) return status?.syncing ? 'syncing' : 'off'
+  if (!status) return 'pending'
   if (status.syncing) return 'syncing'
   if (status.issue) return status.issue.kind
   if (status.synced_at > 0) return 'ok'
-  return auto ? 'pending' : 'off'
+  return 'pending'
 }
 
-/// Couleur de la pastille : vert = à jour, accent = en cours, ambre = à
-/// vérifier, gris = rien à dire.
+const WARN = new Set<RowState>(['quota', 'too_big', 'other'])
+
+/// Couleur de la pastille : or = suivie, rouge redstone = à regarder.
 const DOT: Record<RowState, string> = {
-  syncing: 'bg-[rgb(var(--accent))]',
-  ok: 'bg-[rgb(74,222,128)]',
-  pending: 'bg-[rgba(255,255,255,0.25)]',
-  off: 'bg-[rgba(255,255,255,0.15)]',
-  quota: 'bg-[rgb(251,191,36)]',
-  too_big: 'bg-[rgb(251,191,36)]',
-  offline: 'bg-[rgba(255,255,255,0.35)]',
-  other: 'bg-[rgb(248,113,113)]',
+  syncing: 'bg-[rgb(var(--paid))] paid-live',
+  ok: 'bg-[rgb(var(--paid))]',
+  pending: 'bg-white/25',
+  off: 'bg-white/15',
+  quota: 'bg-[rgb(var(--paid-hot))]',
+  too_big: 'bg-[rgb(var(--paid-hot))]',
+  offline: 'bg-white/35',
+  other: 'bg-[rgb(var(--paid-hot))]',
 }
 
-// ── Tuiles ────────────────────────────────────────────────────────────────────
+/// Ce que la liste désigne : une instance de ce PC, ou une entrée du cloud
+/// qui n'existe que sur un autre appareil.
+type Pick = { kind: 'local'; id: string } | { kind: 'cloud'; id: number }
 
-/** « à l'instant », « il y a 12 secondes »… qui se met à jour tout seul, et
- *  seul : toutes les secondes la première minute, puis plus rarement. */
-function LiveAgo({ at, format }: { at: number; format?: (time: string) => string }) {
-  const language = useStore((s) => s.language)
-  const [now, setNow] = useState(Date.now())
-  const age = now - at * 1000
-  const every = age < 60_000 ? 1000 : age < 3_600_000 ? 15_000 : 60_000
-  useEffect(() => {
-    const timer = window.setTimeout(() => setNow(Date.now()), every)
-    return () => window.clearTimeout(timer)
-  }, [now, every])
-  // Une horloge un peu en avance sur celle du PC ne doit pas afficher « dans 2 secondes ».
-  const time = relativeTime(new Date(Math.min(at * 1000, now)).toISOString(), language, now)
-  return <>{format ? format(time) : time}</>
-}
-
-function StatTile({ label, value, sub, children }: { label: string; value: React.ReactNode; sub?: string; children?: React.ReactNode }) {
-  return (
-    <div className="flex min-w-0 flex-col gap-1 rounded-2xl border border-line bg-surface-1 px-4 py-3.5">
-      <span className="text-[10px] font-bold uppercase tracking-[0.1em] text-txt-muted">{label}</span>
-      <span className="truncate text-[20px] font-black tabular-nums tracking-[-0.02em] text-txt-primary">{value}</span>
-      {children}
-      {sub && <span className="truncate text-[11px] text-txt-muted">{sub}</span>}
-    </div>
-  )
-}
-
-/// Barre de place : `scaleX` plutôt qu'une largeur, la transition reste sur
-/// le compositeur.
-function Meter({ ratio }: { ratio: number }) {
-  const clamped = Math.max(0, Math.min(1, ratio))
-  const tone = clamped > 0.9 ? 'bg-[rgb(251,191,36)]' : 'bg-[rgb(var(--accent))]'
-  return (
-    <div className="h-1 w-full overflow-hidden rounded-full bg-[rgba(255,255,255,0.06)]">
-      <div
-        className={`h-full w-full origin-left rounded-full transition-transform duration-500 ease-[cubic-bezier(0.23,1,0.32,1)] ${tone}`}
-        style={{ transform: `scaleX(${clamped})` }}
-      />
-    </div>
-  )
-}
+/// Les trois vues de la barre latérale.
+const VIEWS = ['overview', 'instances', 'settings'] as const
+type View = (typeof VIEWS)[number]
 
 // ── Contenu ───────────────────────────────────────────────────────────────────
 
 function SyncContent() {
   const t = useT()
-  const navigate = useNavigate()
-  const language = useStore((s) => s.language)
+  const [params, setParams] = useSearchParams()
   const { instances, addInstance } = useStorePick('instances', 'addInstance')
 
   const [overview, setOverview] = useState<SyncOverview | null>(null)
-  const [cloud, setCloud] = useState<SyncInstance[]>([])
+  const [cloud, setCloud] = useState<SyncInstance[] | null>(null)
   const [usage, setUsage] = useState<SyncUsage | null>(null)
+  const [devices, setDevices] = useState<SyncDevice[] | null>(null)
   const [query, setQuery] = useState('')
-  const [expanded, setExpanded] = useState(false)
 
   useEffect(() => { api.analytics.track('sync_page_viewed') }, [])
 
   const loadOverview = useCallback(() => {
     api.sync.overview().then(setOverview).catch(() => {})
   }, [])
-
   const loadCloud = useCallback(() => {
     api.sync.list()
       .then(setCloud)
       // Hors ligne, le badge de la barre de titre le dit déjà.
       .catch((e) => { if (!isNetworkError(e)) showError(e) })
     api.sync.usage().then(setUsage).catch(() => {})
+    api.sync.devices().then(setDevices).catch(() => {})
   }, [])
-
   useEffect(() => { loadOverview(); loadCloud() }, [loadOverview, loadCloud])
 
   // Chaque instance qui commence ou finit prévient : l'état local se relit
-  // aussitôt, le serveur un peu après, une fois la rafale passée.
+  // aussitôt, le serveur une fois la rafale passée.
   const cloudTimer = useRef<number | undefined>(undefined)
   useTauriEvent('sync_status', () => {
     loadOverview()
@@ -143,46 +123,74 @@ function SyncContent() {
   }
 
   const byId = useMemo(() => new Map((overview?.instances ?? []).map((s) => [s.instance_id, s])), [overview])
-  const cloudByName = useMemo(() => new Map(cloud.map((c) => [c.instance_name, c])), [cloud])
+  const cloudByName = useMemo(() => new Map((cloud ?? []).map((c) => [c.instance_name, c])), [cloud])
+  const orphans = useMemo(() => (cloud ?? []).filter((c) => !instances.some((i) => i.name === c.instance_name)), [cloud, instances])
+  const stateOf = useCallback((i: Instance) => rowState(byId.get(i.id), auto), [byId, auto])
 
-  // ── Chiffres ──
+  // Ce qu'il faudra remettre à la main dans une instance : les éléments que
+  // personne ne sait retélécharger, comptés par le serveur à chaque envoi
+  // (`missing_count`) — les mêmes que le détail affiche en rouge. Le
+  // `missing` local, lui, ne compte que ce qui manque sur CET appareil, et
+  // valait donc 0 sur celui d'où les fichiers étaient partis.
+  const manualOf = useCallback((i: Instance) => cloudByName.get(i.name)?.missing_count ?? 0, [cloudByName])
+
   const stats = useMemo(() => {
-    const rows = instances.map((i) => rowState(byId.get(i.id), auto))
-    const upToDate = rows.filter((r) => r === 'ok').length
-    const syncing = rows.filter((r) => r === 'syncing').length
-    const issues = rows.filter((r) => r === 'quota' || r === 'too_big' || r === 'other').length
-    const waitingForRoom = rows.filter((r) => r === 'quota').length
-    const last = Math.max(0, ...(overview?.instances ?? []).map((s) => s.synced_at))
-    const manual = (overview?.instances ?? []).reduce((n, s) => n + s.missing, 0)
-    return { upToDate, syncing, issues, waitingForRoom, last, manual }
-  }, [instances, byId, auto, overview])
+    const rows = instances.map(stateOf)
+    const mine = instances.map((i) => cloudByName.get(i.name)).filter((c): c is SyncInstance => !!c)
+    return {
+      synced: rows.filter((r) => r === 'ok').length,
+      busy: rows.some((r) => r === 'syncing') || !!overview?.sweeping,
+      issues: rows.filter((r) => WARN.has(r)).length,
+      full: rows.filter((r) => r === 'quota').length,
+      manual: instances.reduce((n, i) => n + manualOf(i), 0),
+      items: mine.reduce((n, c) => n + c.file_count, 0),
+    }
+  }, [instances, stateOf, overview, cloudByName, manualOf])
 
-  const busy = stats.syncing > 0 || !!overview?.sweeping
-  const headline = !auto
-    ? { text: t('sync.stateOff'), dot: DOT.off }
-    : busy
-      ? { text: t('sync.stateSyncing'), dot: DOT.syncing }
-      : stats.issues > 0
-        ? { text: t('sync.stateIssues', { count: stats.issues }), dot: DOT.quota }
-        : { text: t('sync.stateUpToDate'), dot: DOT.ok }
+  // La vue d'ensemble ne liste que ce qui demande un regard : une instance
+  // en erreur, ou qui a des mods à remettre à la main.
+  const attention = useMemo(
+    () => instances
+      .filter((i) => WARN.has(stateOf(i)) || manualOf(i) > 0)
+      .sort((a, b) => Number(WARN.has(stateOf(b))) - Number(WARN.has(stateOf(a))) || a.name.localeCompare(b.name)),
+    [instances, stateOf, manualOf],
+  )
+
+  // Mods, packs et shaders de toutes les instances du cloud, pour la
+  // répartition par source et ce qui n'est jamais envoyé.
+  const refs = useAllRefs(cloud)
 
   // ── Liste ──
-  const { shown, hidden } = useMemo(() => {
+  const shown = useMemo(() => {
     const needle = query.trim().toLowerCase()
-    const matching = needle
-      ? instances.filter((i) => i.name.toLowerCase().includes(needle) || i.mc_version.includes(needle))
-      : instances
-    // Ce qui demande un regard d'abord, puis ce qui bouge, puis le reste.
-    const weight: Record<RowState, number> = { other: 0, too_big: 0, quota: 1, syncing: 2, offline: 3, pending: 4, off: 4, ok: 5 }
-    const ordered = [...matching].sort((a, b) =>
-      weight[rowState(byId.get(a.id), auto)] - weight[rowState(byId.get(b.id), auto)]
-      || Number(b.favorite) - Number(a.favorite)
-      || a.name.localeCompare(b.name))
-    if (needle || expanded || ordered.length <= COLLAPSE_ABOVE) return { shown: ordered, hidden: 0 }
-    return { shown: ordered.slice(0, COLLAPSE_ABOVE), hidden: ordered.length - COLLAPSE_ABOVE }
-  }, [instances, byId, auto, query, expanded])
+    const matching = needle ? instances.filter((i) => i.name.toLowerCase().includes(needle) || i.mc_version.includes(needle)) : instances
+    // Ce qui demande un regard d'abord, puis le reste par nom.
+    const weight = (i: Instance) => (WARN.has(stateOf(i)) ? 0 : 1)
+    return [...matching].sort((a, b) => weight(a) - weight(b) || Number(b.favorite) - Number(a.favorite) || a.name.localeCompare(b.name))
+  }, [instances, query, stateOf])
 
-  const orphans = cloud.filter((c) => !instances.some((i) => i.name === c.instance_name))
+  // ── Sélection ── gardée dans l'adresse (`?i=` ou `?cloud=`), pour que la
+  // redirection de l'ancienne page `/sync/:id` tombe sur la bonne instance.
+  const pick: Pick | null = useMemo(() => {
+    const i = params.get('i')
+    if (i && instances.some((x) => x.id === i)) return { kind: 'local', id: i }
+    const c = Number(params.get('cloud'))
+    if (c) {
+      const entry = cloud?.find((x) => x.id === c)
+      const local = entry && instances.find((x) => x.name === entry.instance_name)
+      if (local) return { kind: 'local', id: local.id }
+      if (entry) return { kind: 'cloud', id: c }
+    }
+    return shown[0] ? { kind: 'local', id: shown[0].id } : orphans[0] ? { kind: 'cloud', id: orphans[0].id } : null
+  }, [params, instances, cloud, shown, orphans])
+  const select = (p: Pick) => setParams(p.kind === 'local' ? { v: 'instances', i: p.id } : { v: 'instances', cloud: String(p.id) }, { replace: true })
+
+  // ── Vue ── gardée dans l'adresse ; une instance désignée (`?i=`,
+  // `?cloud=`, ancienne page `/sync/:id`) ouvre la vue Instances.
+  const view: View = VIEWS.includes(params.get('v') as View)
+    ? (params.get('v') as View)
+    : params.get('i') || params.get('cloud') ? 'instances' : 'overview'
+  const goView = (v: View) => setParams(v === 'instances' && pick ? (pick.kind === 'local' ? { v, i: pick.id } : { v, cloud: String(pick.id) }) : { v }, { replace: true })
 
   const handleRestore = async (ci: SyncInstance) => {
     try {
@@ -190,219 +198,740 @@ function SyncContent() {
       addInstance(created)
       const outcome = await api.sync.pull(ci.id, created.id)
       showNotice(outcome.missing.length > 0 ? t('sync.missingAfter', { count: outcome.missing.length }) : t('sync.dataRestored'))
+      select({ kind: 'local', id: created.id })
       loadOverview()
       loadCloud()
     } catch (e) { showApiError(e, t('common.serverUnreachable')) }
   }
-
-  const handleOrphanDelete = async (id: number) => {
+  const handleForget = async (id: number) => {
     try {
       await api.sync.delete(id)
-      setCloud((prev) => prev.filter((c) => c.id !== id))
+      setCloud((prev) => prev?.filter((c) => c.id !== id) ?? prev)
       api.sync.usage().then(setUsage).catch(() => {})
+      setParams({ v: 'instances' }, { replace: true })
     } catch (e) { showApiError(e, t('common.serverUnreachable')) }
   }
 
-  const rowLabel = (state: RowState, status: InstanceSyncStatus | undefined) => {
-    switch (state) {
-      case 'ok': return <LiveAgo at={status!.synced_at} format={(time) => t('sync.rowOk', { time })} />
-      case 'syncing': return t('sync.stateSyncing')
-      case 'pending': return t('sync.rowPending')
-      case 'off': return t('sync.rowOff')
-      case 'quota': return t('sync.rowQuota')
-      case 'too_big': return t('sync.rowTooBig')
-      case 'offline': return t('sync.rowOffline')
-      case 'other': return t('sync.rowOther')
-    }
-  }
+  const headline = !auto
+    ? { text: t('sync.stateOff'), dot: DOT.off }
+    : stats.busy
+      ? { text: t('sync.stateSyncing'), dot: DOT.syncing }
+      : stats.issues > 0
+        ? { text: t('sync.stateIssues', { count: stats.issues }), dot: DOT.other }
+        : { text: t('sync.live'), dot: `${DOT.ok} paid-live` }
 
-  if (instances.length === 0 && orphans.length === 0 && overview) {
-    return (
-      <div className="flex flex-col items-center gap-2 py-8">
-        <div className="text-[24px] opacity-[0.18]">🧱</div>
-        <p className="text-center text-[12px] text-txt-muted">
-          {t('sync.createInstanceLine1')}<br />{t('sync.createInstanceLine2')}
-        </p>
-      </div>
-    )
-  }
+  const selectedLocal = pick?.kind === 'local' ? instances.find((i) => i.id === pick.id) ?? null : null
+  const selectedCloud = pick?.kind === 'cloud' ? orphans.find((c) => c.id === pick.id) ?? null : null
 
   return (
-    <div className="mx-auto flex w-full max-w-[880px] flex-col gap-4">
-      {/* ── Interrupteur ── */}
-      <div className="flex items-center gap-4 rounded-2xl border border-line bg-surface-1 px-5 py-4">
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2.5">
-            <h2 className="text-[14px] font-bold text-txt-primary">{t('sync.autoTitle')}</h2>
-            <span className="flex items-center gap-1.5 rounded-full bg-[rgba(255,255,255,0.05)] px-2 py-0.5">
-              <span className={`h-1.5 w-1.5 rounded-full ${headline.dot} ${busy && auto ? 'animate-pulse' : ''}`} />
-              <span className="text-[10.5px] font-semibold text-txt-secondary">{headline.text}</span>
-            </span>
-          </div>
-          <p className="mt-1 text-[11.5px] leading-relaxed text-txt-muted">
-            {auto ? t('sync.autoText') : t('sync.autoOffText')}
-          </p>
-        </div>
-        {overview ? <Toggle checked={auto} onChange={toggleAuto} title={t('sync.autoTitle')} /> : <Skeleton className="h-6 w-11 rounded-full" />}
-      </div>
-
-      {/* ── Chiffres ── */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatTile
-          label={t('sync.statInstances')}
-          value={overview ? `${stats.upToDate} / ${instances.length}` : '—'}
-          sub={t('sync.statInstancesSub')}
+    <PaidScreen
+      title={t('sync.title')}
+      subtitle={t('sync.tagline')}
+      right={
+        <span className="flex items-center gap-2 text-[12px] font-semibold text-txt-primary">
+          <span className={`h-2 w-2 rounded-full ${headline.dot}`} />
+          {headline.text}
+        </span>
+      }
+      sidebar={
+        <PaidSidebar<View>
+          storageKey="yf-sync-sidebar"
+          active={view}
+          onSelect={goView}
+          collapseLabel={t('sync.nav.collapse')}
+          expandLabel={t('sync.nav.expand')}
+          items={[
+            { key: 'overview', label: t('sync.nav.overview'), icon: <IconStats /> },
+            { key: 'instances', label: t('sync.nav.instances'), icon: <IconList />, badge: stats.issues || instances.length, hot: stats.issues > 0 },
+            { key: 'settings', label: t('sync.nav.settings'), icon: <IconGear /> },
+          ]}
+          footer={
+            usage && (
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[11px] font-semibold tabular-nums text-white/85">
+                  {formatBytes(usage.used_bytes)} <span className="text-white/50">/ {formatBytes(usage.max_bytes)}</span>
+                </span>
+                <Meter ratio={usage.used_bytes / usage.max_bytes} width="w-full" />
+              </div>
+            )
+          }
         />
-        <StatTile
-          label={t('sync.statSpace')}
-          value={usage ? formatBytes(usage.used_bytes) : '—'}
-          sub={usage ? t('sync.statSpaceSub', { max: formatBytes(usage.max_bytes), count: usage.instances }) : undefined}
-        >
-          <Meter ratio={usage ? usage.used_bytes / usage.max_bytes : 0} />
-        </StatTile>
-        <StatTile
-          label={t('sync.statLast')}
-          value={busy ? t('sync.stateSyncing') : stats.last > 0 ? <LiveAgo at={stats.last} /> : t('sync.statLastNever')}
-          sub={t('sync.statLastSub')}
-        />
-        <StatTile
-          label={t('sync.statManual')}
-          value={overview ? String(stats.manual) : '—'}
-          sub={t('sync.statManualSub')}
-        />
-      </div>
-
-      {/* La place du compte est pleine : on le dit une fois, au-dessus de la liste. */}
-      {stats.waitingForRoom > 0 && (
-        <div className="rounded-xl border border-[rgba(251,191,36,0.25)] bg-[rgba(251,191,36,0.06)] px-4 py-2.5 text-[11.5px] leading-relaxed text-[rgba(251,191,36,0.9)]">
-          {t('sync.issueQuota', { count: stats.waitingForRoom })}
-        </div>
-      )}
-
-      {/* ── Instances ── */}
-      <div className="flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-[10px] font-bold uppercase tracking-[0.1em] text-txt-muted">{t('sync.listTitle')}</span>
-          {instances.length > COLLAPSE_ABOVE && (
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={t('sync.searchPlaceholder')}
-              className="h-8 w-[220px] rounded-lg border border-line bg-surface-1 px-3 text-[12px] text-txt-primary outline-none transition-colors duration-150 placeholder:text-txt-muted focus:border-accent/45"
+      }
+    >
+      {view === 'overview' && (
+        <div key="overview" className="paid-swap h-full overflow-y-auto px-10 py-8">
+          {/* ── Chiffres ── posés sur le fond, séparés par l'espace seul. */}
+          <section className="flex flex-wrap items-end gap-x-14 gap-y-6">
+            <Figure
+              value={overview ? String(stats.synced) : '—'}
+              suffix={overview ? `/ ${instances.length}` : undefined}
+              label={t('sync.statInstances')}
+              note={t('sync.statInstancesSub')}
             />
+            <Figure
+              value={usage ? formatBytes(usage.used_bytes) : '—'}
+              label={t('sync.statSpace')}
+              note={usage ? t('sync.statSpaceSub', { max: formatBytes(usage.max_bytes), count: usage.instances }) : undefined}
+            >
+              <Meter ratio={usage ? usage.used_bytes / usage.max_bytes : 0} />
+            </Figure>
+            <Figure
+              value={cloud ? String(stats.items) : '—'}
+              label={t('sync.statItems')}
+              note={t('sync.statItemsSub')}
+            />
+            <Figure
+              value={cloud ? String(stats.manual) : '—'}
+              label={t('sync.statManual')}
+              note={t('sync.statManualSub')}
+              hot={stats.manual > 0}
+            />
+          </section>
+
+          {stats.full > 0 && (
+            <p className="mt-6 flex items-center gap-2 text-[12px] font-medium text-[rgb(var(--paid-hot))]">
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[rgb(var(--paid-hot))]" />
+              {t('sync.issueQuota', { count: stats.full })}
+            </p>
           )}
-        </div>
 
-        <div className="overflow-hidden rounded-2xl border border-line bg-surface-1">
-          {!overview
-            ? Array.from({ length: Math.min(4, instances.length || 4) }, (_, i) => (
-                <div key={i} className="flex items-center gap-3 border-t border-line-soft px-4 py-3 first:border-t-0">
-                  <Skeleton className="h-8 w-8 rounded-xl" />
-                  <Skeleton className="h-3 w-40 rounded" />
-                </div>
-              ))
-            : shown.map((inst) => (
-                <InstanceRow
+          <div className="paid-rule my-8" />
+
+          <div className="grid grid-cols-1 gap-x-14 gap-y-10 xl:grid-cols-2">
+            {/* ── Appareils ── */}
+            <section className="flex min-w-0 flex-col">
+              <SectionLabel>{t('sync.devicesTitle')}</SectionLabel>
+              {devices === null ? (
+                <SkeletonLines />
+              ) : devices.length === 0 ? (
+                <p className="text-[12.5px] text-txt-secondary">{t('sync.devicesNone')}</p>
+              ) : (
+                devices.map((d, i) => (
+                  <div key={i} className="flex items-center gap-3 border-b border-white/[0.07] py-2.5">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/[0.06] text-white/85">
+                      <DeviceIcon os={d.os} />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-2">
+                        <span className="truncate text-[13px] font-semibold text-txt-primary">{d.device_name || t('sync.deviceUnnamed')}</span>
+                        {d.current && (
+                          <span className="shrink-0 rounded px-1.5 py-px text-[10px] font-bold text-[rgb(var(--paid))] ring-1 ring-[rgb(var(--paid)/0.45)]">
+                            {t('sync.deviceCurrent')}
+                          </span>
+                        )}
+                      </span>
+                      {d.os && <span className="block truncate text-[11.5px] text-txt-secondary">{d.os}</span>}
+                    </span>
+                    <span className="shrink-0 text-[12px] font-semibold tabular-nums text-txt-primary">{t('sync.deviceInstances', { count: d.instances })}</span>
+                  </div>
+                ))
+              )}
+            </section>
+
+            {/* ── Mods, packs et shaders ── */}
+            <section className="flex min-w-0 flex-col">
+              <SectionLabel>{t('sync.refsTitle')}</SectionLabel>
+              {refs.loading ? (
+                <SkeletonLines />
+              ) : (
+                <SourceBreakdown mods={refs.mods} />
+              )}
+            </section>
+
+            {/* ── Place par instance ── */}
+            <section className="flex min-w-0 flex-col">
+              <SectionLabel>{t('sync.spaceTitle')}</SectionLabel>
+              {cloud === null ? <SkeletonLines /> : <SpaceBars entries={cloud} />}
+            </section>
+
+            {/* ── Ce qui demande un regard ── le reste n'a pas besoin d'être montré. */}
+            <section className="flex min-w-0 flex-col">
+              <SectionLabel>{t('sync.attention')}</SectionLabel>
+          {overview && cloud && (attention.length === 0 ? (
+            <p className="flex items-center gap-2.5 py-2 text-[13px] font-semibold text-txt-primary">
+              <span className={`h-2 w-2 rounded-full ${auto ? `${DOT.ok} paid-live` : DOT.off}`} />
+              {auto ? t('sync.allGood') : t('sync.autoOffText')}
+            </p>
+          ) : (
+            <div className="flex flex-col">
+              {attention.map((inst) => (
+                <button
                   key={inst.id}
-                  instance={inst}
-                  state={rowState(byId.get(inst.id), auto)}
-                  label={rowLabel(rowState(byId.get(inst.id), auto), byId.get(inst.id))}
-                  status={byId.get(inst.id)}
-                  cloud={cloudByName.get(inst.name)}
-                  onOpen={(id) => navigate(`/sync/${id}`)}
-                />
+                  onClick={() => select({ kind: 'local', id: inst.id })}
+                  className="flex items-center gap-3 border-b border-white/[0.07] py-3 text-left transition-colors duration-150 hover:bg-white/[0.03]"
+                >
+                  <InstanceIcon instance={inst} size={28} />
+                  <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-txt-primary">{inst.name}</span>
+                  <span className="flex shrink-0 items-center gap-1.5 text-[12px] text-[rgb(var(--paid-hot))]">
+                    <span className={`h-1.5 w-1.5 rounded-full ${DOT[stateOf(inst)]}`} />
+                    {WARN.has(stateOf(inst))
+                      ? t(`sync.row.${stateOf(inst)}`)
+                      : t('sync.manualTitle', { count: manualOf(inst) })}
+                  </span>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" className="h-3.5 w-3.5 shrink-0 text-white/40">
+                    <path d="M9 6l6 6-6 6" />
+                  </svg>
+                </button>
               ))}
-        </div>
-
-        {hidden > 0 && (
-          <button
-            onClick={() => setExpanded(true)}
-            className="self-center py-1 text-[11px] font-semibold text-txt-muted transition-colors duration-150 hover:text-txt-secondary"
-          >
-            {t('sync.showAll', { count: hidden })}
-          </button>
-        )}
-        {expanded && !query && instances.length > COLLAPSE_ABOVE && (
-          <button
-            onClick={() => setExpanded(false)}
-            className="self-center py-1 text-[11px] font-semibold text-txt-muted transition-colors duration-150 hover:text-txt-secondary"
-          >
-            {t('sync.showLess')}
-          </button>
-        )}
-      </div>
-
-      {/* ── Ce qui n'existe que sur un autre appareil ── */}
-      {orphans.length > 0 && (
-        <div className="flex flex-col gap-2">
-          <span className="text-[10px] font-bold uppercase tracking-[0.1em] text-txt-muted">{t('sync.cloudNoLocalInstance')}</span>
-          {orphans.map((ci) => (
-            <OrphanCloudCard key={ci.id} ci={ci} onRestore={handleRestore} onDelete={handleOrphanDelete} />
+            </div>
           ))}
+            </section>
+          </div>
         </div>
       )}
 
-      <p className="text-center text-[10px] text-txt-muted/70">{t('sync.quotaFooterShort')}</p>
+      {view === 'settings' && (
+        <div key="settings" className="paid-swap h-full overflow-y-auto px-10 py-8">
+          <div className="flex max-w-2xl flex-col">
+            <div className="flex items-center gap-6 py-2">
+              <div className="min-w-0 flex-1">
+                <p className="text-[15px] font-bold text-txt-primary">{t('sync.autoTitle')}</p>
+                <p className="mt-1 text-[12.5px] leading-relaxed text-txt-secondary">{auto ? t('sync.autoText') : t('sync.autoOffText')}</p>
+              </div>
+              {overview ? <PaidSwitch checked={auto} onChange={toggleAuto} label={t('sync.autoTitle')} /> : <Skeleton className="h-[22px] w-10 rounded-full" />}
+            </div>
+            <div className="paid-rule my-6" />
+            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[rgb(var(--paid))]">{t('sync.whatSyncs')}</p>
+            <p className="mt-2 text-[12.5px] leading-relaxed text-txt-secondary">{t('sync.worldsGoToBackup')}</p>
+            <p className="mt-6 text-[11.5px] text-txt-secondary/80">{t('sync.quotaFooterShort')}</p>
+          </div>
+        </div>
+      )}
+
+      {view === 'instances' && (
+        <div key="instances" className="paid-swap grid h-full min-h-0 grid-cols-[minmax(240px,300px)_1fr]">
+          {/* ── Liste ── */}
+          <aside className="min-h-0 overflow-y-auto border-r border-white/[0.07] py-3">
+            {instances.length > SEARCH_ABOVE && (
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={t('sync.searchPlaceholder')}
+                className="mx-6 mb-2 h-8 w-[calc(100%-3rem)] border-b border-white/15 bg-transparent text-[12px] text-txt-primary outline-none transition-colors duration-150 placeholder:text-txt-secondary/70 focus:border-[rgb(var(--paid)/0.7)]"
+              />
+            )}
+            <ListLabel>{t('sync.listTitle')}</ListLabel>
+            {!overview
+              ? Array.from({ length: 4 }, (_, i) => (
+                  <div key={i} className="flex items-center gap-3 px-6 py-2.5">
+                    <Skeleton className="h-7 w-7 rounded-lg" />
+                    <Skeleton className="h-3 w-32 rounded" />
+                  </div>
+                ))
+              : shown.map((inst) => (
+                  <Row
+                    key={inst.id}
+                    active={pick?.kind === 'local' && pick.id === inst.id}
+                    onClick={() => select({ kind: 'local', id: inst.id })}
+                    icon={<InstanceIcon instance={inst} size={28} />}
+                    name={inst.name}
+                    state={stateOf(inst)}
+                    label={t(`sync.row.${stateOf(inst)}`)}
+                  />
+                ))}
+
+            {orphans.length > 0 && (
+              <>
+                <ListLabel className="mt-4">{t('sync.cloudNoLocalInstance')}</ListLabel>
+                {orphans.map((c) => (
+                  <Row
+                    key={c.id}
+                    active={pick?.kind === 'cloud' && pick.id === c.id}
+                    onClick={() => select({ kind: 'cloud', id: c.id })}
+                    icon={<CloudIcon />}
+                    name={c.instance_name}
+                    state="pending"
+                    label={c.mc_version}
+                  />
+                ))}
+              </>
+            )}
+          </aside>
+
+          {/* ── Détail ── */}
+          <main className="min-h-0 overflow-y-auto px-10 py-7">
+            {selectedLocal ? (
+              <LocalDetail
+                key={selectedLocal.id}
+                instance={selectedLocal}
+                status={byId.get(selectedLocal.id)}
+                state={stateOf(selectedLocal)}
+                cloud={cloudByName.get(selectedLocal.name)}
+              />
+            ) : selectedCloud ? (
+              <CloudDetail key={selectedCloud.id} entry={selectedCloud} onRestore={handleRestore} onForget={handleForget} />
+            ) : overview && instances.length === 0 && orphans.length === 0 ? (
+              <p className="pt-16 text-center text-[12px] text-txt-muted">
+                {t('sync.createInstanceLine1')}<br />{t('sync.createInstanceLine2')}
+              </p>
+            ) : null}
+          </main>
+        </div>
+      )}
+    </PaidScreen>
+  )
+}
+
+// ── Pièces ────────────────────────────────────────────────────────────────────
+
+const ICON = 'h-[18px] w-[18px]'
+const IconStats = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" className={ICON}>
+    <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
+  </svg>
+)
+const IconList = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" className={ICON}>
+    <rect x="3" y="4" width="7" height="7" rx="1.5" />
+    <rect x="3" y="13" width="7" height="7" rx="1.5" />
+    <path d="M14 6h7M14 9.5h5M14 15h7M14 18.5h5" />
+  </svg>
+)
+const IconGear = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={ICON}>
+    <circle cx="12" cy="12" r="3" />
+    <path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z" />
+  </svg>
+)
+
+function Figure({ value, suffix, label, note, hot, children }: {
+  value: string
+  suffix?: string
+  label: string
+  note?: string
+  hot?: boolean
+  children?: React.ReactNode
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <span className="text-[10.5px] font-bold uppercase tracking-[0.14em] text-[rgb(var(--paid))]">{label}</span>
+      <span className={`flex items-baseline gap-1.5 text-[38px] font-black leading-none tracking-[-0.03em] tabular-nums ${hot ? 'text-[rgb(var(--paid-hot))]' : 'text-txt-primary'}`}>
+        {value}
+        {suffix && <span className="text-[18px] font-bold tracking-normal text-txt-secondary">{suffix}</span>}
+      </span>
+      {children}
+      {note && <span className="truncate text-[11.5px] text-txt-secondary">{note}</span>}
     </div>
   )
 }
 
-/// Une ligne de lecture : rien à cliquer pour synchroniser, seulement le
-/// détail de ce qui est sur le serveur.
-function InstanceRow({ instance, state, label, status, cloud, onOpen }: {
-  instance: Instance
+/// Barre de place : `scaleX` plutôt qu'une largeur, la transition reste sur
+/// le compositeur.
+function Meter({ ratio, width = 'w-[180px]' }: { ratio: number; width?: string }) {
+  const clamped = Math.max(0, Math.min(1, ratio))
+  return (
+    <div className={`mt-1 h-[3px] ${width} overflow-hidden rounded-full bg-white/[0.12]`}>
+      <div
+        className={`h-full w-full origin-left rounded-full transition-transform duration-500 ease-[cubic-bezier(0.23,1,0.32,1)] ${clamped > 0.9 ? 'bg-[rgb(var(--paid-hot))]' : 'bg-[rgb(var(--paid))]'}`}
+        style={{ transform: `scaleX(${clamped})` }}
+      />
+    </div>
+  )
+}
+
+function SectionLabel({ children }: { children: React.ReactNode }) {
+  return <span className="pb-2 text-[11px] font-bold uppercase tracking-[0.14em] text-[rgb(var(--paid))]">{children}</span>
+}
+
+function SkeletonLines() {
+  return (
+    <div className="flex flex-col gap-3 py-2">
+      <Skeleton className="h-3 w-56 rounded" />
+      <Skeleton className="h-3 w-72 rounded" />
+      <Skeleton className="h-3 w-44 rounded" />
+    </div>
+  )
+}
+
+/// L'icône d'un appareil, d'après le système qu'il annonce.
+function DeviceIcon({ os }: { os: string | null }) {
+  const name = (os ?? '').toLowerCase()
+  const phone = name.includes('android') || name.includes('ios') || name.includes('iphone')
+  return phone ? (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" className="h-4 w-4">
+      <rect x="6.5" y="2.5" width="11" height="19" rx="2.5" />
+      <path d="M11 18.5h2" />
+    </svg>
+  ) : (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" className="h-4 w-4">
+      <rect x="2.5" y="4" width="19" height="12.5" rx="2" />
+      <path d="M8 20h8M12 16.5V20" />
+    </svg>
+  )
+}
+
+/// Couleurs des sources : celles de leurs marques, l'or pour Horizon, le rouge
+/// redstone pour ce que personne ne connaît.
+const SOURCES: { key: ReferencedMod['source']; label: string; color: string }[] = [
+  { key: 'modrinth', label: 'Modrinth', color: 'rgb(27 217 106)' },
+  { key: 'curseforge', label: 'CurseForge', color: 'rgb(241 100 54)' },
+  { key: 'horizon', label: 'Horizon', color: 'rgb(var(--paid))' },
+  { key: 'unknown', label: '', color: 'rgb(var(--paid-hot))' },
+]
+
+/// Les mods, packs et shaders de toutes les instances, par source : une barre
+/// découpée et sa légende, et ce qui n'a jamais eu à partir.
+function SourceBreakdown({ mods }: { mods: ReferencedMod[] }) {
+  const t = useT()
+  const total = mods.length
+  const saved = mods.filter((m) => m.automatic).reduce((n, m) => n + m.size, 0)
+  const counts = SOURCES.map((s) => ({ ...s, count: mods.filter((m) => m.source === s.key).length })).filter((s) => s.count > 0)
+
+  if (total === 0) return <p className="py-2 text-[12.5px] text-txt-secondary">{t('sync.refsNone')}</p>
+  return (
+    <div className="flex flex-col gap-3 py-1">
+      <div className="flex items-baseline gap-3">
+        <span className="text-[28px] font-black leading-none tracking-[-0.02em] tabular-nums text-txt-primary">{total}</span>
+        <span className="text-[12px] text-txt-secondary">{t('sync.refsSaved', { size: formatBytes(saved) })}</span>
+      </div>
+      <div className="flex h-2 w-full overflow-hidden rounded-full bg-white/[0.08]">
+        {counts.map((s) => (
+          <span key={s.key} style={{ width: `${(s.count / total) * 100}%`, background: s.color }} className="h-full first:rounded-l-full last:rounded-r-full" />
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-x-5 gap-y-1.5">
+        {counts.map((s) => (
+          <span key={s.key} className="flex items-center gap-1.5 text-[12px] text-txt-secondary">
+            <span className="h-2 w-2 rounded-full" style={{ background: s.color }} />
+            {s.label || t('sync.unknownSource')}
+            <span className="font-semibold tabular-nums text-txt-primary">{s.count}</span>
+          </span>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/// La place que prend chaque instance du cloud, de la plus lourde à la plus
+/// légère, rapportée à la plus lourde.
+function SpaceBars({ entries }: { entries: SyncInstance[] }) {
+  const t = useT()
+  const sorted = [...entries].sort((a, b) => b.total_bytes - a.total_bytes)
+  const max = Math.max(1, ...sorted.map((e) => e.total_bytes))
+  if (sorted.length === 0) return <p className="py-2 text-[12.5px] text-txt-secondary">{t('sync.detailNotSynced')}</p>
+  return (
+    <div className="flex flex-col gap-2.5 py-1">
+      {sorted.map((e) => (
+        <div key={e.id} className="grid grid-cols-[minmax(0,140px)_1fr_64px] items-center gap-3">
+          <span className="truncate text-[12.5px] font-medium text-txt-primary">{e.instance_name}</span>
+          <span className="h-1.5 overflow-hidden rounded-full bg-white/[0.08]">
+            <span
+              className="block h-full w-full origin-left rounded-full bg-[rgb(var(--paid))] transition-transform duration-500 ease-[cubic-bezier(0.23,1,0.32,1)]"
+              style={{ transform: `scaleX(${e.total_bytes / max})` }}
+            />
+          </span>
+          <span className="text-right text-[11.5px] tabular-nums text-txt-secondary">{formatBytes(e.total_bytes)}</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/// Les références de toutes les entrées du cloud, gardées pour la session par
+/// révision (même principe que `useCloudContent`), quatre à la fois.
+const refsCache = new Map<string, ReferencedMod[]>()
+
+function useAllRefs(entries: SyncInstance[] | null) {
+  const [mods, setMods] = useState<ReferencedMod[] | null>(null)
+  const key = entries?.map((e) => `${e.id}:${e.revision}`).join(',') ?? null
+  useEffect(() => {
+    if (!entries || key === null) return
+    let alive = true
+    ;(async () => {
+      const out: ReferencedMod[] = []
+      for (let i = 0; i < entries.length; i += 4) {
+        const batch = await Promise.all(
+          entries.slice(i, i + 4).map(async (e) => {
+            const k = `${e.id}:${e.revision}`
+            const hit = refsCache.get(k)
+            if (hit) return hit
+            const got = await api.sync.referencedMods(e.id).catch(() => [] as ReferencedMod[])
+            refsCache.set(k, got)
+            return got
+          }),
+        )
+        batch.forEach((b) => out.push(...b))
+      }
+      if (alive) setMods(out)
+    })()
+    return () => { alive = false }
+    // `key` résume `entries` : relancer seulement quand une révision change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key])
+  return { mods: mods ?? [], loading: mods === null }
+}
+
+function ListLabel({ children, className = '' }: { children: React.ReactNode; className?: string }) {
+  return <p className={`px-6 pb-1.5 pt-1 text-[10.5px] font-bold uppercase tracking-[0.14em] text-[rgb(var(--paid))] ${className}`}>{children}</p>
+}
+
+/// Une ligne de la liste : rien à cliquer pour synchroniser, seulement le
+/// choix de ce qu'on regarde. La sélection est un filet d'or à gauche.
+function Row({ active, onClick, icon, name, state, label }: {
+  active: boolean
+  onClick: () => void
+  icon: React.ReactNode
+  name: string
   state: RowState
-  label: React.ReactNode
+  label: string
+}) {
+  return (
+    <button
+      onClick={onClick}
+      className={`relative flex w-full items-center gap-3 px-6 py-2.5 text-left transition-colors duration-150 ${active ? 'bg-[rgb(var(--paid)/0.1)]' : 'hover:bg-white/[0.04]'}`}
+    >
+      <span
+        className={`absolute inset-y-1.5 left-0 w-[2px] origin-center rounded-r bg-[rgb(var(--paid))] transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] ${active ? 'scale-y-100' : 'scale-y-0'}`}
+      />
+      {icon}
+      <span className="min-w-0 flex-1">
+        <span className={`block truncate text-[12.5px] font-semibold ${active ? 'text-txt-primary' : 'text-txt-secondary'}`}>{name}</span>
+        <span className="mt-0.5 flex items-center gap-1.5">
+          <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT[state]}`} />
+          <span className={`truncate text-[11px] ${WARN.has(state) ? 'text-[rgb(var(--paid-hot))]' : 'text-txt-secondary'}`}>{label}</span>
+        </span>
+      </span>
+    </button>
+  )
+}
+
+function CloudIcon() {
+  return (
+    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/[0.04] text-txt-muted">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5">
+        <path d="M7 18a4.5 4.5 0 01-.6-8.96A6 6 0 0118 8.5a4 4 0 01-1 9.5H7z" />
+      </svg>
+    </span>
+  )
+}
+
+/// En-tête commun aux deux détails : grand nom, version, et une ligne d'infos.
+function DetailHead({ name, mcVersion, loader, line }: { name: string; mcVersion: string; loader: string; line: React.ReactNode }) {
+  return (
+    <header className="flex flex-col gap-2">
+      <div className="flex items-baseline gap-3">
+        <h2 className="truncate text-[26px] font-black leading-tight tracking-[-0.02em]">{name}</h2>
+        <span className="shrink-0 text-[12px] font-bold" style={{ color: loaderColor(loader) }}>{mcVersion}</span>
+        <span className="shrink-0 text-[11px] uppercase tracking-[0.1em] text-txt-secondary">{loader}</span>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-txt-secondary">{line}</div>
+      <div className="paid-rule mt-2" />
+    </header>
+  )
+}
+
+const Dot = () => <span className="text-white/15">·</span>
+
+/// Le détail d'une instance de ce PC : ce qui la suit, et ce qui manque.
+function LocalDetail({ instance, status, state, cloud }: {
+  instance: Instance
   status: InstanceSyncStatus | undefined
+  state: RowState
   cloud: SyncInstance | undefined
-  onOpen: (syncId: number) => void
 }) {
   const t = useT()
   const syncId = status?.sync_id ?? cloud?.id ?? null
-  const warn = state === 'quota' || state === 'too_big' || state === 'other'
-  const body = (
-    <>
-      <InstanceIcon instance={instance} size={32} />
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <span className="truncate text-[12.5px] font-semibold text-txt-primary">{instance.name}</span>
-          <span className="shrink-0 rounded bg-[rgba(255,255,255,0.05)] px-1.5 py-px text-[10px] font-bold" style={{ color: loaderColor(instance.loader) }}>
-            {instance.mc_version}
-          </span>
-        </div>
-        <div className="mt-0.5 flex items-center gap-1.5">
-          <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT[state]} ${state === 'syncing' ? 'animate-pulse' : ''}`} />
-          <span
-            className={`truncate text-[11px] ${warn ? 'text-[rgba(251,191,36,0.85)]' : 'text-txt-muted'}`}
-            title={status?.issue?.message}
-          >
-            {label}
-          </span>
-          {(status?.missing ?? 0) > 0 && (
-            <span className="shrink-0 text-[11px] text-[rgba(251,191,36,0.85)]">· {t('sync.rowManual', { count: status!.missing })}</span>
-          )}
-        </div>
-      </div>
-      {cloud && (
-        <span className="shrink-0 text-right text-[11px] tabular-nums text-txt-muted">
-          {formatBytes(cloud.total_bytes)}
-          <span className="block text-[10px] opacity-70">{t('sync.fileCount', { count: cloud.file_count })}</span>
-        </span>
+  const { manifest, mods, loading } = useCloudContent(syncId, cloud?.revision)
+
+  return (
+    <div className="paid-swap flex flex-col gap-7">
+      <DetailHead
+        name={instance.name}
+        mcVersion={instance.mc_version}
+        loader={instance.loader}
+        line={
+          <>
+            <span className="flex items-center gap-1.5">
+              <span className={`h-1.5 w-1.5 rounded-full ${DOT[state]}`} />
+              <span className={WARN.has(state) ? 'text-[rgb(var(--paid-hot))]' : 'text-txt-secondary'}>{t(`sync.row.${state}`)}</span>
+            </span>
+            {cloud && (
+              <>
+                <Dot />
+                <span className="tabular-nums">{formatBytes(cloud.total_bytes)}</span>
+                <Dot />
+                <span>{t('sync.fileCount', { count: cloud.file_count })}</span>
+              </>
+            )}
+          </>
+        }
+      />
+
+      {/* La raison exacte, quand une instance ne suit pas. */}
+      {status?.issue && WARN.has(state) && (
+        <p className="-mt-3 text-[11.5px] leading-relaxed text-[rgb(var(--paid-hot)/0.85)]">{status.issue.message}</p>
       )}
-      {syncId !== null && (
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" className="h-3.5 w-3.5 shrink-0 text-txt-muted">
-          <path d="M9 6l6 6-6 6" />
-        </svg>
+
+      {syncId === null ? (
+        <p className="text-[12.5px] text-txt-secondary">{t('sync.detailNotSynced')}</p>
+      ) : loading ? (
+        <div className="flex flex-col gap-2">
+          <Skeleton className="h-3 w-48 rounded" />
+          <Skeleton className="h-3 w-72 rounded" />
+          <Skeleton className="h-3 w-60 rounded" />
+        </div>
+      ) : (
+        <>
+          {mods.length > 0 && <ReferencedMods mods={mods} />}
+          {manifest && <FileTree files={manifest.files} />}
+        </>
       )}
-    </>
+    </div>
   )
-  const base = 'flex w-full items-center gap-3 border-t border-line-soft px-4 py-2.5 text-left first:border-t-0'
-  return syncId !== null ? (
-    <button onClick={() => onOpen(syncId)} className={`${base} transition-colors duration-150 hover:bg-[rgba(255,255,255,0.03)] active:bg-[rgba(255,255,255,0.05)]`}>
-      {body}
-    </button>
-  ) : (
-    <div className={base}>{body}</div>
+}
+
+/// Une instance qui n'existe que sur un autre appareil.
+function CloudDetail({ entry, onRestore, onForget }: {
+  entry: SyncInstance
+  onRestore: (e: SyncInstance) => Promise<void>
+  onForget: (id: number) => Promise<void>
+}) {
+  const t = useT()
+  const [busy, setBusy] = useState<'restore' | 'forget' | null>(null)
+  const { manifest, mods, loading } = useCloudContent(entry.id, entry.revision)
+  const run = async (what: 'restore' | 'forget') => {
+    setBusy(what)
+    try { await (what === 'restore' ? onRestore(entry) : onForget(entry.id)) } finally { setBusy(null) }
+  }
+
+  return (
+    <div className="paid-swap flex flex-col gap-7">
+      <DetailHead
+        name={entry.instance_name}
+        mcVersion={entry.mc_version}
+        loader={entry.loader}
+        line={
+          <>
+            <span className="text-txt-secondary">{t('sync.detailOnlyElsewhere')}</span>
+            <Dot />
+            <span className="tabular-nums">{formatBytes(entry.total_bytes)}</span>
+          </>
+        }
+      />
+      <div className="flex items-center gap-4">
+        <button
+          onClick={() => run('restore')}
+          disabled={busy !== null}
+          className="flex h-9 items-center gap-2 rounded-lg bg-[rgb(var(--paid))] px-4 text-[12px] font-bold text-black transition-[transform,filter] duration-150 ease-out hover:brightness-110 active:scale-[0.97] disabled:opacity-60"
+        >
+          {busy === 'restore' && <ButtonSpinner size={13} color="black" trackColor="rgba(0,0,0,0.15)" />}
+          {t('sync.downloadInstance')}
+        </button>
+        <button
+          onClick={() => run('forget')}
+          disabled={busy !== null}
+          className="text-[12px] font-semibold text-txt-muted transition-colors duration-150 hover:text-[rgb(var(--paid-hot))] disabled:opacity-60"
+        >
+          {t('sync.deleteCloudBackup')}
+        </button>
+      </div>
+      {loading ? null : (
+        <>
+          {mods.length > 0 && <ReferencedMods mods={mods} />}
+          {manifest && <FileTree files={manifest.files} />}
+        </>
+      )}
+    </div>
+  )
+}
+
+/// Le contenu d'une entrée du cloud, gardé pour la session par révision :
+/// repasser d'une instance à l'autre ne recharge rien.
+const contentCache = new Map<string, { manifest: SyncManifest | null; mods: ReferencedMod[] }>()
+
+function useCloudContent(syncId: number | null, revision: number | undefined) {
+  const key = syncId === null ? null : `${syncId}:${revision ?? 0}`
+  const [state, setState] = useState(() => (key ? contentCache.get(key) ?? null : null))
+  useEffect(() => {
+    if (!key || syncId === null) return
+    const cached = contentCache.get(key)
+    if (cached) { setState(cached); return }
+    setState(null)
+    let alive = true
+    Promise.all([
+      api.sync.manifest(syncId).catch(() => null),
+      api.sync.referencedMods(syncId).catch(() => [] as ReferencedMod[]),
+    ]).then(([manifest, mods]) => {
+      const value = { manifest, mods }
+      contentCache.set(key, value)
+      if (alive) setState(value)
+    })
+    return () => { alive = false }
+  }, [key, syncId])
+  return { manifest: state?.manifest ?? null, mods: state?.mods ?? [], loading: key !== null && state === null }
+}
+
+// ── Mods, packs et shaders ───────────────────────────────────────────────────
+
+const SOURCE_LABEL: Record<ReferencedMod['source'], string> = {
+  modrinth: 'Modrinth',
+  curseforge: 'CurseForge',
+  horizon: 'Horizon',
+  unknown: '',
+}
+
+/**
+ * Le serveur ne stocke jamais les mods, packs et shaders : il garde de quoi
+ * les retélécharger. Ce qui ne peut pas l'être passe en tête, en rouge : c'est
+ * ce qu'il faudra remettre à la main sur un autre appareil.
+ */
+function ReferencedMods({ mods }: { mods: ReferencedMod[] }) {
+  const t = useT()
+  const [open, setOpen] = useState(false)
+  const manual = mods.filter((m) => !m.automatic)
+  const automatic = mods.filter((m) => m.automatic)
+  const saved = automatic.reduce((sum, m) => sum + m.size, 0)
+
+  return (
+    <section className="flex flex-col gap-3">
+      <div className="flex items-baseline justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-[13px] font-bold">{t('sync.referencedTitle', { count: mods.length })}</p>
+          <p className="mt-0.5 text-[12px] leading-relaxed text-txt-secondary">{t('sync.referencedText', { size: formatBytes(saved) })}</p>
+        </div>
+        {automatic.length > 0 && (
+          <button
+            onClick={() => setOpen((v) => !v)}
+            className="shrink-0 text-[11px] font-semibold text-[rgb(var(--paid)/0.8)] transition-colors duration-150 hover:text-[rgb(var(--paid))]"
+          >
+            {open ? t('sync.showLess') : t('sync.referencedSee')}
+          </button>
+        )}
+      </div>
+
+      {manual.length > 0 && (
+        <div className="flex flex-col gap-1.5 border-l-2 border-[rgb(var(--paid-hot)/0.7)] pl-4">
+          <p className="text-[12px] font-semibold text-[rgb(var(--paid-hot))]">{t('sync.manualTitle', { count: manual.length })}</p>
+          <p className="text-[12px] leading-relaxed text-txt-secondary">{t('sync.manualText')}</p>
+          {manual.map((m) => (
+            <div key={`${m.folder}/${m.file}`} className="flex items-center gap-3 py-0.5">
+              <span className="min-w-0 flex-1 truncate font-mono text-[10.5px] text-txt-secondary">{m.folder}/{m.file}</span>
+              {m.page_url ? (
+                <button onClick={() => openExternal(m.page_url!)} className="shrink-0 text-[10.5px] font-semibold text-[rgb(var(--paid))] hover:underline">
+                  {t('sync.manualOpen', { source: SOURCE_LABEL[m.source] })}
+                </button>
+              ) : (
+                <span className="shrink-0 text-[10px] text-txt-muted">{t('sync.unknownSource')}</span>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {open && (
+        <div className="paid-swap flex flex-col border-t border-white/[0.06] pt-1">
+          {automatic.map((m) => (
+            <div key={`${m.folder}/${m.file}`} className="flex items-center gap-3 border-b border-white/[0.04] py-1.5">
+              <span className={`min-w-0 flex-1 truncate font-mono text-[10.5px] ${m.enabled ? 'text-txt-secondary' : 'text-txt-muted line-through'}`}>
+                {m.folder}/{m.file}
+              </span>
+              <span className="shrink-0 text-[10px] text-[rgb(var(--paid)/0.65)]">{SOURCE_LABEL[m.source]}</span>
+              <span className="w-14 shrink-0 text-right text-[10px] tabular-nums text-txt-muted">{formatBytes(m.size)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
   )
 }
 
@@ -417,33 +946,21 @@ export default function Sync() {
   const allowedByFleet = useFleet((s) => s.isEnabled(SYNC_FLAG))
   const fleetMessage = useFleet((s) => s.flagMessage(SYNC_FLAG))
 
-  if (!SYNC_ENABLED || !allowedByFleet) {
-    return (
-      <div className="flex h-full flex-col items-center justify-center gap-4 bg-[rgb(var(--bg-primary))]">
-        <p className="text-[14px] font-bold text-txt-secondary">{t('sync.comingSoon')}</p>
-        <p className="max-w-[280px] text-center text-[11px] text-txt-muted">
-          {(!allowedByFleet && fleetMessage) || t('sync.comingSoonDesc')}
-        </p>
-        <button
-          onClick={() => navigate('/home')}
-          className="rounded-xl border border-[rgb(var(--accent)/0.35)] bg-[rgb(var(--accent)/0.18)] px-5 py-2 text-sm font-semibold text-[rgb(var(--accent-text)/0.9)] transition-colors duration-150 hover:bg-[rgb(var(--accent)/0.3)]"
-        >
-          {t('sync.back')}
-        </button>
-      </div>
-    )
-  }
+  if (SYNC_ENABLED && allowedByFleet && yuyuSignedIn && isPremium()) return <SyncContent />
 
   return (
     <div className="flex h-full flex-col bg-[rgb(var(--bg-primary))] text-white">
       <PageHeader px={5}>
         <h1 className="text-[16px] font-black tracking-[-0.01em] text-white">{t('sync.title')}</h1>
       </PageHeader>
-
       <div className="flex-1 overflow-y-auto p-5">
-        {!yuyuSignedIn ? (
+        {!SYNC_ENABLED || !allowedByFleet ? (
+          <div className="flex flex-col items-center gap-3 py-16">
+            <p className="text-[14px] font-bold text-txt-secondary">{t('sync.comingSoon')}</p>
+            <p className="max-w-[280px] text-center text-[11px] text-txt-muted">{(!allowedByFleet && fleetMessage) || t('sync.comingSoonDesc')}</p>
+          </div>
+        ) : !yuyuSignedIn ? (
           <div className="flex flex-col items-center justify-center gap-3 py-10">
-            <div className="text-[28px] opacity-20">🔒</div>
             <p className="text-center text-[13px] font-semibold text-txt-muted">
               {t('sync.loginToSyncLine1')}<br />{t('sync.loginToSyncLine2')}
             </p>
@@ -454,15 +971,13 @@ export default function Sync() {
               {t('sync.loginCta')}
             </button>
           </div>
-        ) : !isPremium() ? (
+        ) : (
           <PremiumGate
             compact
             onUpgrade={() => navigate('/plans')}
             description={t('sync.gateDescription')}
             features={[t('sync.gateFeature1'), t('sync.gateFeature2'), t('sync.gateFeature3')]}
           />
-        ) : (
-          <SyncContent />
         )}
       </div>
     </div>

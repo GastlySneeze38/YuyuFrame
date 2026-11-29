@@ -685,3 +685,95 @@ body {
   .ob-drift, .ob-particle, .ob-sheen::after { animation: none; }
   .ob-particle { display: none; }
 }
+
+/* ── Fonctionnalités réservées aux abonnés (2026-11-29) ──────────────────────
+ * Une identité à part, qu'on reconnaît dès l'arrivée sur l'écran : or chaud
+ * (le sable) et rouge redstone, filets fins plutôt que cartes, titre doré.
+ * `.paid-scope` sur la racine de l'écran (`components/paid/PaidScreen.tsx`) ;
+ * les classes ci-dessous ne valent que dedans. Ne suit pas la couleur
+ * d'accent : c'est la marque des écrans payants, pas un thème. */
+.paid-scope {
+  /* Or et rouge assez clairs pour se lire en petit sur le fond sombre
+   * (contraste ≥ 7:1 pour --paid et --paid-light, ≥ 4,5:1 pour --paid-hot). */
+  --paid: 245 200 115;
+  --paid-light: 255 234 196;
+  --paid-deep: 196 136 52;
+  --paid-hot: 255 107 99;
+  --paid-ease: cubic-bezier(0.23, 1, 0.32, 1);
+}
+.paid-title {
+  background: linear-gradient(100deg, rgb(var(--paid-light)), rgb(var(--paid)) 45%, rgb(var(--paid-deep)));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.paid-rule {
+  height: 1px;
+  background: linear-gradient(90deg, rgb(var(--paid) / 0.5), rgb(var(--paid) / 0.12) 45%, transparent);
+}
+/* Pastille « en direct » : un halo qui s'élargit et s'efface, en transform et
+ * opacité seulement. */
+.paid-live { position: relative; }
+.paid-live::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: inherit;
+  animation: paid-live 1.8s var(--paid-ease) infinite;
+}
+@keyframes paid-live {
+  from { transform: scale(1); opacity: 0.7; }
+  to { transform: scale(2.6); opacity: 0; }
+}
+/* Interrupteur doré : la pastille glisse, et s'écrase un peu sous le doigt. */
+.paid-switch {
+  position: relative;
+  width: 40px;
+  height: 22px;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  background: rgb(255 255 255 / 0.1);
+  transition: background-color 200ms ease;
+}
+.paid-switch[aria-checked='true'] { background: rgb(var(--paid)); }
+.paid-switch > span {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: white;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.4);
+  transition: transform 200ms var(--paid-ease);
+}
+.paid-switch[aria-checked='true'] > span { transform: translateX(18px); }
+.paid-switch:active > span { transform: scale(0.9); }
+.paid-switch[aria-checked='true']:active > span { transform: translateX(18px) scale(0.9); }
+/* Barre latérale repliable. La largeur s'anime (geste rare, une fois de temps
+ * en temps) ; les libellés ne font que s'effacer, sans bouger. */
+.paid-sidebar {
+  width: 232px;
+  transition: width 220ms var(--paid-ease);
+}
+.paid-sidebar[data-collapsed='true'] { width: 64px; }
+.paid-sidebar .paid-fade {
+  transition: opacity 160ms ease;
+}
+.paid-sidebar[data-collapsed='true'] .paid-fade { opacity: 0; pointer-events: none; }
+.paid-nav {
+  transition: background-color 150ms ease, color 150ms ease;
+}
+.paid-nav:active { transform: scale(0.98); }
+/* Le détail qui change de sujet : un fondu court, pas un glissement. */
+.paid-swap { animation: paid-swap 180ms var(--paid-ease); }
+@keyframes paid-swap {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .paid-sidebar, .paid-sidebar .paid-fade { transition: none; }
+  .paid-live::after { animation: none; }
+  .paid-swap { animation: none; }
+}

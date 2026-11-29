@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { SNAP, press } from '@/lib/motion'
+import { SNAP } from '@/lib/motion'
 import { formatBytes } from '@/lib/format'
 import { useT } from '@/i18n'
 import type { SyncFile } from '@/types'
@@ -66,13 +66,12 @@ function Row({ node, depth, defaultOpen }: { node: Node; depth: number; defaultO
 
   return (
     <>
-      <motion.button
-        {...press}
+      <button
         onClick={() => isDir && setOpen((v) => !v)}
         disabled={!isDir}
-        style={{ paddingLeft: 8 + depth * 14 }}
-        className={`flex w-full items-center gap-2 rounded-lg py-1.5 pr-2.5 text-left transition-colors duration-150 ${
-          isDir ? 'hover:bg-surface-2' : 'cursor-default'
+        style={{ paddingLeft: 2 + depth * 14 }}
+        className={`flex w-full items-center gap-2 py-1.5 pr-1 text-left transition-colors duration-150 ${
+          isDir ? 'hover:bg-white/[0.025]' : 'cursor-default'
         }`}
       >
         {isDir ? (
@@ -87,7 +86,7 @@ function Row({ node, depth, defaultOpen }: { node: Node; depth: number; defaultO
         </span>
         {isDir && <span className="shrink-0 text-[10px] text-txt-muted">{t('sync.fileCount', { count: node.files })}</span>}
         <span className="w-16 shrink-0 text-right text-[10.5px] tabular-nums text-txt-muted">{formatBytes(node.size)}</span>
-      </motion.button>
+      </button>
 
       <AnimatePresence initial={false}>
         {isDir && open && (
@@ -118,14 +117,14 @@ export function FileTree({ files }: { files: SyncFile[] }) {
   }, [files, query])
 
   return (
-    <div className="flex min-h-0 flex-col gap-3 rounded-2xl border border-line bg-surface-1 p-5">
+    <div className="flex min-h-0 flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-txt-muted">{t('sync.storedContent')}</span>
+        <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-txt-muted">{t('sync.storedContent')}</span>
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={t('sync.searchFile')}
-          className="h-7 w-52 rounded-lg border border-line bg-surface-2 px-2.5 text-[11px] text-txt-primary outline-none transition-colors duration-150 placeholder:text-txt-muted focus:border-accent/45"
+          className="h-7 w-52 border-b border-line bg-transparent px-0.5 text-[11px] text-txt-primary outline-none transition-colors duration-150 placeholder:text-txt-muted focus:border-[rgb(var(--paid,var(--accent))/0.6)]"
         />
       </div>
 
