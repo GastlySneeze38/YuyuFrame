@@ -46,7 +46,7 @@ const SEARCH_ABOVE = 8
 
 
 /// Couleur de la pastille : or = suivie, rouge redstone = à regarder.
-const DOT: Record<RowState, string> = {
+export const DOT: Record<RowState, string> = {
   syncing: 'bg-[rgb(var(--paid))] paid-live',
   ok: 'bg-[rgb(var(--paid))]',
   pending: 'bg-white/25',
@@ -558,7 +558,7 @@ function Figure({ value, suffix, label, note, hot, children }: {
 
 /// Barre de place : `scaleX` plutôt qu'une largeur, la transition reste sur
 /// le compositeur.
-function Meter({ ratio, width = 'w-[180px]' }: { ratio: number; width?: string }) {
+export function Meter({ ratio, width = 'w-[180px]' }: { ratio: number; width?: string }) {
   const clamped = Math.max(0, Math.min(1, ratio))
   return (
     <div className={`mt-1 h-[3px] ${width} overflow-hidden rounded-full bg-white/[0.12]`}>
@@ -571,7 +571,7 @@ function Meter({ ratio, width = 'w-[180px]' }: { ratio: number; width?: string }
 }
 
 /// Un chiffre plus petit que ceux d'en tête, pour les stats du profil.
-function MiniFigure({ value, label }: { value: string; label: string }) {
+export function MiniFigure({ value, label }: { value: string; label: string }) {
   return (
     <span className="flex flex-col gap-1">
       <span className="text-[22px] font-black leading-none tracking-[-0.02em] tabular-nums text-txt-primary">{value}</span>
@@ -588,7 +588,7 @@ function MiniFigure({ value, label }: { value: string; label: string }) {
  * lisible, ceux de la page Paramètres), les comptes hors ligne et leur skin
  * publié, et les skins portés qui ont une adresse.
  */
-function ProfileTab({ profile }: { profile: ProfileView | null }) {
+export function ProfileTab({ profile }: { profile: ProfileView | null }) {
   const t = useT()
   const accounts = useStore((s) => s.accounts)
   if (profile === null) return <SkeletonLines />
@@ -610,7 +610,8 @@ function ProfileTab({ profile }: { profile: ProfileView | null }) {
 
   return (
     <div className="flex flex-col gap-8">
-      <section className="flex flex-wrap items-end gap-x-14 gap-y-6">
+      {/* Deux par rangée sur téléphone (`MobileSync` reprend cet onglet), en ligne sur PC. */}
+      <section className="grid grid-cols-2 gap-x-6 gap-y-6 md:flex md:flex-wrap md:items-end md:gap-x-14">
         <Figure value={String(profile.settings.length)} label={t('sync.profile.statSettings')} />
         <Figure value={String(profile.offline.length)} label={t('sync.profile.statAccounts')} />
         <Figure value={String(profile.skins.length)} label={t('sync.profile.statSkins')} />
@@ -679,11 +680,11 @@ function ProfileTab({ profile }: { profile: ProfileView | null }) {
   )
 }
 
-function SectionLabel({ children }: { children: React.ReactNode }) {
+export function SectionLabel({ children }: { children: React.ReactNode }) {
   return <span className="pb-2 text-[11px] font-bold uppercase tracking-[0.14em] text-[rgb(var(--paid))]">{children}</span>
 }
 
-function SkeletonLines() {
+export function SkeletonLines() {
   return (
     <div className="flex flex-col gap-3 py-2">
       <Skeleton className="h-3 w-56 rounded" />
@@ -694,7 +695,7 @@ function SkeletonLines() {
 }
 
 /// L'icône d'un appareil, d'après le système qu'il annonce.
-function DeviceIcon({ os }: { os: string | null }) {
+export function DeviceIcon({ os }: { os: string | null }) {
   const name = (os ?? '').toLowerCase()
   const phone = name.includes('android') || name.includes('ios') || name.includes('iphone')
   return phone ? (
@@ -721,7 +722,7 @@ const SOURCES: { key: ReferencedMod['source']; label: string; color: string }[] 
 
 /// Les mods, packs et shaders de toutes les instances, par source : une barre
 /// découpée et sa légende, et ce qui n'a jamais eu à partir.
-function SourceBreakdown({ mods }: { mods: ReferencedMod[] }) {
+export function SourceBreakdown({ mods }: { mods: ReferencedMod[] }) {
   const t = useT()
   const total = mods.length
   const saved = mods.filter((m) => m.automatic).reduce((n, m) => n + m.size, 0)
@@ -754,7 +755,7 @@ function SourceBreakdown({ mods }: { mods: ReferencedMod[] }) {
 
 /// La place que prend chaque instance du cloud, de la plus lourde à la plus
 /// légère, rapportée à la plus lourde.
-function SpaceBars({ entries }: { entries: SyncInstance[] }) {
+export function SpaceBars({ entries }: { entries: SyncInstance[] }) {
   const t = useT()
   const sorted = [...entries].sort((a, b) => b.total_bytes - a.total_bytes)
   const max = Math.max(1, ...sorted.map((e) => e.total_bytes))
@@ -781,7 +782,7 @@ function SpaceBars({ entries }: { entries: SyncInstance[] }) {
 /// révision (même principe que `useCloudContent`), quatre à la fois.
 const refsCache = new Map<string, ReferencedMod[]>()
 
-function useAllRefs(entries: SyncInstance[] | null) {
+export function useAllRefs(entries: SyncInstance[] | null) {
   const [mods, setMods] = useState<ReferencedMod[] | null>(null)
   const key = entries?.map((e) => `${e.id}:${e.revision}`).join(',') ?? null
   useEffect(() => {
@@ -856,7 +857,7 @@ function CloudIcon() {
 }
 
 /// En-tête commun aux deux détails : grand nom, version, et une ligne d'infos.
-function DetailHead({ name, mcVersion, loader, line }: { name: string; mcVersion: string; loader: string; line: React.ReactNode }) {
+export function DetailHead({ name, mcVersion, loader, line }: { name: string; mcVersion: string; loader: string; line: React.ReactNode }) {
   return (
     <header className="flex flex-col gap-2">
       <div className="flex items-baseline gap-3">
@@ -995,7 +996,7 @@ function CloudDetail({ entry, onRestore, onForget }: {
 /// repasser d'une instance à l'autre ne recharge rien.
 const contentCache = new Map<string, { manifest: SyncManifest | null; mods: ReferencedMod[] }>()
 
-function useCloudContent(syncId: number | null, revision: number | undefined) {
+export function useCloudContent(syncId: number | null, revision: number | undefined) {
   const key = syncId === null ? null : `${syncId}:${revision ?? 0}`
   const [state, setState] = useState(() => (key ? contentCache.get(key) ?? null : null))
   useEffect(() => {
@@ -1031,7 +1032,7 @@ const SOURCE_LABEL: Record<ReferencedMod['source'], string> = {
  * les retélécharger. Ce qui ne peut pas l'être passe en tête, en rouge : c'est
  * ce qu'il faudra remettre à la main sur un autre appareil.
  */
-function ReferencedMods({ mods }: { mods: ReferencedMod[] }) {
+export function ReferencedMods({ mods }: { mods: ReferencedMod[] }) {
   const t = useT()
   const manual = mods.filter((m) => !m.automatic)
   const saved = mods.filter((m) => m.automatic).reduce((sum, m) => sum + m.size, 0)
