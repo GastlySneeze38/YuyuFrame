@@ -970,6 +970,168 @@ pub async fn sync_remote_settings_set(
     Err("Un autre appareil envoie en même temps : réessaie dans un instant".into())
 }
 
+// ── Mods d'une instance d'un autre appareil (téléphone → PC) ─────────────────
+//
+// Depuis le téléphone, on ajoute un mod Modrinth à une instance du PC sans
+// rien télécharger : seule sa référence (adresse, taille, SHA-1) entre dans la
+// liste du cloud. Le PC le télécharge à sa prochaine synchronisation, comme
+// n'importe quel mod ajouté sur un autre appareil (`merge::merge` + `refs::install`).
+
+/// Ce qu'une version Modrinth dit d'elle-même.
+#[derive(Deserialize)]
+struct MrVersion {
+    project_id: String,
+    id: String,
+    #[serde(default)]
+    game_versions: Vec<String>,
+    #[serde(default)]
+    loaders: Vec<String>,
+    files: Vec<MrFile>,
+}
+
+#[derive(Deserialize)]
+struct MrFile {
+    url: String,
+    filename: String,
+    size: u64,
+    #[serde(default)]
+    primary: bool,
+    hashes: HashMap<String, String>,
+}
+
+#[derive(Deserialize)]
+struct MrProject {
+    project_type: String,
+    #[serde(default)]
+    title: String,
+}
+
+/// Le dossier d'une instance pour un type de projet Modrinth ; `None` = ne
+/// s'ajoute pas (modpack, plugin…).
+fn folder_for(project_type: &str) -> Option<&'static str> {
+    match project_type {
+        "mod" => Some("mods"),
+        "resourcepack" => Some("resourcepacks"),
+        "shader" => Some("shaderpacks"),
+        _ => None,
+    }
+}
+
+/// Vérifie qu'une version Modrinth convient à l'instance du cloud. Rend le
+/// message d'erreur à afficher, tel quel.
+fn remote_mod_fits(entry: &SyncInstance, folder: &str, version: &MrVersion) -> Result<(), String> {
+    if !version.game_versions.iter().any(|v| v == &entry.mc_version) {
+        return Err(format!("Cette version n'est pas faite pour Minecraft {}.", entry.mc_version));
+    }
+    if folder == "mods" {
+        let loader = entry.loader.to_lowercase();
+        if loader == "vanilla" || loader.is_empty() {
+            return Err("Cette instance est vanilla : elle n'a pas de loader pour charger des mods.".into());
+        }
+        if loader == "horizon" {
+            return Err("Une instance Horizon prend les mods du registre d'Horizon, pas ceux de Modrinth.".into());
+        }
+        if !version.loaders.iter().any(|l| l.eq_ignore_ascii_case(&loader)) {
+            return Err(format!("Cette version n'est pas faite pour {}.", entry.loader));
+        }
+    }
+    Ok(())
+}
+
+async fn modrinth_json<T: serde::de::DeserializeOwned>(path: &str) -> Result<T, String> {
+    let resp = crate::net::api()
+        .get(format!("https://api.modrinth.com/v2/{path}"))
+        .send()
+        .await
+        .map_err(|e| format!("Modrinth injoignable : {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("Modrinth : {}", resp.status()));
+    }
+    resp.json().await.map_err(|e| format!("Réponse de Modrinth illisible : {e}"))
+}
+
+/// Ajoute une version Modrinth à la liste du cloud d'une instance, sans rien
+/// télécharger. Une autre version du même projet est remplacée. Rend le nom
+/// du fichier ajouté.
+#[tauri::command]
+pub async fn sync_remote_add_mod(
+    state: tauri::State<'_, SharedState>,
+    app: tauri::AppHandle,
+    sync_id: i64,
+    version_id: String,
+) -> Result<String, String> {
+    if version_id.is_empty() || !version_id.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return Err("Version Modrinth invalide".into());
+    }
+    let entries: Vec<SyncInstance> = serde_json::from_value(api::get(&state, "/sync/instances", &[]).await.map_err(String::from)?)
+        .map_err(|e| e.to_string())?;
+    let entry = entries.into_iter().find(|e| e.id == sync_id).ok_or("Cette instance n'est plus dans le cloud.")?;
+
+    let version: MrVersion = modrinth_json(&format!("version/{version_id}")).await?;
+    let project: MrProject = modrinth_json(&format!("project/{}", version.project_id)).await?;
+    let folder = folder_for(&project.project_type).ok_or("Seuls les mods, packs de ressources et shaders s'ajoutent à une instance.")?;
+    remote_mod_fits(&entry, folder, &version)?;
+    let file = version.files.iter().find(|f| f.primary).or_else(|| version.files.first()).ok_or("Cette version n'a pas de fichier.")?;
+    // Même contrôle que le PC fera au téléchargement : adresse du CDN de
+    // Modrinth, nom de fichier simple, empreinte présente.
+    if !file.url.starts_with(refs::MODRINTH_CDN) || !crate::sync::doc::plain_name(&file.filename) {
+        return Err("Fichier Modrinth inattendu".into());
+    }
+    let sha1 = file.hashes.get("sha1").filter(|h| h.len() == 40).ok_or("Fichier Modrinth sans empreinte")?.clone();
+    let reference = ContentRef {
+        folder: folder.to_string(),
+        file: file.filename.clone(),
+        size: file.size,
+        sha1,
+        origin: Origin::Modrinth { project_id: version.project_id.clone(), version_id: version.id.clone(), url: file.url.clone() },
+    };
+
+    for _ in 0..ATTEMPTS {
+        let (remote, revision) = fetch_remote(&state, sync_id).await?;
+        let mut doc = remote.ok_or("Cette instance n'a encore rien de synchronisé.")?;
+        // Une autre version du même projet part : deux versions d'un mod
+        // dans le même dossier, c'est un plantage au lancement.
+        doc.refs.retain(|_, r| !(r.folder == folder && matches!(&r.origin, Origin::Modrinth { project_id, .. } if *project_id == version.project_id)));
+        doc.refs.insert(reference.key(), reference.clone());
+        let bytes = doc.encode()?;
+        if bytes.len() > ACCOUNT_MAX {
+            return Err(too_big(&doc, bytes.len()));
+        }
+        match send(&state, sync_id, revision, &doc, bytes).await? {
+            Sent::Done(_) => {
+                let _ = app.emit("sync_status", ());
+                tracing::info!("[Sync] {} ajouté à distance à l'instance {sync_id}", project.title);
+                return Ok(reference.file);
+            }
+            Sent::Conflict => continue,
+        }
+    }
+    Err("Un autre appareil envoie en même temps : réessaie dans un instant".into())
+}
+
+/// Retire un mod, un pack ou un shader de la liste du cloud d'une instance
+/// (`dossier/fichier`). L'appareil qui a l'instance le retire à sa prochaine
+/// synchronisation.
+#[tauri::command]
+pub async fn sync_remote_remove_mod(state: tauri::State<'_, SharedState>, app: tauri::AppHandle, sync_id: i64, key: String) -> Result<(), String> {
+    for _ in 0..ATTEMPTS {
+        let (remote, revision) = fetch_remote(&state, sync_id).await?;
+        let mut doc = remote.ok_or("Cette instance n'a encore rien de synchronisé.")?;
+        if doc.refs.remove(&key).is_none() {
+            return Ok(());
+        }
+        let bytes = doc.encode()?;
+        match send(&state, sync_id, revision, &doc, bytes).await? {
+            Sent::Done(_) => {
+                let _ = app.emit("sync_status", ());
+                return Ok(());
+            }
+            Sent::Conflict => continue,
+        }
+    }
+    Err("Un autre appareil envoie en même temps : réessaie dans un instant".into())
+}
+
 // ── Réglages partagés avec une autre instance (jeu du téléphone ↔ PC) ────────
 
 /// Une instance liée à une instance synchronisée d'un autre appareil : elles
@@ -1096,6 +1258,38 @@ async fn instance_meta(state: &tauri::State<'_, SharedState>, instance_id: &str)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn entry(mc: &str, loader: &str) -> SyncInstance {
+        serde_json::from_value(json!({
+            "id": 1, "instance_name": "PC", "mc_version": mc, "loader": loader, "ram_mb": 4096,
+            "revision": 1, "total_bytes": 0, "file_count": 0, "updated_at": "",
+        }))
+        .unwrap()
+    }
+
+    fn version(games: &[&str], loaders: &[&str]) -> MrVersion {
+        MrVersion {
+            project_id: "p".into(),
+            id: "v".into(),
+            game_versions: games.iter().map(|s| s.to_string()).collect(),
+            loaders: loaders.iter().map(|s| s.to_string()).collect(),
+            files: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_remote_mod_must_fit_the_pc_instance() {
+        let fabric = entry("1.21.4", "fabric");
+        assert!(remote_mod_fits(&fabric, "mods", &version(&["1.21.4"], &["fabric", "quilt"])).is_ok());
+        assert!(remote_mod_fits(&fabric, "mods", &version(&["1.21.1"], &["fabric"])).is_err());
+        assert!(remote_mod_fits(&fabric, "mods", &version(&["1.21.4"], &["forge"])).is_err());
+        // Un pack ne dépend pas du loader.
+        assert!(remote_mod_fits(&fabric, "resourcepacks", &version(&["1.21.4"], &["minecraft"])).is_ok());
+        assert!(remote_mod_fits(&entry("1.21.4", "vanilla"), "mods", &version(&["1.21.4"], &["fabric"])).is_err());
+        assert!(remote_mod_fits(&entry("26.3", "horizon"), "mods", &version(&["26.3"], &["fabric"])).is_err());
+        assert_eq!(folder_for("modpack"), None);
+        assert_eq!(folder_for("shader"), Some("shaderpacks"));
+    }
 
     #[test]
     fn the_sync_state_belongs_to_one_server_entry() {

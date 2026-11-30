@@ -151,6 +151,9 @@ pub async fn mods_install(
     url: String,
     filename: String,
 ) -> Result<ModInfo, String> {
+    // Les mods Java n'ont rien à faire sur un téléphone (ceux d'Horizon
+    // passent par `horizon_content_install`).
+    crate::security::phone::desktop_only("Les mods Java ne s'installent pas sur téléphone.")?;
     let _sync = crate::sync::push_pull::Changed::new(&app, &instance_id);
     use futures::StreamExt;
     use tauri::Emitter;
@@ -312,6 +315,7 @@ pub async fn mods_upload(
     filename: String,
     data: Vec<u8>,
 ) -> Result<ModInfo, String> {
+    crate::security::phone::desktop_only("Les mods Java ne s'installent pas sur téléphone.")?;
     let _sync = crate::sync::push_pull::Changed::new(&app, &instance_id);
     let safe_name = std::path::Path::new(&filename)
         .file_name()

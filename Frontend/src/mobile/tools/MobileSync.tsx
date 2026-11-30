@@ -14,7 +14,8 @@ import { ButtonSpinner } from '@/components/ui/ButtonSpinner'
 import { Sheet, SheetTitle } from '@/mobile/ui/Sheet'
 import { SwipeTabs } from '@/mobile/ui/SwipeTabs'
 import { TouchRange } from '@/mobile/ui/TouchRange'
-import { CheckRow, Note } from '@/mobile/ui/kit'
+import { CheckRow, Note, Segmented } from '@/mobile/ui/kit'
+import { fetchProjectVersions } from '@/components/mods/modUtils'
 import { PROFILE_SYNCED_EVENT } from '@/lib/profileSync'
 import { REMOTE_SLIDERS, installCloudInstance, isDesktopOnly, isPhoneOnly, platformLabel, rowState, WARN, type RowState } from '@/lib/syncShared'
 import {
@@ -69,6 +70,7 @@ export default function MobileSync() {
   const [links, setLinks] = useState<Record<string, number | null>>({})
   const [detail, setDetail] = useState<Detail | null>(null)
   const [editing, setEditing] = useState<SyncInstance | null>(null)
+  const [addingTo, setAddingTo] = useState<SyncInstance | null>(null)
   const [linking, setLinking] = useState<Instance | null>(null)
 
   const loadAccount = useCallback(() => {
@@ -407,8 +409,10 @@ export default function MobileSync() {
         onLink={() => detailLocal && setLinking(detailLocal)}
         onEdit={(e) => setEditing(e)}
         onInstall={handleInstall}
+        onAddMod={(e) => setAddingTo(e)}
       />
       <RemoteSettingsSheet entry={editing} onClose={() => setEditing(null)} />
+      <AddModSheet entry={addingTo} onClose={() => setAddingTo(null)} />
       <LinkSheet
         instance={linking}
         cloud={(cloud ?? []).filter((c) => c.instance_name !== linking?.name)}
@@ -574,7 +578,7 @@ function GoldButton({ onClick, busy, children }: { onClick: () => void; busy?: b
  * le poids, ce que le serveur sait retélécharger et ce qu'il faudra remettre
  * à la main, puis le geste propre au téléphone.
  */
-function DetailSheet({ local, entry, state, issue, linked, onClose, onLink, onEdit, onInstall }: {
+function DetailSheet({ local, entry, state, issue, linked, onClose, onLink, onEdit, onInstall, onAddMod }: {
   local: Instance | null
   entry: SyncInstance | undefined
   state: RowState | null
@@ -584,6 +588,7 @@ function DetailSheet({ local, entry, state, issue, linked, onClose, onLink, onEd
   onLink: () => void
   onEdit: (e: SyncInstance) => void
   onInstall: (e: SyncInstance) => Promise<void>
+  onAddMod: (e: SyncInstance) => void
 }) {
   const t = useT()
   const [busy, setBusy] = useState(false)
@@ -596,6 +601,20 @@ function DetailSheet({ local, entry, state, issue, linked, onClose, onLink, onEd
     if (!entry) return
     setBusy(true)
     try { await onInstall(entry) } finally { setBusy(false) }
+  }
+
+  const [removing, setRemoving] = useState<string | null>(null)
+  const remove = async (key: string, file: string) => {
+    if (!entry) return
+    setRemoving(key)
+    try {
+      await api.sync.remoteRemoveMod(entry.id, key)
+      showNotice(t('sync.mobile.removedMod', { name: file }))
+    } catch (e) {
+      showApiError(e, t('common.serverUnreachable'))
+    } finally {
+      setRemoving(null)
+    }
   }
 
   return (
@@ -667,23 +686,165 @@ function DetailSheet({ local, entry, state, issue, linked, onClose, onLink, onEd
           <p className="text-[13px] text-txt-secondary">{t('sync.detailNotSynced')}</p>
         ) : loading ? (
           <SkeletonLines />
-        ) : mods.length > 0 ? (
+        ) : mods.length > 0 || desktop ? (
           <section className="flex flex-col gap-3">
             <SectionLabel>{t('sync.refsTitle')}</SectionLabel>
-            <ReferencedMods mods={mods} />
+            {/* Une instance du PC : on ajoute et on retire dans la liste du
+                cloud, sans rien télécharger ici. */}
+            {desktop && (
+              <button
+                onClick={() => onAddMod(entry)}
+                className="press flex h-11 items-center justify-center gap-2 rounded-xl bg-[rgb(var(--paid)/0.14)] text-[14px] font-bold text-[rgb(var(--paid-light))]"
+              >
+                <span className="text-[18px] leading-none">+</span>
+                {t('sync.mobile.addMod')}
+              </button>
+            )}
+            {mods.length > 0 && <ReferencedMods mods={mods} />}
             <div className="flex flex-col">
               {[...mods]
                 .sort((a, b) => Number(a.automatic) - Number(b.automatic) || a.file.localeCompare(b.file))
-                .map((m) => (
-                  <div key={`${m.folder}/${m.file}`} className="flex min-h-[44px] items-center gap-3 border-b border-white/[0.06]">
-                    <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${m.automatic ? 'bg-[rgb(var(--paid))]' : 'bg-[rgb(var(--paid-hot))]'}`} />
-                    <span className={`min-w-0 flex-1 truncate text-[13px] ${m.enabled ? 'text-txt-primary' : 'text-txt-secondary line-through'}`}>{m.file}</span>
-                    <span className="shrink-0 text-[11.5px] tabular-nums text-txt-secondary">{formatBytes(m.size)}</span>
-                  </div>
-                ))}
+                .map((m) => {
+                  const key = `${m.folder}/${m.file}`
+                  return (
+                    <div key={key} className="flex min-h-[44px] items-center gap-3 border-b border-white/[0.06]">
+                      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${m.automatic ? 'bg-[rgb(var(--paid))]' : 'bg-[rgb(var(--paid-hot))]'}`} />
+                      <span className={`min-w-0 flex-1 truncate text-[13px] ${m.enabled ? 'text-txt-primary' : 'text-txt-secondary line-through'}`}>{m.file}</span>
+                      {desktop ? (
+                        <button
+                          onClick={() => void remove(key, m.file)}
+                          disabled={removing !== null}
+                          className="press flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[12px] font-semibold text-txt-secondary disabled:opacity-50"
+                        >
+                          {removing === key && <ButtonSpinner size={11} />}
+                          {t('sync.mobile.removeMod')}
+                        </button>
+                      ) : (
+                        <span className="shrink-0 text-[11.5px] tabular-nums text-txt-secondary">{formatBytes(m.size)}</span>
+                      )}
+                    </div>
+                  )
+                })}
             </div>
           </section>
         ) : null}
+      </div>
+    </Sheet>
+  )
+}
+
+// ── Ajouter un mod à une instance du PC ─────────────────────────────────────
+
+type AddKind = 'mod' | 'resourcepack' | 'shader'
+
+/**
+ * Chercher sur Modrinth ce qui convient à une instance du PC (sa version, son
+ * loader) et l'ajouter à la liste du cloud. Rien n'est téléchargé sur le
+ * téléphone : le PC le fera à sa prochaine synchronisation
+ * (`sync_remote_add_mod`, qui revérifie la compatibilité).
+ */
+function AddModSheet({ entry, onClose }: { entry: SyncInstance | null; onClose: () => void }) {
+  const t = useT()
+  const [kind, setKind] = useState<AddKind>('mod')
+  const [query, setQuery] = useState('')
+  const [hits, setHits] = useState<Record<string, unknown>[] | null>(null)
+  const [adding, setAdding] = useState<string | null>(null)
+  // Une instance vanilla n'a pas de loader : pas de mods, seulement des packs.
+  const vanilla = !entry || entry.loader === 'vanilla' || !entry.loader
+  const effectiveKind: AddKind = vanilla && kind === 'mod' ? 'resourcepack' : kind
+
+  useEffect(() => {
+    if (!entry) return
+    setHits(null)
+    let alive = true
+    const timer = window.setTimeout(() => {
+      api.mods
+        .searchAdvanced({
+          query: query.trim(),
+          gameVersion: entry.mc_version,
+          loader: effectiveKind === 'mod' ? entry.loader : undefined,
+          projectType: effectiveKind,
+          sort: query.trim() ? 'relevance' : 'downloads',
+          limit: 20,
+        })
+        .then((r) => { if (alive) setHits(r.hits) })
+        .catch((e) => { if (alive) { setHits([]); showApiError(e, t('common.serverUnreachable')) } })
+    }, 300)
+    return () => { alive = false; window.clearTimeout(timer) }
+  }, [entry, query, effectiveKind]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => { if (!entry) { setQuery(''); setKind('mod') } }, [entry])
+
+  const add = async (hit: Record<string, unknown>) => {
+    if (!entry) return
+    const projectId = String(hit.project_id ?? '')
+    const title = String(hit.title ?? projectId)
+    setAdding(projectId)
+    try {
+      const versions = await fetchProjectVersions(projectId, effectiveKind === 'mod' ? entry.loader : '', entry.mc_version)
+      const version = versions.find((v) => v.version_type === 'release') ?? versions[0]
+      if (!version) {
+        showNotice(t('sync.mobile.addModNoVersion'))
+        return
+      }
+      await api.sync.remoteAddMod(entry.id, version.id)
+      showNotice(t('sync.mobile.addModAdded', { name: title }))
+    } catch (e) {
+      showApiError(e, t('common.serverUnreachable'))
+    } finally {
+      setAdding(null)
+    }
+  }
+
+  const kinds: { value: AddKind; label: string }[] = [
+    ...(vanilla ? [] : [{ value: 'mod' as const, label: t('sync.mobile.kindMod') }]),
+    { value: 'resourcepack', label: t('sync.mobile.kindPack') },
+    { value: 'shader', label: t('sync.mobile.kindShader') },
+  ]
+
+  return (
+    <Sheet open={entry !== null} onClose={onClose} full header={<SheetTitle>{t('sync.mobile.addModTitle', { name: entry?.instance_name ?? '' })}</SheetTitle>}>
+      <div className="paid-scope flex flex-col gap-4">
+        <p className="text-[13px] leading-relaxed text-txt-secondary">{t('sync.mobile.addModHint')}</p>
+        <Segmented value={effectiveKind} options={kinds} onChange={setKind} size="sm" />
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={t('sync.mobile.addModSearch')}
+          className="h-11 border-b border-white/15 bg-transparent px-1 text-[15px] text-white outline-none transition-colors duration-150 placeholder:text-white/35 focus:border-[rgb(var(--paid)/0.7)]"
+        />
+        {hits === null ? (
+          <SkeletonRows count={6} />
+        ) : hits.length === 0 ? (
+          <p className="py-2 text-[13px] text-txt-secondary">{t('sync.mobile.addModEmpty', { version: entry?.mc_version ?? '', loader: entry?.loader ?? '' })}</p>
+        ) : (
+          <div className="flex flex-col">
+            {hits.map((hit) => {
+              const id = String(hit.project_id ?? '')
+              return (
+                <div key={id} className="flex min-h-[60px] items-center gap-3 border-b border-white/[0.06] py-2">
+                  {typeof hit.icon_url === 'string' && hit.icon_url ? (
+                    <img src={hit.icon_url} alt="" loading="lazy" className="h-10 w-10 shrink-0 rounded-lg bg-white/[0.04] object-cover" />
+                  ) : (
+                    <span className="h-10 w-10 shrink-0 rounded-lg bg-white/[0.06]" />
+                  )}
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate text-[14px] font-semibold text-txt-primary">{String(hit.title ?? id)}</span>
+                    <span className="line-clamp-1 text-[12px] text-txt-secondary">{String(hit.description ?? '')}</span>
+                  </span>
+                  <button
+                    onClick={() => void add(hit)}
+                    disabled={adding !== null}
+                    className="press flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-[rgb(var(--paid)/0.16)] px-3 text-[13px] font-bold text-[rgb(var(--paid-light))] disabled:opacity-50"
+                  >
+                    {adding === id && <ButtonSpinner size={12} />}
+                    {t('sync.mobile.addModAdd')}
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+        )}
       </div>
     </Sheet>
   )

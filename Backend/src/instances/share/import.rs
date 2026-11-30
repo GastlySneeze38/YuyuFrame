@@ -74,6 +74,8 @@ pub async fn instance_share_import(
     ram_mb: u32,
     apply_jvm: bool,
 ) -> Result<ShareImport, String> {
+    // Une instance partagée est un `.mrpack` du jeu Java : mods, loader, Java.
+    crate::security::phone::desktop_only("Une instance partagée (mods Java) ne s'installe que sur PC.")?;
     use futures::StreamExt;
     use tauri::Emitter;
 

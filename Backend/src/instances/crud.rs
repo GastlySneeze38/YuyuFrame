@@ -227,6 +227,10 @@ pub async fn instance_create(
     if name.trim().is_empty() {
         return Err("Le nom de l'instance est requis".into());
     }
+    // Sur téléphone, seulement Horizon : une instance Java (un modpack de
+    // serveur, une instance du PC installée depuis le cloud) y déclencherait
+    // mods, Java et un lancement voué à l'échec.
+    crate::security::phone::require_phone_loader(&loader)?;
     let description = description.unwrap_or_default().trim().to_string();
     let name = name.trim().to_string();
     let jvm_vendor = jvm_vendor.unwrap_or_else(default_jvm_vendor);
@@ -316,6 +320,7 @@ pub async fn instance_update(
     // fonction ne compile pas.)
     loader_version: Option<String>,
 ) -> Result<Instance, String> {
+    crate::security::phone::require_phone_loader(&loader)?;
     let name = name.trim().to_string();
     let description = description.unwrap_or_default().trim().to_string();
     let jvm_vendor = jvm_vendor.unwrap_or_else(default_jvm_vendor);
@@ -363,6 +368,7 @@ pub async fn instance_duplicate(
             .ok_or("Instance source introuvable")?;
         (src.loader, src.jvm_vendor, src.jvm_custom_path, src.gc_policy, src.jvm_extra_args, src.jvm_args_mode, src.icon, src.loader_version, src.mc_version)
     };
+    crate::security::phone::require_phone_loader(&loader)?;
 
     let new_id = gen_id(&name);
     tokio::fs::create_dir_all(instance_dir(&new_id)).await.map_err(|e| e.to_string())?;
@@ -585,6 +591,11 @@ pub async fn instance_startup_sync(
             continue;
         }
         match serde_json::from_str::<InstanceMeta>(&json) {
+            // Sur téléphone, un dossier d'instance Java (copié à la main) reste
+            // sur le disque sans être inscrit : il ne pourrait que mal finir.
+            Ok(meta) if !crate::security::phone::loader_allowed(crate::security::phone::IS_PHONE, &meta.loader) => {
+                tracing::info!("Instance {} ({}) non réimportée : pas sur téléphone, laissée telle quelle", id, meta.loader);
+            }
             Ok(meta) => {
                 tracing::info!("Instance {} réimportée depuis son meta.json", id);
                 db::instance_insert(&db, &meta.id, uid, &meta.name, &meta.mc_version, &meta.loader, meta.ram_mb, &meta.description, &meta.jvm_vendor, meta.jvm_custom_path.as_deref(), &meta.gc_policy, &meta.jvm_extra_args, &meta.jvm_args_mode).ok();

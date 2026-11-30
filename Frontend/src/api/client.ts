@@ -1043,6 +1043,12 @@ export const api = {
      *  avant son prochain lancement. */
     setRemoteSettings: (syncId: number, path: string, changes: Record<string, string | null>) =>
       invoke<void>('sync_remote_settings_set', { syncId, path, changes }),
+    /** Ajoute une version Modrinth (mod, pack, shader) à la liste du cloud
+     *  d'une instance d'un autre appareil, sans rien télécharger ici : le PC
+     *  la télécharge à sa prochaine synchronisation. Rend le fichier ajouté. */
+    remoteAddMod: (syncId: number, versionId: string) => invoke<string>('sync_remote_add_mod', { syncId, versionId }),
+    /** Retire `dossier/fichier` de la liste du cloud d'une instance. */
+    remoteRemoveMod: (syncId: number, key: string) => invoke<void>('sync_remote_remove_mod', { syncId, key }),
     /** Instance synchronisée avec laquelle cette instance partage ses réglages. */
     link: (instanceId: string) => invoke<number | null>('sync_link_get', { instanceId }),
     setLink: (instanceId: string, syncId: number | null) => invoke<void>('sync_link_set', { instanceId, syncId }),

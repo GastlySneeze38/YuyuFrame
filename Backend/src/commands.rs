@@ -298,6 +298,8 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         crate::sync::push_pull::sync_set_auto,
         crate::sync::push_pull::sync_remote_settings,
         crate::sync::push_pull::sync_remote_settings_set,
+        crate::sync::push_pull::sync_remote_add_mod,
+        crate::sync::push_pull::sync_remote_remove_mod,
         crate::sync::push_pull::sync_link_get,
         crate::sync::push_pull::sync_link_set,
         crate::play::stats::commands::stats_get,

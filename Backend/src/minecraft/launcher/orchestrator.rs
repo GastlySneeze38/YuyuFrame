@@ -108,6 +108,9 @@ pub async fn download_and_launch(
     if loader == Some(super::horizon::LOADER) {
         return Err(anyhow!("Une instance Horizon ne se lance pas par Java"));
     }
+    // Dernier filet : le jeu Java ne tourne pas sur téléphone, et rien de ce
+    // qui suit (centaines de Mo de bibliothèques, Java) ne doit y partir.
+    crate::security::phone::deny_deep("Lancer le jeu Java")?;
     // P1-6 : "auto" couvre toute la config (vendeur ET GC), résolu une seule
     // fois ici avant toute utilisation — voir doc de `resolve_auto_vendor`.
     let (jvm_vendor, gc_policy) = if jvm_vendor == "auto" {

@@ -65,8 +65,16 @@ export function FriendsButton({ className, compact = false, large = false }: { c
         </span>
         {/* Dans le carré de raccourcis, il porte son nom comme les autres cases. */}
         {className && <span className={`min-w-0 flex-1 truncate text-left font-bold ${large ? 'text-[15px]' : 'text-[12.5px]'}`}>{t('friends.title')}</span>}
+        {/* Dans le carré de raccourcis, la pastille des demandes se pose dans
+            la ligne : posée en coin, elle débordait de la case et le carré la
+            coupait. */}
+        {className && waiting > 0 && (
+          <span className="flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-danger px-1.5 text-[10.5px] font-black tabular-nums text-white">
+            {waiting}
+          </span>
+        )}
         <span className={`shrink-0 font-bold tabular-nums ${compact || large ? 'text-[14px]' : 'text-[13px]'}`}>{online}</span>
-        {waiting > 0 && (
+        {!className && waiting > 0 && (
           <span className="absolute -right-1.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-danger px-1 text-[10.5px] font-black text-white shadow-[0_0_0_3px_rgba(10,10,14,0.9)]">
             {waiting}
           </span>

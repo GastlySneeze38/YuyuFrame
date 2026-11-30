@@ -71,6 +71,7 @@ pub async fn instance_compat_test(
     app: tauri::AppHandle,
     instance_id: String,
 ) -> Result<CompatResult, String> {
+    crate::security::phone::desktop_only("L'essai de compatibilité lance le jeu Java : il ne se fait que sur PC.")?;
     {
         let s = state.read().await;
         if s.is_instance_running(&instance_id) {

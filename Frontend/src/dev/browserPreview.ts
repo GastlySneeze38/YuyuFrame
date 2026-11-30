@@ -189,6 +189,9 @@ const ANSWERS: Record<string, unknown> = {
   take_pending_events: [],
   detect_country: null,
   // Plugins de Tauri : pas de mise à jour, version fictive.
+  // Lien de paramètres lu : celui des paramètres optimisés, décodé une fois
+  // par le Rust (il n'y a pas de décodeur dans l'aperçu).
+  share_link_read: 'defaultRam=6144\ncustomRamMb=none\ndefaultJvmVendor=auto\ndefaultGcPolicy=auto\ncloseOnLaunch=true\nallowBackground=true\nshowConsole=false\navoidBetaDependencies=true\nsyncGameSettings=true\ninstanceSyncMode=disk_wins\nshowHomeServers=true\nconfirmServerLaunch=false\nanalytics=true',
   'plugin:updater|check': null,
   'plugin:app|version': '0.0.0-apercu',
 }
@@ -354,6 +357,8 @@ function syncAnswer(cmd: string, payload: unknown): { hit: boolean; value?: unkn
     case 'sync_diff': return { hit: true, value: { revision: 7, entries: [{ path: 'options.txt', kind: 'modified', size: 2_400 }], unchanged: 10, upload_bytes: 3_100, local_files: 11, local_bytes: 28_000 } }
     case 'sync_remote_settings': return { hit: true, value: { revision: 4, files: [{ path: 'options.txt', entries: [['renderDistance', '8'], ['fov', '70'], ['maxFps', '60'], ['guiScale', '2']] }] } }
     case 'sync_remote_settings_set': return { hit: true, value: null }
+    case 'sync_remote_add_mod': return { hit: true, value: 'mod-ajoute.jar' }
+    case 'sync_remote_remove_mod': return { hit: true, value: null }
     case 'sync_link_get': return { hit: true, value: null }
     case 'sync_link_set': return { hit: true, value: null }
     case 'sync_push_instance':

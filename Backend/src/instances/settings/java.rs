@@ -170,6 +170,7 @@ pub async fn instance_install_java(
     app: tauri::AppHandle,
     instance_id: String,
 ) -> Result<JavaStatus, String> {
+    crate::security::phone::desktop_only("Java ne s'installe pas sur téléphone : Horizon n'en a pas besoin.")?;
     let row = instance_row(&state, &instance_id).await?;
     let (component, required_major) = requirement(&row.mc_version, &row.loader).await;
 
@@ -242,6 +243,7 @@ pub async fn instance_install_custom_java(
     major: u32,
     vendor: String,
 ) -> Result<JavaStatus, String> {
+    crate::security::phone::desktop_only("Java ne s'installe pas sur téléphone : Horizon n'en a pas besoin.")?;
     let path = install_custom_java(major, &vendor).await.map_err(|e| e.to_string())?;
     instance_set_java_path(state, instance_id, Some(path)).await
 }

@@ -430,8 +430,12 @@ export const useStore = create<Store>()(
         return instances.find((i) => i.id === selectedInstanceId) ?? null
       },
 
-      // Settings
-      defaultRam: 4096,
+      // Settings — valeurs par défaut de YuyuFrame (2026-11-30), celles du
+      // lien de paramètres donné par le créateur : 6 Go, fermer au lancement,
+      // pas de console, réglages du jeu partagés, dossiers du disque importés,
+      // serveurs sur l'accueil, lancement sans confirmation. Elles ne valent
+      // que pour une installation neuve : les réglages déjà enregistrés restent.
+      defaultRam: 6144,
       setDefaultRam: (defaultRam) => set({ defaultRam }),
 
       customRamMb: null,
@@ -444,7 +448,7 @@ export const useStore = create<Store>()(
       defaultGcPolicy: 'auto',
       setDefaultGcPolicy: (defaultGcPolicy) => set({ defaultGcPolicy }),
 
-      closeOnLaunch: false,
+      closeOnLaunch: true,
       setCloseOnLaunch: (closeOnLaunch) => set({ closeOnLaunch }),
 
       p2pEnabled: false,
@@ -468,22 +472,22 @@ export const useStore = create<Store>()(
       soundVolume: 80,
       setSoundVolume: (soundVolume) => set({ soundVolume: Math.min(100, Math.max(0, Math.round(soundVolume))) }),
 
-      instanceSyncMode: 'db_wins',
+      instanceSyncMode: 'disk_wins',
       setInstanceSyncMode: (instanceSyncMode) => set({ instanceSyncMode }),
 
       avoidBetaDependencies: true,
       setAvoidBetaDependencies: (avoidBetaDependencies) => set({ avoidBetaDependencies }),
 
-      syncGameSettings: false,
+      syncGameSettings: true,
       setSyncGameSettings: (syncGameSettings) => set({ syncGameSettings }),
 
-      showConsole: true,
+      showConsole: false,
       setShowConsole: (showConsole) => set({ showConsole }),
 
-      showHomeServers: false,
+      showHomeServers: true,
       setShowHomeServers: (showHomeServers) => set({ showHomeServers }),
 
-      confirmServerLaunch: true,
+      confirmServerLaunch: false,
       setConfirmServerLaunch: (confirmServerLaunch) => set({ confirmServerLaunch }),
 
       openGameOnStart: false,

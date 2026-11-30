@@ -216,6 +216,7 @@ pub async fn inspect_java(path: &str) -> JavaInspection {
 /// Ne touche pas au réglage de l'instance : l'appelant décide d'y poser le
 /// chemin obtenu, ce qui laisse le geste réversible.
 pub async fn install_custom_java(major: u32, vendor: &str) -> Result<String> {
+    crate::security::phone::deny_deep("Télécharger Java")?;
     let jvm_impl = if vendor == "openj9" { "openj9" } else { "hotspot" };
     let dir = super::minecraft_dir()
         .join("runtime")
@@ -321,6 +322,9 @@ pub(super) async fn ensure_java(
     vendor: JvmVendor,
     custom_path: Option<&str>,
 ) -> Result<(String, u32)> {
+    // Tout téléchargement de Java passe par ici (lancement, bouton
+    // « Installer », essai) : sur téléphone, jamais.
+    crate::security::phone::deny_deep("Télécharger Java")?;
     if let Some(path) = custom_path.filter(|p| !p.is_empty()) {
         if !Path::new(path).exists() {
             return Err(anyhow!("Chemin JVM personnalisé introuvable : {}", path));

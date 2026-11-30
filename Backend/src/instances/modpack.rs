@@ -638,6 +638,7 @@ pub async fn modpack_install_curseforge(
     state: tauri::State<'_, SharedState>,
     input: ModpackInstallCurseforgeInput,
 ) -> Result<ModpackMeta, String> {
+    crate::security::phone::desktop_only("Les modpacks Java (Modrinth, CurseForge) ne s'installent que sur PC.")?;
     check_cf_cdn_url(&input.file_url)?;
     let client = crate::net::files();
     let resp = client.get(&input.file_url).send().await.map_err(|e| e.to_string())?;
@@ -729,6 +730,9 @@ fn extract_into_instance(bytes: &[u8], dir: &std::path::Path) -> Result<Vec<Stri
 
 #[tauri::command]
 pub async fn modpack_install(app: tauri::AppHandle, input: ModpackInstallInput) -> Result<ModpackMeta, String> {
+    // Un modpack Modrinth ou CurseForge est fait pour le jeu Java (ceux
+    // d'Horizon, `.hpack`, passent par `horizon_content_install`).
+    crate::security::phone::desktop_only("Les modpacks Java (Modrinth, CurseForge) ne s'installent que sur PC.")?;
     let bytes = download_mrpack(&input.file_url).await?;
     install_pack(
         &app, &input.instance_id, bytes,
@@ -865,6 +869,7 @@ pub async fn modpack_install_from_path(
     instance_id: String,
     file_path: String,
 ) -> Result<ModpackImportResult, String> {
+    crate::security::phone::desktop_only("Les modpacks Java (Modrinth, CurseForge) ne s'installent que sur PC.")?;
     let bytes = tokio::fs::read(&file_path).await.map_err(|e| format!("Lecture du fichier : {}", e))?;
     let file_stem = std::path::Path::new(&file_path)
         .file_stem()

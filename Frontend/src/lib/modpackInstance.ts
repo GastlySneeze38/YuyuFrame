@@ -1,5 +1,6 @@
 import { listen } from '@tauri-apps/api/event'
 import { api } from '@/api/client'
+import { isPhoneApp } from '@/lib/platform'
 import type { Instance, JvmFormValues } from '@/types'
 
 /** Une version de modpack Modrinth, telle que la fenêtre de création la propose. */
@@ -54,6 +55,9 @@ export async function createInstanceFromPack(opts: {
   onCreated?: (instance: Instance) => void
   onProgress?: (step: { kind: 'preparing' } | { kind: 'installing'; current: number; total: number }) => void
 }): Promise<Instance> {
+  // Un modpack Modrinth est fait pour le jeu Java : rien à créer sur
+  // téléphone (le Rust refuse aussi, `security/phone.rs`).
+  if (isPhoneApp) throw new Error('Les modpacks Java ne s’installent que sur PC.')
   opts.onProgress?.({ kind: 'preparing' })
   const pack = await api.servers.modpack(opts.versionId)
   const index = await api.modpacks.fetchIndex(pack.file_url)

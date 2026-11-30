@@ -17,6 +17,7 @@ import { useStore } from '@/stores/useStore'
 import { showError, showNotice } from '@/stores/useErrorToast'
 import { SNAP } from '@/lib/motion'
 import { createInstanceFromPack } from '@/lib/modpackInstance'
+import { isPhoneApp } from '@/lib/platform'
 import { useT } from '@/i18n'
 import { Select, categoryLabel, compact, languageName, regionLabel, useJoinServer } from './bits'
 import { RemoteImage } from '@/components/ui/RemoteImage'
@@ -150,7 +151,7 @@ export function CatalogDetail({ server, onClose, onAdded }: { server: CatalogSer
   }
 
   const installPack = async () => {
-    if (!modpack) return
+    if (!modpack || isPhoneApp) return
     setInstalling(t('servers.page.detail.preparing'))
     try {
       // Même chemin que la fenêtre « Nouvelle instance » (lib/modpackInstance.ts).
@@ -189,7 +190,14 @@ export function CatalogDetail({ server, onClose, onAdded }: { server: CatalogSer
   // en entier, puisque l'écran défile — pas de « +N ». « Ajouter à une
   // instance » ouvre le choix dans une feuille.
   if (mobile) {
-    const primary = installing ? (
+    // Dans l'appli du téléphone, un modpack de serveur est fait pour le jeu
+    // Java : rien ne s'installe (le Rust refuserait de toute façon, voir
+    // `security/phone.rs`), on dit où le faire.
+    const primary = isPhoneApp && modpack && !packHolder ? (
+      <div className="flex h-12 items-center justify-center rounded-2xl bg-white/[0.06] px-4 text-center text-[14px] font-semibold text-white/70">
+        <span className="truncate">{t('servers.page.detail.javaPackPhone')}</span>
+      </div>
+    ) : installing ? (
       <div className="flex h-12 items-center justify-center gap-2.5 rounded-2xl bg-accent/20 px-4 text-[15px] font-semibold text-white">
         <ButtonSpinner size={16} />
         <span className="truncate">{installing}</span>

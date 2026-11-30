@@ -531,6 +531,7 @@ pub async fn import_apply(
     target_instance_id: Option<String>,
     new_instance: Option<NewInstanceParams>,
 ) -> Result<ImportResult, String> {
+    crate::security::phone::desktop_only("Importer depuis un autre launcher ne se fait que sur PC.")?;
     let source_dir = PathBuf::from(&source_mods_dir);
     let canonical_source = source_dir.canonicalize().map_err(|e| e.to_string())?;
 
@@ -612,6 +613,7 @@ pub async fn import_apply(
 
 #[tauri::command]
 pub async fn mods_import_paths(app: tauri::AppHandle, instance_id: String, paths: Vec<String>) -> Result<ImportResult, String> {
+    crate::security::phone::desktop_only("Les mods Java ne s'installent pas sur téléphone.")?;
     let dest_dir = instance_mods_dir(&instance_id);
     let sources: Vec<PathBuf> = paths
         .into_iter()

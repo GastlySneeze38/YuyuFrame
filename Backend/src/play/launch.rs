@@ -121,6 +121,9 @@ pub async fn launch_game(
     // autre Minecraft » de l'accueil) : même dossier, même compte actif.
     extra: Option<bool>,
 ) -> Result<(), String> {
+    // Sur téléphone, seule une instance Horizon se lance — avant même de
+    // toucher au compte, pour que l'erreur dise la vraie raison.
+    crate::security::phone::require_phone_instance(&state, &instance_id).await?;
     // Token rafraîchi s'il expire bientôt — voir account::fresh_session pour
     // ce qui bloque (session révoquée) ou non (Microsoft injoignable).
     let session = crate::account::minecraft::refresh_active(&state)

@@ -181,11 +181,15 @@ pub async fn packs_delete(app: tauri::AppHandle, instance_id: String, kind: Pack
 #[tauri::command]
 pub async fn packs_install(
     app: tauri::AppHandle,
+    state: tauri::State<'_, crate::state::SharedState>,
     instance_id: String,
     kind: PackKind,
     url: String,
     filename: String,
 ) -> Result<PackInfo, String> {
+    // Les packs servent aussi aux instances Horizon du téléphone : c'est
+    // l'instance visée qui décide, pas l'appareil.
+    crate::security::phone::require_phone_instance(&state, &instance_id).await?;
     let _sync = crate::sync::push_pull::Changed::new(&app, &instance_id);
     use futures::StreamExt;
     use tauri::Emitter;
@@ -253,10 +257,12 @@ pub async fn packs_install(
 #[tauri::command]
 pub async fn packs_import_paths(
     app: tauri::AppHandle,
+    state: tauri::State<'_, crate::state::SharedState>,
     instance_id: String,
     kind: PackKind,
     paths: Vec<String>,
 ) -> Result<Vec<PackInfo>, String> {
+    crate::security::phone::require_phone_instance(&state, &instance_id).await?;
     let _sync = crate::sync::push_pull::Changed::new(&app, &instance_id);
     let dir = packs_dir(&instance_id, kind);
     tokio::fs::create_dir_all(&dir).await.map_err(|e| e.to_string())?;

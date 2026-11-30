@@ -24,7 +24,7 @@ use crate::state::SharedState;
 use crate::sync::config::{self, LocalContent};
 use crate::sync::doc::{ContentRef, Origin, SyncDoc};
 
-const MODRINTH_CDN: &str = "https://cdn.modrinth.com/";
+pub(crate) const MODRINTH_CDN: &str = "https://cdn.modrinth.com/";
 const CURSEFORGE_CDN: &[&str] = &["https://edge.forgecdn.net/", "https://media.forgecdn.net/", "https://mediafilez.forgecdn.net/"];
 /// Empreintes par requête : une requête qui échoue ne doit pas emporter tout
 /// un modpack avec elle.
@@ -153,6 +153,11 @@ pub async fn describe(state: &SharedState, root: &Path, previous: Option<&SyncDo
         .collect())
 }
 
+/// Un mod du jeu Java (pas un pack, pas un mod d'Horizon).
+pub fn is_java_mod(r: &ContentRef) -> bool {
+    r.folder == "mods"
+}
+
 /// Le fichier de la référence est-il déjà là, à l'identique ?
 pub fn present(root: &Path, r: &ContentRef) -> bool {
     let Some(path) = config::content_path(root, &r.folder, &r.file) else { return false };
@@ -179,7 +184,14 @@ pub async fn install(
     report: &(dyn Fn(usize, usize, &str) + Send + Sync),
 ) -> InstallReport {
     let mut out = InstallReport::default();
-    let todo: Vec<&ContentRef> = refs.iter().filter(|r| !present(root, r)).collect();
+    // Sur téléphone, jamais de mods Java (`mods/`) : seul Horizon y tourne,
+    // et ses mods vivent dans `horizon-mods/`. Une référence Java n'arrive là
+    // que par erreur ; elle reste dans le cloud, sans rien télécharger.
+    let todo: Vec<&ContentRef> = refs
+        .iter()
+        .filter(|r| !(crate::security::phone::IS_PHONE && is_java_mod(r)))
+        .filter(|r| !present(root, r))
+        .collect();
     let total = todo.len();
     for (done, r) in todo.into_iter().enumerate() {
         report(done, total, &r.file);

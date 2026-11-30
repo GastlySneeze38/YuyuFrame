@@ -298,6 +298,8 @@ pub async fn instance_repair(
     state: tauri::State<'_, SharedState>,
     instance_id: String,
 ) -> Result<u32, String> {
+    // Retélécharge le jeu Java (client, bibliothèques, ressources).
+    crate::security::phone::desktop_only("Réparer une installation du jeu Java ne se fait que sur PC.")?;
     let row = {
         let s = state.read().await;
         let uid = user_id(&s);
