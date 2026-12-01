@@ -38,10 +38,10 @@ pub async fn yuyu_refresh_plan(state: tauri::State<'_, SharedState>) -> Result<P
 
     let session = api::store_profile(&state, &profile).await.ok_or_else(|| String::from(ApiError::not_signed_in()))?;
 
-    // Passage gratuit → payant : le paiement vient d'aboutir (le webhook
+    // Passage à la cotisation : le paiement vient d'aboutir (le webhook
     // arrive sur le serveur, jamais ici — on ne peut qu'observer après coup).
-    let now_paid = session.plan == "premium" || session.plan == "ultimate";
-    if now_paid && !matches!(before.as_deref(), Some("premium") | Some("ultimate")) {
+    let now_paid = session.plan != "free";
+    if now_paid && before.as_deref().is_none_or(|p| p == "free") {
         crate::integrations::analytics::capture("checkout_completed", json!({ "plan": &session.plan }));
     }
 
@@ -51,9 +51,19 @@ pub async fn yuyu_refresh_plan(state: tauri::State<'_, SharedState>) -> Result<P
 #[tauri::command]
 pub async fn yuyu_create_checkout(
     state: tauri::State<'_, SharedState>,
+    // `member` (cotisation seule) ou `premium` (cotisation + synchronisation).
     plan: String,
+    // `year` (une fois) ou `month` (douze mensualités, engagement d'un an que
+    // l'écran fait accepter avant). Toujours envoyé : le serveur le refuse absent.
+    billing: String,
 ) -> Result<CheckoutResp, String> {
-    let value = api::post(&state, "/payments/checkout", json!({ "plan": plan })).await?;
+    if !matches!(plan.as_str(), "member" | "premium") {
+        return Err("Formule inconnue".into());
+    }
+    if !matches!(billing.as_str(), "year" | "month") {
+        return Err("Paiement : par an ou par mois".into());
+    }
+    let value = api::post(&state, "/payments/checkout", json!({ "plan": plan, "billing": billing })).await?;
     let checkout_url = value
         .get("checkout_url")
         .and_then(|v| v.as_str())

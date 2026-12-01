@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
 import { useNavigate } from 'react-router-dom'
 import { useT } from '@/i18n'
-import { useStore } from '@/stores/useStore'
 import {
   DIVISIONS_PER_TIER,
   TIER_COLORS,
@@ -364,8 +363,9 @@ function PassColumn({ pass, season }: { pass: BattlePass | null; season: Season 
 function PassHero({ pass, season }: { pass: BattlePass; season: Season | null }) {
   const t = useT()
   const navigate = useNavigate()
-  const plan = useStore((s) => s.yuyuPlan)
-  const owned = plan !== 'free'
+  // Passage à l'association (2026-12-01) : la cotisation ne donne rien, donc
+  // le passe est ouvert à tous (LauncherAPI `launcher/pass.rs`).
+  const owned = true
   // La récompense suivante n'est réservée au passe que si son palier n'est
   // pas gratuit.
   const locked = !owned && !pass.rewards[pass.featured.tier - 1]?.free

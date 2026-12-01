@@ -7,11 +7,11 @@ import { PlanBadge } from '@/components/plans/PlanBadge'
 import { ButtonSpinner } from '@/components/ui/ButtonSpinner'
 import { useT } from '@/i18n'
 
-/** Le fond de l'initiale selon le plan : gris en gratuit, violet en Premium, ambre en Ultimate (les couleurs de `PlanBadge`). */
-const PLAN_COLORS: Record<'free' | 'premium' | 'ultimate', string> = {
+/** Le fond de l'initiale : gris sans cotisation, couleur d'accent pour un
+ *  membre (avec ou sans service — `PlanBadge` dit lequel). */
+const PLAN_COLORS: Record<'free' | 'member', string> = {
   free: 'bg-[rgba(255,255,255,0.12)] text-[rgba(255,255,255,0.75)] ring-[rgba(255,255,255,0.15)]',
-  premium: 'bg-[rgb(var(--accent))] text-white ring-[rgb(var(--accent-text)/0.55)]',
-  ultimate: 'bg-[#d97706] text-white ring-[rgba(245,158,11,0.6)]',
+  member: 'bg-[rgb(var(--accent))] text-white ring-[rgb(var(--accent-text)/0.55)]',
 }
 
 /**
@@ -22,7 +22,7 @@ const PLAN_COLORS: Record<'free' | 'premium' | 'ultimate', string> = {
  */
 export function AccountMenu() {
   const t = useT()
-  const { yuyuUsername, isPremium, isUltimate, setYuyuPlan, clearYuyuSession } = useStorePick('yuyuUsername', 'isPremium', 'isUltimate', 'setYuyuPlan', 'clearYuyuSession', 'yuyuPlan', 'yuyuPlanExpiresAt')
+  const { yuyuUsername, yuyuPlan, isMember, setYuyuPlan, clearYuyuSession } = useStorePick('yuyuUsername', 'yuyuPlan', 'isMember', 'setYuyuPlan', 'clearYuyuSession', 'yuyuPlanExpiresAt')
   const [open, setOpen] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
@@ -37,7 +37,9 @@ export function AccountMenu() {
   }, [open])
 
   if (!yuyuUsername) return null
-  const plan = isUltimate() ? 'ultimate' : isPremium() ? 'premium' : 'free'
+  const member = isMember()
+  const tone = member ? 'member' : 'free'
+  const plan = member ? yuyuPlan : 'free'
 
   const handleRefresh = async () => {
     setRefreshing(true)
@@ -65,7 +67,7 @@ export function AccountMenu() {
         title={yuyuUsername}
         aria-label={yuyuUsername}
         aria-expanded={open}
-        className={`flex h-7 w-7 items-center justify-center rounded-full text-[12px] font-black ring-2 transition-transform duration-150 hover:scale-105 max-sm:h-10 max-sm:w-10 max-sm:text-[15px] ${PLAN_COLORS[plan]}`}
+        className={`flex h-7 w-7 items-center justify-center rounded-full text-[12px] font-black ring-2 transition-transform duration-150 hover:scale-105 max-sm:h-10 max-sm:w-10 max-sm:text-[15px] ${PLAN_COLORS[tone]}`}
       >
         {yuyuUsername.charAt(0).toUpperCase()}
       </button>

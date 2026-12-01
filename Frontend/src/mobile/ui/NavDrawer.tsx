@@ -28,7 +28,6 @@ export const DRAWER_ROOTS = [...MOBILE_TABS, '/features', '/support', '/competit
 
 /** Noms des offres payantes : des noms propres, non traduits (comme le
  *  badge du PC). L'offre gratuite, elle, se traduit. */
-const PLAN_NAMES: Record<string, string> = { premium: 'Premium', ultimate: 'Ultimate' }
 
 interface Entry {
   path: string
@@ -214,7 +213,9 @@ export function NavDrawer() {
                     <span className="truncate text-[13px] text-white/55">
                       YuyuFrame ·{' '}
                       <span className={yuyuPlan === 'free' ? '' : 'font-semibold text-[rgb(var(--accent-text))]'}>
-                        {PLAN_NAMES[yuyuPlan] ?? t('account.freePlan')}
+                        {yuyuPlan === 'free'
+                          ? t('account.freePlan')
+                          : yuyuPlan === 'member' ? t('plans.badge.member') : t('plans.badge.sync')}
                       </span>
                     </span>
                   </span>

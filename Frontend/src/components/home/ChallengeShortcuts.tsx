@@ -4,7 +4,6 @@ import { useNavigate } from 'react-router-dom'
 import { FriendsButton } from '@/components/friends/FriendsButton'
 import { SNAP } from '@/lib/motion'
 import { usePass } from '@/lib/usePass'
-import { useStore } from '@/stores/useStore'
 import { useT } from '@/i18n'
 import { MissionsPanel } from './MissionsPanel'
 
@@ -50,7 +49,8 @@ export function HomeShortcuts({ width = 'w-[clamp(250px,24vw,300px)]', tall = fa
   const t = useT()
   const navigate = useNavigate()
   const { challenges, pass, meta, reroll } = usePass()
-  const owned = useStore((s) => s.yuyuPlan) !== 'free'
+  // Le passe est ouvert à tous depuis le passage à l'association (2026-12-01).
+  const owned = true
   const todo = challenges?.filter((c) => c.progress < c.goal).length ?? 0
   // Les missions s'ouvrent en tiroir : on les consulte sans quitter l'accueil.
   const [missionsOpen, setMissionsOpen] = useState(false)

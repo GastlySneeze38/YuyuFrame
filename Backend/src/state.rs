@@ -43,12 +43,12 @@ impl YuyuSession {
             .unwrap_or(true)
     }
 
+    /// Le service « Synchronisation cloud », pris avec la cotisation à
+    /// l'association. Codes internes (LauncherAPI `billing/entitlement.rs`) :
+    /// `premium` = cotisation + synchronisation, `member` = cotisation seule
+    /// (qui ne donne rien), `ultimate` = ancien code, lu comme `premium`.
     pub fn is_premium(&self) -> bool {
         (self.plan == "premium" || self.plan == "ultimate") && self.plan_not_expired()
-    }
-
-    pub fn is_ultimate(&self) -> bool {
-        self.plan == "ultimate" && self.plan_not_expired()
     }
 }
 
@@ -188,17 +188,14 @@ impl AppState {
         self.yuyu_session.as_ref().map(|y| y.user_id)
     }
 
-    /// Contrôle de plan unique du launcher : les commandes payantes et la
-    /// garde d'écran (`security::plan_guard`) passent toutes par là, donc elles ne
-    /// peuvent pas diverger. Pas de session = pas d'abonnement.
+    /// Contrôle unique des services de l'association : les commandes qui en
+    /// dépendent et la garde d'écran (`security::plan_guard`) passent toutes
+    /// par là, donc elles ne peuvent pas diverger. Pas de session = pas de
+    /// cotisation. Un seul service existe : la synchronisation (`premium`).
     pub fn require_plan(&self, plan: &str) -> Result<(), crate::server::error::ApiError> {
         use crate::server::error::ApiError;
         let session = self.yuyu_session.as_ref().ok_or_else(ApiError::not_signed_in)?;
-        let granted = match plan {
-            "ultimate" => session.is_ultimate(),
-            _ => session.is_premium(),
-        };
-        if granted {
+        if session.is_premium() {
             Ok(())
         } else {
             Err(ApiError::plan_required(plan))

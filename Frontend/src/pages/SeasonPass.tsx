@@ -9,7 +9,6 @@ import { GlowPulse } from '@/components/ui/GlowPulse'
 import { FREE_COLOR, Missions, PASS_COLOR } from '@/components/competitive/Challenges'
 import { type BattlePass, type Challenge, type MissionsMeta, type PassReward } from '@/lib/competitive'
 import { usePass } from '@/lib/usePass'
-import { useStore } from '@/stores/useStore'
 import { useT } from '@/i18n'
 
 /** Paliers par chapitre : une rangée à l'écran. */
@@ -87,7 +86,9 @@ function PassBoard({ pass, challenges, meta, reroll }: {
   reroll: (id: string) => Promise<void>
 }) {
   const t = useT()
-  const owned = useStore((s) => s.yuyuPlan) !== 'free'
+  // Le passe est ouvert à tous depuis le passage à l'association (2026-12-01) :
+  // la cotisation ne donne rien (LauncherAPI `launcher/pass.rs`).
+  const owned = true
   const chapters = Math.ceil(pass.tiers / CHAPTER_SIZE)
   // Le volet des missions : replié d'office, la page s'ouvre sur le passe.
   const [missionsOpen, setMissionsOpen] = useState(false)

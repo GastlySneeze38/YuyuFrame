@@ -14,7 +14,7 @@ import { persist } from 'zustand/middleware'
  * vaut toujours faux, quoi que contienne le stockage.
  */
 /** Plan imposé à l'interface par l'atelier : `real` = celui du compte. */
-export type DevPlan = 'real' | 'free' | 'premium' | 'ultimate'
+export type DevPlan = 'real' | 'free' | 'member' | 'premium'
 
 interface DevFlags {
   demoData: boolean
@@ -22,7 +22,7 @@ interface DevFlags {
   /** Voir le launcher comme un autre plan (`dev/planOverride.ts`). */
   plan: DevPlan
   /** Le vrai plan du compte, gardé de côté tant qu'un autre est imposé. */
-  realPlan: { plan: 'free' | 'premium' | 'ultimate'; expiresAt: number | null } | null
+  realPlan: { plan: 'free' | 'member' | 'premium' | 'ultimate'; expiresAt: number | null } | null
   setPlan: (plan: DevPlan) => void
 }
 

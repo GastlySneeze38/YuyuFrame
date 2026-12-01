@@ -1,12 +1,12 @@
 # Privacy Policy
 
-**Last updated: 29 November 2026**
+**Last updated: 1 December 2026**
 
 ## 1. Who we are
 
 YuyuFrame is a Minecraft launcher developed by Ghasty. The source code of the launcher is public: https://github.com/GastlySneeze38/YuyuFrame. This policy describes what the launcher and the YuyuFrame servers do with your data. You are asked to accept it when you create a YuyuFrame account.
 
-A YuyuFrame account is optional: the launcher installs and starts Minecraft without one. An account is needed for a subscription, cloud sync, support tickets, crash reports, reviews, friends, and making the skin of an offline Minecraft account visible to other players.
+A YuyuFrame account is optional: the launcher installs and starts Minecraft without one. An account is needed for the membership, cloud sync, support tickets, crash reports, reviews, friends, and making the skin of an offline Minecraft account visible to other players.
 
 ## 2. Data we collect
 
@@ -34,9 +34,11 @@ A YuyuFrame account is optional: the launcher installs and starts Minecraft with
 
 **Shared duels (on by default, can be turned off).** To improve how duels are scored, the game sends the 1v1 duels you play while signed in to our server, ranked or not, unless you turn off "Share my duels" in its PvP settings. The record is anonymised on your computer before it is sent: you and your opponent become pseudonyms that only your installation can link back to a player, and the server address becomes a fingerprint. It describes the fight itself — positions, movements, where players look, your health, hits, items used, the keys you hold, the contents of your hotbar and inventory — never your opponent's health or chat messages. It comes with a summary (mode, result, length, score) and the Minecraft and client versions, and is attached to your account so we can follow how a player's level changes from one duel to the next. Only our team sees shared duels; they are never shown to other players.
 
-**Subscription and payment.** Paid plans are billed through Stripe or Lemon Squeezy. You enter your payment details on their hosted page; YuyuFrame servers never receive your card number. We receive a signed notification saying which plan was bought, for which account, and the amount, and we keep it in a billing journal.
+**Membership, services and payment.** YuyuFrame is run by a non-profit association. The membership fee and the cloud services added to it are paid through Stripe or Lemon Squeezy. You enter your payment details on their hosted page; YuyuFrame servers never receive your card number. We receive a signed notification saying what was paid (membership alone or with services, once or monthly), for which account, and the amount, and we keep it in a billing journal.
 
-**Cloud sync (paid plans).** While automatic sync is on (Sync screen, on by default for subscribers), the configuration of each of your instances is uploaded to our servers so it can be used on your other devices: the game and mod settings (`options.txt`, the `config` folder, shader settings, the settings of the built-in client) and your list of saved servers (names and addresses, without their icons). Mods, resource packs and shaders are never uploaded: only their name, size and fingerprint, and where to download them again (Modrinth, CurseForge or the Horizon registry). Worlds are never uploaded. Instances are synced on their own when the launcher starts and before and after each game; turning automatic sync off stops it. We also record which of your signed-in devices syncs which instance, only to show it on the Sync screen; this link disappears when you sign that device out or delete the instance. The same feature syncs your launcher settings (appearance, memory, behaviour — never your language or storage folder), your offline Minecraft accounts (name and identifier) with the web address of their skin when that skin is published, and the list of skins you wore that have a web address. Skin images themselves are never uploaded. We do not inspect this data beyond what is needed to run the feature.
+**Donations.** A donation is not tied to any account: the launcher and the website only open a donation link, and nothing that identifies you is sent with it. The payment provider receives your payment details directly; we receive its signed notification with the amount, which we keep in the billing journal without linking it to a YuyuFrame account.
+
+**Cloud sync (a service added to the membership).** While automatic sync is on (Sync screen, on by default for members who added the service), the configuration of each of your instances is uploaded to our servers so it can be used on your other devices: the game and mod settings (`options.txt`, the `config` folder, shader settings, the settings of the built-in client) and your list of saved servers (names and addresses, without their icons). Mods, resource packs and shaders are never uploaded: only their name, size and fingerprint, and where to download them again (Modrinth, CurseForge or the Horizon registry). Worlds are never uploaded. Instances are synced on their own when the launcher starts and before and after each game; turning automatic sync off stops it. We also record which of your signed-in devices syncs which instance, only to show it on the Sync screen; this link disappears when you sign that device out or delete the instance. The same feature syncs your launcher settings (appearance, memory, behaviour — never your language or storage folder), your offline Minecraft accounts (name and identifier) with the web address of their skin when that skin is published, and the list of skins you wore that have a web address. Skin images themselves are never uploaded. We do not inspect this data beyond what is needed to run the feature.
 
 **Usage statistics.** The launcher sends anonymous usage events (for example: launcher started, instance created, content installed, game launched) to PostHog, hosted in the European Union. They carry the installation identifier, the launcher version and the operating system, not your username or your e-mail address. You can turn them off at any time in the launcher settings.
 
@@ -52,7 +54,7 @@ A YuyuFrame account is optional: the launcher installs and starts Minecraft with
 
 ## 3. How we use your data
 
-Your data is used to sign you in and protect your account, to run the features you use (subscription, cloud sync, support, crash reports, reviews), to enforce bans, and to understand how the launcher is used so we can improve it. We do not use your data for advertising and we do not sell it.
+Your data is used to sign you in and protect your account, to run the features you use (membership, cloud sync, support, crash reports, reviews), to enforce bans, and to understand how the launcher is used so we can improve it. We do not use your data for advertising and we do not sell it.
 
 ## 4. Where your data is stored and how it is protected
 

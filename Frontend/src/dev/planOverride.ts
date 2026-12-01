@@ -1,6 +1,7 @@
 /**
  * Plan imposé par l'atelier (Ctrl+Maj+M) : voir le launcher en gratuit, en
- * abonné ou en Ultimate sans toucher au compte.
+ * membre (cotisation seule) ou en membre avec la synchronisation, sans toucher
+ * au compte.
  *
  * Le plan vit dans le magasin (`yuyuPlan`), lu par une trentaine d'écrans : on
  * le remplace là, plutôt que d'apprendre l'atelier à chacun. Le vrai plan est

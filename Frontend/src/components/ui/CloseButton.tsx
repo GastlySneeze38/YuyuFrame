@@ -2,8 +2,8 @@ import type { CSSProperties } from 'react'
 import { CloseIcon } from './icons/CloseIcon'
 
 // Bouton "X" de fermeture — SVG dupliqué dans ModalShell, ModDetailModal et
-// UpgradeModal. Les couleurs par défaut correspondent au style de ModalShell ;
-// UpgradeModal passe les siennes via `style` (positionnement + teintes propres).
+// MembershipCheckout. Les couleurs par défaut correspondent au style de
+// ModalShell ; un appelant peut passer les siennes via `style`.
 export function CloseButton({
   onClick,
   size = 28,

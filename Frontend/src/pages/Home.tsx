@@ -115,7 +115,8 @@ function useFeatures(t: ReturnType<typeof useT>) {
       title: t('home.features.proTitle'),
       desc: t('home.features.proDesc'),
       icon: <svg viewBox="0 0 24 24" fill="currentColor" width="1em" height="1em"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 4l5 2.18V11c0 3.5-2.33 6.79-5 7.93-2.67-1.14-5-4.43-5-7.93V7.18L12 5z" /></svg>,
-      path: null,
+      // L'association : mène à « Soutenir » (cotisation et dons).
+      path: '/plans',
     },
   ] as const
 }

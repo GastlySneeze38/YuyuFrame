@@ -5,7 +5,6 @@ import { useNavigate } from 'react-router-dom'
 import { ModalShell } from '@/components/ui/ModalShell'
 import { Button } from '@/components/ui/Button'
 import { api } from '@/api/client'
-import { parseApiError } from '@/lib/apiError'
 import { useStore } from '@/stores/useStore'
 import { useT } from '@/i18n'
 
@@ -26,7 +25,6 @@ export function PlanGate({ feature, children }: { feature: string; children: Rea
   // au backend sans quitter la page.
   const plan = useStore((s) => s.yuyuPlan)
   const [verdict, setVerdict] = useState<'checking' | 'allowed' | 'denied'>('checking')
-  const [requiredPlan, setRequiredPlan] = useState('premium')
 
   useEffect(() => {
     let cancelled = false
@@ -36,19 +34,15 @@ export function PlanGate({ feature, children }: { feature: string; children: Rea
       .then(() => {
         if (!cancelled) setVerdict('allowed')
       })
-      .catch((e) => {
-        if (cancelled) return
-        const err = parseApiError(e)
-        const required = err.extra.required_plan
-        if (typeof required === 'string') setRequiredPlan(required)
-        setVerdict('denied')
+      .catch(() => {
+        // Un seul service existe (la synchronisation) : le texte n'a plus de
+        // formule à nommer, il renvoie vers la page Soutenir.
+        if (!cancelled) setVerdict('denied')
       })
     return () => {
       cancelled = true
     }
   }, [feature, plan])
-
-  const planName = requiredPlan === 'ultimate' ? 'Ultimate' : 'Premium'
 
   return (
     <>
@@ -61,7 +55,7 @@ export function PlanGate({ feature, children }: { feature: string; children: Rea
             maxWidth="max-w-sm"
           >
             <p className="text-[13px] leading-relaxed text-txt-secondary">
-              {t('planGate.text').replace('{plan}', planName)}
+              {t('planGate.text')}
             </p>
             <div className="flex gap-2">
               <Button variant="ghost" fullWidth onClick={() => navigate(-1)}>

@@ -8,7 +8,8 @@
 
 use crate::state::SharedState;
 
-/// Plan exigé par chaque fonctionnalité fermée. Une clé absente est ouverte :
+/// Formule exigée par chaque fonctionnalité fermée — `premium`, code interne de
+/// « cotisation + synchronisation cloud ». Une clé absente est ouverte :
 /// une page ajoutée sans être inscrite ici reste accessible plutôt que de
 /// devenir silencieusement introuvable.
 fn required_plan(feature: &str) -> Option<&'static str> {

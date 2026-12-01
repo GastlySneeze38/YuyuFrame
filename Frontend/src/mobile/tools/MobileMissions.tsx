@@ -2,7 +2,6 @@ import { useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { useNavigate } from 'react-router-dom'
 import { useT } from '@/i18n'
-import { useStore } from '@/stores/useStore'
 import { ScreenHeader } from '@/mobile/ui/ScreenHeader'
 import { CARD, LIST, Note, RowChevron, Section } from '@/mobile/ui/kit'
 import { RewardImage } from '@/components/competitive/RewardImage'
@@ -102,7 +101,8 @@ export function MobileMissions() {
 function PassCard({ pass, season }: { pass: BattlePass; season: Season | null }) {
   const t = useT()
   const navigate = useNavigate()
-  const owned = useStore((s) => s.yuyuPlan) !== 'free'
+  // Le passe est ouvert à tous depuis le passage à l'association (2026-12-01).
+  const owned = true
   const locked = !owned && !pass.rewards[pass.featured.tier - 1]?.free
   const daysLeft = season?.end ? Math.max(0, Math.ceil((season.end - Date.now()) / 86_400_000)) : null
 
@@ -360,7 +360,8 @@ function PassBoard({ pass }: { pass: BattlePass }) {
   const t = useT()
   const navigate = useNavigate()
   const reduce = useReducedMotion()
-  const owned = useStore((s) => s.yuyuPlan) !== 'free'
+  // Le passe est ouvert à tous depuis le passage à l'association (2026-12-01).
+  const owned = true
   const chapters = Math.ceil(pass.tiers / CHAPTER_SIZE)
   const nextTier = Math.min(pass.tier + 1, pass.tiers)
   const [selected, setSelected] = useState(nextTier)

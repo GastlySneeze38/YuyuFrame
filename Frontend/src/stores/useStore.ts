@@ -6,7 +6,11 @@ import type { Instance, JvmVendor, Version, Account } from '@/types'
 import { AUTH_SYSTEM_VERSION } from '@/config/authVersion'
 import { matches as isMobileScreen } from '@/mobile/useIsMobile'
 
-export type YuyuPlan = 'free' | 'premium' | 'ultimate'
+/** Codes internes du droit, jamais affichés (LauncherAPI `billing/entitlement.rs`,
+ *  2026-12-01) : `member` = cotisation seule (ne donne rien), `premium` =
+ *  cotisation + service « Synchronisation cloud ». `ultimate` est un ancien
+ *  code, lu comme `premium`. */
+export type YuyuPlan = 'free' | 'member' | 'premium' | 'ultimate'
 
 /** Cartes proposées en haut de la page Stats. */
 export const STAT_CARD_IDS = [
@@ -78,8 +82,10 @@ interface Store {
   }) => void
   setYuyuPlan: (plan: YuyuPlan, planExpiresAt: number | null) => void
   clearYuyuSession: () => void
+  /** Le service « Synchronisation cloud » est-il dans la cotisation en cours ? */
   isPremium: () => boolean
-  isUltimate: () => boolean
+  /** Une cotisation est-elle en cours, avec ou sans service ? */
+  isMember: () => boolean
 
   // ── Connectivité LauncherAPI (jamais persistée — revérifiée à chaque
   // démarrage) — `null` tant qu'aucun check n'a encore abouti, pour ne pas
@@ -363,10 +369,10 @@ export const useStore = create<Store>()(
         const notExpired = yuyuPlanExpiresAt === null || yuyuPlanExpiresAt > Date.now() / 1000
         return active && notExpired
       },
-      isUltimate: () => {
+      isMember: () => {
         const { yuyuPlan, yuyuPlanExpiresAt } = get()
         const notExpired = yuyuPlanExpiresAt === null || yuyuPlanExpiresAt > Date.now() / 1000
-        return yuyuPlan === 'ultimate' && notExpired
+        return yuyuPlan !== 'free' && notExpired
       },
 
       apiOnline: null,

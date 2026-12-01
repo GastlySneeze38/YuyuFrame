@@ -265,9 +265,9 @@ function PlanOverride() {
   const signedIn = useStore((s) => s.yuyuSignedIn)
   const options: { value: DevPlan; label: string }[] = [
     { value: 'real', label: 'Réel' },
-    { value: 'free', label: 'Gratuit' },
-    { value: 'premium', label: 'Premium' },
-    { value: 'ultimate', label: 'Ultimate' },
+    { value: 'free', label: 'Sans cotisation' },
+    { value: 'member', label: 'Cotisation' },
+    { value: 'premium', label: 'Cotisation + sync' },
   ]
   return (
     <div className="flex items-center justify-between gap-4 border-t border-border pt-4">

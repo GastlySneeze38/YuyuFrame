@@ -17,8 +17,9 @@ pub const CODE_NOT_SIGNED_IN: &str = "not_signed_in";
 /// Session fermée côté serveur (refresh refusé, appareil déconnecté, vol de
 /// jeton détecté) : il faut revenir à l'écran de connexion.
 pub const CODE_SESSION_REVOKED: &str = "session_revoked";
-/// Le plan de la session ne suffit pas pour cette fonctionnalité. `extra`
-/// porte `required_plan` : le frontend y renvoie la page des offres.
+/// Le service demandé n'est pas dans la cotisation de la session. `extra`
+/// porte `required_plan` (code interne, `premium` = cotisation +
+/// synchronisation) : le frontend y renvoie la page de la cotisation.
 pub const CODE_PLAN_REQUIRED: &str = "plan_required";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -46,12 +47,12 @@ impl ApiError {
         Self::new(CODE_NOT_SIGNED_IN, "Connecte-toi à ton compte YuyuFrame")
     }
 
-    /// Plan insuffisant. Le nom du plan attendu voyage dans `extra` pour que
-    /// l'interface sache quelle offre mettre en avant.
+    /// Service absent de la cotisation. Le code attendu voyage dans `extra`
+    /// pour que l'interface sache quelle formule proposer.
     pub fn plan_required(plan: &str) -> Self {
         let mut e = Self::new(
             CODE_PLAN_REQUIRED,
-            format!("Cette fonctionnalité est réservée à l'abonnement {plan}"),
+            "La synchronisation cloud est un service de l'association : ajoute-la à ta cotisation".to_string(),
         );
         e.extra.insert("required_plan".into(), serde_json::Value::String(plan.into()));
         e

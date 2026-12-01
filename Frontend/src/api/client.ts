@@ -624,8 +624,10 @@ export const api = {
       invoke<YuyuSessionResp>('yuyu_login', { login, password }),
     logout: () => invoke<void>('yuyu_logout'),
     refreshPlan: () => invoke<YuyuPlanResp>('yuyu_refresh_plan'),
-    createCheckout: (plan: string) =>
-      invoke<YuyuCheckoutResp>('yuyu_create_checkout', { plan }),
+    /** Page de paiement de la cotisation : `member` (seule) ou `premium`
+     *  (avec la synchronisation), par an ou en douze mensualités. */
+    createCheckout: (plan: 'member' | 'premium', billing: 'year' | 'month') =>
+      invoke<YuyuCheckoutResp>('yuyu_create_checkout', { plan, billing }),
     /** Lève aussi le mot de passe provisoire et ferme les autres appareils. */
     changePassword: (current: string, newPassword: string, mfaCode?: string) =>
       invoke<void>('yuyu_change_password', { current, newPassword, mfaCode: mfaCode || null }),

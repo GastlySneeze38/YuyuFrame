@@ -185,7 +185,7 @@ export function MobileAccount(p: {
                 </span>
                 <span className={`truncate text-[13px] ${yuyuSignedIn && yuyuPlan !== 'free' ? 'font-semibold text-[rgb(var(--accent-text))]' : 'text-white/55'}`}>
                   {yuyuSignedIn
-                    ? `${t('account.yuyuAccount')} · ${yuyuPlan === 'premium' ? 'Premium' : yuyuPlan === 'ultimate' ? 'Ultimate' : t('account.freePlan')}`
+                    ? `${t('account.yuyuAccount')} · ${yuyuPlan === 'free' ? t('account.freePlan') : yuyuPlan === 'member' ? t('plans.badge.member') : t('plans.badge.sync')}`
                     : t('account.signIn')}
                 </span>
               </span>
