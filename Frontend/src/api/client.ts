@@ -115,6 +115,9 @@ export interface FleetConfig {
   blocked_agent_versions: { version: string; reason: string }[]
   flags: FleetFlag[]
   announcements: FleetAnnouncement[]
+  /** Cagnotte de l'année de l'association (écran « Soutenir ») ; absente
+   *  d'un serveur d'avant ou si le serveur n'a pas pu la lire. */
+  funding?: { year: number; raised_cents: number } | null
 }
 
 /** Un appareil connecté au compte (écran « Ma sécurité »). */

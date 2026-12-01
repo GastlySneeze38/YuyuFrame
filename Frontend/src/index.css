@@ -779,3 +779,133 @@ body {
   .paid-live::after { animation: none; }
   .paid-swap { animation: none; }
 }
+
+/* ── Écran « Soutenir » (components/plans/, 2026-12-01) ──────────────────────
+ * La cagnotte se remplit à l'ouverture, puis un reflet la parcourt de temps
+ * en temps. La vitrine de la synchronisation est UNE boucle (`--sync-cycle`)
+ * partagée par toutes ses pièces : réglage sur le téléphone (0-30 %), trajet
+ * (30-66 %), arrivée sur le PC et bouton Jouer (66-95 %), les étapes du texte
+ * s'éclairant au même rythme. Seuls `transform`, `opacity` et `clip-path`
+ * bougent. Animations réduites : l'état d'arrivée, immobile (fin du bloc). */
+.fund-fill {
+  animation: fund-fill 1.2s cubic-bezier(0.23, 1, 0.32, 1) 150ms backwards;
+}
+@keyframes fund-fill {
+  from { clip-path: inset(0 100% 0 0 round 999px); }
+}
+.fund-sheen {
+  animation: fund-sheen 3.6s cubic-bezier(0.45, 0, 0.55, 1) 1.6s infinite;
+  transform: translateX(-120%);
+}
+@keyframes fund-sheen {
+  0% { transform: translateX(-120%); }
+  45%, 100% { transform: translateX(420%); }
+}
+
+.support-card { --sync-cycle: 4.2s; }
+
+.sync-packet {
+  animation: sync-packet var(--sync-cycle) linear infinite;
+}
+.sync-packet-trail-1 { animation-delay: 70ms; }
+.sync-packet-trail-2 { animation-delay: 140ms; }
+@keyframes sync-packet {
+  0%, 30% { transform: translateX(0); opacity: 0; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  34% { opacity: 1; }
+  62% { opacity: 1; }
+  66%, 100% { transform: translateX(100%); opacity: 0; }
+}
+/* Le retour, plus lent et à contretemps : il existe, il n'est pas le sujet. */
+.sync-packet-back {
+  animation: sync-packet-back calc(var(--sync-cycle) * 1.5) cubic-bezier(0.65, 0, 0.35, 1) infinite;
+  animation-delay: calc(var(--sync-cycle) * -0.4);
+}
+@keyframes sync-packet-back {
+  0%, 55% { transform: translateX(100%); opacity: 0; }
+  60% { opacity: 1; }
+  92% { opacity: 1; }
+  96%, 100% { transform: translateX(0); opacity: 0; }
+}
+
+.sync-slider { transform: scaleX(0.75); }
+.sync-slider-phone { animation: sync-slider-phone var(--sync-cycle) cubic-bezier(0.23, 1, 0.32, 1) infinite; }
+@keyframes sync-slider-phone {
+  0%, 6% { transform: scaleX(0.4); }
+  22%, 94% { transform: scaleX(0.75); }
+  100% { transform: scaleX(0.4); }
+}
+.sync-slider-pc { animation: sync-slider-pc var(--sync-cycle) cubic-bezier(0.23, 1, 0.32, 1) infinite; }
+@keyframes sync-slider-pc {
+  0%, 66% { transform: scaleX(0.4); }
+  74%, 94% { transform: scaleX(0.75); }
+  100% { transform: scaleX(0.4); }
+}
+
+.sync-row-phone { animation: sync-row-phone var(--sync-cycle) cubic-bezier(0.23, 1, 0.32, 1) infinite; }
+@keyframes sync-row-phone {
+  0%, 12% { opacity: 0; transform: translateY(-3px); }
+  20%, 94% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: none; }
+}
+.sync-row-pc { animation: sync-row-pc var(--sync-cycle) cubic-bezier(0.23, 1, 0.32, 1) infinite; }
+@keyframes sync-row-pc {
+  0%, 67% { opacity: 0; transform: translateY(-3px); }
+  75%, 94% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: none; }
+}
+
+/* Le bouton Jouer du PC : un halo, puis une petite impulsion. */
+.sync-play { animation: sync-play var(--sync-cycle) cubic-bezier(0.23, 1, 0.32, 1) infinite; }
+@keyframes sync-play {
+  0%, 76% { transform: scale(1); }
+  82% { transform: scale(1.08); }
+  90%, 100% { transform: scale(1); }
+}
+.sync-play::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 8px;
+  box-shadow: 0 0 16px 2px rgb(var(--accent) / 0.75);
+  opacity: 0;
+  animation: sync-play-glow var(--sync-cycle) ease-out infinite;
+}
+@keyframes sync-play-glow {
+  0%, 74% { opacity: 0; }
+  82%, 90% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* Les trois étapes, chacune son tiers de la boucle. */
+.sync-step {
+  opacity: 0.45;
+  animation: sync-step var(--sync-cycle) ease-out infinite backwards;
+}
+.sync-step-2 { animation-delay: calc(var(--sync-cycle) / 3); }
+.sync-step-3 { animation-delay: calc(var(--sync-cycle) * 2 / 3); }
+@keyframes sync-step {
+  0% { opacity: 0.45; background-color: transparent; }
+  4%, 30% { opacity: 1; background-color: rgb(255 255 255 / 0.04); }
+  36%, 100% { opacity: 0.45; background-color: transparent; }
+}
+.sync-step-dot {
+  background: rgb(var(--accent) / 0.16);
+  color: rgb(var(--accent-text));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fund-sheen, .sync-packet, .sync-packet-back, .sync-play::after { animation: none; opacity: 0; }
+  .sync-slider-phone, .sync-slider-pc, .sync-row-phone, .sync-row-pc, .sync-play { animation: none; opacity: 1; transform: none; }
+  .sync-slider-phone, .sync-slider-pc { transform: scaleX(0.75); }
+  .sync-step { animation: none; opacity: 1; }
+}
+[data-motion='reduced'] .fund-sheen,
+[data-motion='reduced'] .sync-packet,
+[data-motion='reduced'] .sync-packet-back,
+[data-motion='reduced'] .sync-play::after { animation: none; opacity: 0; }
+[data-motion='reduced'] .sync-row-phone,
+[data-motion='reduced'] .sync-row-pc,
+[data-motion='reduced'] .sync-play { animation: none; opacity: 1; transform: none; }
+[data-motion='reduced'] .sync-slider-phone,
+[data-motion='reduced'] .sync-slider-pc { animation: none; transform: scaleX(0.75); }
+[data-motion='reduced'] .sync-step { animation: none; opacity: 1; }

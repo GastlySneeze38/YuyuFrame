@@ -44,6 +44,34 @@ function round(v: number): number {
   return Math.round(v * 100) / 100
 }
 
+// ── Objectif de l'année ─────────────────────────────────────────────────────
+
+/** Ce que YuyuFrame coûte par an, dans l'ordre où la cagnotte les couvre :
+ *  la barre de l'écran Soutenir se remplit dépense après dépense. La somme
+ *  est l'objectif ; ce qui est collecté vient du serveur (`GET /v1/config`,
+ *  `funding`, LauncherAPI `billing/funding.rs`). */
+export const TOOLS_MONTH_EUR = 22
+export const YEARLY_EXPENSES = [
+  { id: 'server' as const, eur: 80, color: 'rgb(var(--accent))' },
+  { id: 'domain' as const, eur: 10, color: '#38bdf8' },
+  { id: 'apple' as const, eur: 100, color: '#e5e7eb' },
+  { id: 'tools' as const, eur: TOOLS_MONTH_EUR * MONTHS, color: '#f472b6' },
+]
+export type ExpenseId = (typeof YEARLY_EXPENSES)[number]['id']
+export const YEARLY_GOAL_EUR = YEARLY_EXPENSES.reduce((sum, e) => sum + e.eur, 0)
+
+/** Part de chaque dépense couverte par `raised` euros, de 0 à 1. */
+export function coverage(raised: number): Record<ExpenseId, number> {
+  let left = Math.max(0, raised)
+  const out = {} as Record<ExpenseId, number>
+  for (const e of YEARLY_EXPENSES) {
+    const part = Math.min(left, e.eur)
+    out[e.id] = part / e.eur
+    left -= part
+  }
+  return out
+}
+
 // ── Dons ────────────────────────────────────────────────────────────────────
 
 /** Montants proposés d'un geste ; un autre montant se tape. */

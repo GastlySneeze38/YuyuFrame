@@ -16,7 +16,7 @@ L'utilisation de certaines fonctionnalités nécessite la création d'un compte 
 
 ## 4. Cotisation, services cloud et dons
 
-**Cotisation.** La cotisation fait de vous membre de l'Association pour un an. Elle ne donne aucune contrepartie : le launcher reste le même pour tous. Elle se paie depuis le launcher :
+**Cotisation.** La cotisation fait de vous membre de l'Association pour un an, avec le droit de vote à son assemblée générale, qui se réunit chaque année. Elle ne donne aucune autre contrepartie : le launcher reste le même pour tous. Elle se paie depuis le launcher :
 
 - en une fois, pour un an ;
 - ou en douze mensualités. **Le paiement mensuel vous engage pour un an** : les douze mensualités sont dues et la cotisation ne peut pas être arrêtée avant la fin de l'année. Cet engagement est indiqué avant le paiement et doit être accepté expressément.

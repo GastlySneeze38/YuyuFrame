@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useStorePick } from '@/stores/useStore'
 import { openExternal } from '@/lib/openExternal'
@@ -9,6 +9,9 @@ import {
 } from '@/data/membership'
 import { useMembership } from './useMembership'
 import { MembershipCheckout } from './MembershipCheckout'
+import { FundingGoal } from './FundingGoal'
+import { SyncShowcase } from './SyncShowcase'
+import { FutureSection } from './FutureSection'
 import { useT } from '@/i18n'
 
 /**
@@ -16,8 +19,10 @@ import { useT } from '@/i18n'
  * (`pages/Plans.tsx`) et sur téléphone (`mobile/MobilePlans.tsx`), qui n'y
  * ajoutent que leur en-tête.
  *
- * Trois choses, dans cet ordre : ce qu'est l'association, la cotisation et
- * ses services, le don. Ce qui touche à l'engagement n'est jamais en petit :
+ * Dans cet ordre : l'objectif de l'année (ce que coûte YuyuFrame, ce qui est
+ * collecté, avec les deux gestes possibles), la synchronisation cloud, la
+ * cotisation et le don, ce que l'association prépare (tournois), puis les
+ * questions. Ce qui touche à l'engagement n'est jamais en petit :
  * payer par mois, c'est s'engager pour un an, et l'écran le dit en clair à
  * côté du prix, puis le fait cocher avant de payer.
  */
@@ -35,27 +40,42 @@ export function MembershipContent({ compact = false }: { compact?: boolean }) {
     ? new Date(yuyuPlanExpiresAt * 1000).toLocaleDateString(language, { day: 'numeric', month: 'long', year: 'numeric' })
     : null
 
+  const membershipRef = useRef<HTMLElement>(null)
+  const donateRef = useRef<HTMLDivElement>(null)
+  const goTo = (el: HTMLElement | null) => el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  const syncIncluded = member && isPremium()
+
+  const status = yuyuSignedIn ? (
+    <span className="flex w-fit items-center gap-2 rounded-full bg-black/25 px-3 py-1.5 text-[12px] font-semibold text-txt-primary">
+      <span className={`h-2 w-2 rounded-full ${member ? 'bg-[rgb(134,239,172)]' : 'bg-white/30'}`} />
+      {member ? (until ? t('plans.statusMember', { date: until }) : t('plans.statusMemberNoEnd')) : t('plans.statusFree')}
+      {syncIncluded && <span className="text-txt-secondary">· {t('plans.statusSync')}</span>}
+    </span>
+  ) : null
+
   return (
-    <div className={`mx-auto flex w-full max-w-5xl flex-col ${compact ? 'gap-9 px-5 pb-12 pt-6' : 'gap-12 px-10 pb-16 pt-10'}`}>
-      {/* ── L'association ── */}
-      <section className="flex flex-col gap-3">
-        <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-accent-text">{t('plans.heroKicker')}</span>
-        <h1 className={`font-black leading-[1.1] tracking-[-0.02em] text-txt-primary ${compact ? 'text-[26px]' : 'text-[34px]'}`}>
-          {t('plans.heroTitle')}
-        </h1>
-        <p className="max-w-2xl text-[14px] leading-relaxed text-txt-secondary">{t('plans.heroText')}</p>
-        {yuyuSignedIn && (
-          <span className="mt-1 flex w-fit items-center gap-2 rounded-full bg-white/[0.05] px-3 py-1.5 text-[12.5px] font-semibold text-txt-primary">
-            <span className={`h-2 w-2 rounded-full ${member ? 'bg-[rgb(134,239,172)]' : 'bg-white/30'}`} />
-            {member ? (until ? t('plans.statusMember', { date: until }) : t('plans.statusMemberNoEnd')) : t('plans.statusFree')}
-            {member && isPremium() && <span className="text-txt-secondary">· {t('plans.statusSync')}</span>}
-          </span>
-        )}
-      </section>
+    <div className={`mx-auto flex w-full max-w-5xl flex-col ${compact ? 'gap-8 px-4 pb-12 pt-4' : 'gap-10 px-10 pb-16 pt-8'}`}>
+      {/* ── L'objectif de l'année : la première chose qu'on voit ── */}
+      <FundingGoal
+        compact={compact}
+        status={status}
+        onJoin={() => goTo(membershipRef.current)}
+        onDonate={() => goTo(donateRef.current)}
+      />
+
+      {/* ── Le service cloud ── */}
+      <SyncShowcase
+        compact={compact}
+        included={syncIncluded}
+        onAdd={() => {
+          if (!m.services.includes('sync')) m.toggleService('sync')
+          goTo(membershipRef.current)
+        }}
+      />
 
       <div className={`grid gap-6 ${compact ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-[1.35fr_1fr]'}`}>
         {/* ── Cotisation et services ── */}
-        <section className="flex flex-col gap-5 rounded-2xl border border-line bg-surface-2 p-6">
+        <section ref={membershipRef} className="flex scroll-mt-4 flex-col gap-5 rounded-2xl border border-line bg-surface-2 p-6">
           <div className="flex flex-col gap-1.5">
             <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-accent-text">{t('plans.membership.kicker')}</span>
             <h2 className="text-[20px] font-black tracking-[-0.01em] text-txt-primary">{t('plans.membership.title')}</h2>
@@ -154,13 +174,18 @@ export function MembershipContent({ compact = false }: { compact?: boolean }) {
         </section>
 
         {/* ── Don ── */}
-        <DonationCard />
+        <div ref={donateRef} className="flex scroll-mt-4 flex-col">
+          <DonationCard />
+        </div>
       </div>
+
+      {/* ── Ce que l'association prépare ── */}
+      <FutureSection compact={compact} />
 
       {/* ── Questions ── */}
       <section className="flex flex-col gap-1">
         <h2 className="pb-2 text-[18px] font-black tracking-[-0.01em] text-txt-primary">{t('plans.faq.title')}</h2>
-        {(['why', 'commit', 'services', 'donate'] as const).map((k) => (
+        {(['why', 'commit', 'yearWhy', 'services', 'donate'] as const).map((k) => (
           <details key={k} className="group border-b border-white/[0.07] py-3">
             <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-[13.5px] font-semibold text-txt-primary">
               {t(`plans.faq.${k}Q`, {
@@ -211,7 +236,7 @@ function DonationCard() {
   }
 
   return (
-    <section className="flex flex-col gap-5 rounded-2xl border border-line bg-surface-2 p-6">
+    <section className="flex flex-1 flex-col gap-5 rounded-2xl border border-line bg-surface-2 p-6">
       <div className="flex flex-col gap-1.5">
         <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-accent-text">{t('plans.donate.kicker')}</span>
         <h2 className="text-[20px] font-black tracking-[-0.01em] text-txt-primary">{t('plans.donate.title')}</h2>

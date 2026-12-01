@@ -77,6 +77,16 @@ pub struct FleetConfig {
     pub flags: Vec<ConfigFlag>,
     #[serde(default)]
     pub announcements: Vec<Announcement>,
+    /// Cagnotte de l'année de l'association (écran « Soutenir ») ; absente
+    /// d'un serveur d'avant ou si le serveur n'a pas pu la lire.
+    #[serde(default)]
+    pub funding: Option<Funding>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct Funding {
+    pub year: i32,
+    pub raised_cents: i64,
 }
 
 impl FleetConfig {
