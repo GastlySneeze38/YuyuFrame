@@ -2931,8 +2931,7 @@ export const ru: TranslationSchema = {
     refresh: 'Обновить',
     title: 'Поддержать YuyuFrame',
     subtitle: 'Ассоциация, членский взнос и пожертвования',
-    invalidCheckoutUrl: 'Сервер вернул неверную ссылку на оплату — попробуйте позже',
-    funding: {
+    invalidCheckoutUrl: 'Сервер вернул неверную ссылку на оплату — попробуйте позже',    funding: {
       kicker: 'Некоммерческая ассоциация · Цель на {{year}}',
       title: 'Поддержка YuyuFrame стоит {{goal}} € в год.',
       text:

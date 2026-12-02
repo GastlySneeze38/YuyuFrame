@@ -1,0 +1,349 @@
+/* ══ Page « Soutenir » (2026-12-02) ═══════════════════════════════════════════
+ * Épurée comme le reste du launcher — fond sombre, accent, coins arrondis,
+ * pas de blanc en aplat, pas de cartes : des sections ouvertes séparées par
+ * de l'air et des filets. Du site, elle ne reprend que la police des titres
+ * (Unbounded) et les surtitres en mono. Ce sont les animations qui font
+ * l'effet : titres qui montent mot à mot, blocs qui sortent d'un flou à leur
+ * entrée dans l'écran, halo qui suit la souris, barre qui se remplit avec un
+ * reflet, images qui se dévoilent.
+ *
+ * Importé par MembershipContent seulement, et tout est rangé sous `.da` (sa
+ * racine) : le reste du launcher n'en voit rien.
+ *
+ * Polices recopiées du site (`assets/fonts/`, licence OFL à côté) : latin,
+ * latin étendu et cyrillique, de quoi couvrir les 8 langues. Le navigateur
+ * ne télécharge que les tranches dont un texte a besoin. */
+@font-face {
+  font-family: 'Unbounded Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 900;
+  src: url('../../assets/fonts/unbounded-cyrillic-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: 'Unbounded Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 900;
+  src: url('../../assets/fonts/unbounded-latin-ext-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Unbounded Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 900;
+  src: url('../../assets/fonts/unbounded-latin-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 500;
+  src: url('../../assets/fonts/ibm-plex-mono-cyrillic-500-normal.woff2') format('woff2');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 500;
+  src: url('../../assets/fonts/ibm-plex-mono-latin-ext-500-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 500;
+  src: url('../../assets/fonts/ibm-plex-mono-latin-500-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+.da {
+  --da-ease: cubic-bezier(0.23, 1, 0.32, 1);
+  --da-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --da-display: 'Unbounded Variable', 'Segoe UI', system-ui, sans-serif;
+  --da-mono: 'IBM Plex Mono', ui-monospace, Consolas, monospace;
+}
+
+/* ── Typographie ──────────────────────────────────────────────────────────── */
+.da-display {
+  font-family: var(--da-display);
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+/* Le mot mis en valeur d'un titre : un dégradé de l'accent. */
+.da-accent-text {
+  background: linear-gradient(100deg, rgb(var(--accent-text)), rgb(var(--accent)));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.da-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-family: var(--da-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: rgb(var(--accent-text));
+}
+.da-kicker::before {
+  content: '';
+  width: 18px;
+  height: 1.5px;
+  border-radius: 2px;
+  background: currentColor;
+}
+.da-mono {
+  font-family: var(--da-mono);
+  letter-spacing: 0.06em;
+}
+
+/* Titres qui montent mot à mot (`Words`) : chaque mot sort d'un masque, en
+ * cascade de 45 ms, au moment où le titre entre dans l'écran. */
+.da-words .da-word {
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: top;
+  padding-bottom: 0.08em;
+  margin-bottom: -0.08em;
+}
+.da-words .da-word > span {
+  display: inline-block;
+  translate: 0 105%;
+}
+[data-in] .da-words .da-word > span,
+.da-words[data-in] .da-word > span {
+  translate: 0 0;
+  transition: translate 900ms var(--da-ease);
+  transition-delay: calc(var(--w, 0) * 45ms + var(--d, 0ms));
+}
+
+/* ── Apparitions au défilement (`useReveal`) ──────────────────────────────
+ * Un bloc monte de 28 px en sortant d'un flou, à son entrée dans l'écran,
+ * en cascade (`--d`). « pop » grossit avec un léger rebond, « wipe » se
+ * dévoile de bas en haut. Une seule fois par ouverture. `backwards` et non
+ * `both` : une fois jouée, l'animation rend la main aux états de survol. */
+.da [data-reveal] { opacity: 0; }
+.da [data-reveal][data-in] {
+  opacity: 1;
+  animation: da-rise 900ms var(--da-ease) backwards;
+  animation-delay: var(--d, 0ms);
+}
+.da [data-reveal='pop'][data-in] {
+  animation-name: da-pop;
+  animation-timing-function: var(--da-spring);
+  animation-duration: 700ms;
+}
+.da [data-reveal='wipe'][data-in] {
+  animation-name: da-wipe;
+  animation-duration: 1100ms;
+}
+@keyframes da-rise {
+  from { opacity: 0; translate: 0 28px; filter: blur(10px); }
+  to { opacity: 1; translate: 0 0; filter: blur(0); }
+}
+@keyframes da-pop {
+  from { opacity: 0; scale: 0.85; }
+  to { opacity: 1; scale: 1; }
+}
+@keyframes da-wipe {
+  from { opacity: 0; clip-path: inset(100% 0 0 0 round 16px); scale: 1.06; }
+  to { opacity: 1; clip-path: inset(0 0 0 0 round 16px); scale: 1; }
+}
+
+/* Filet de séparation entre les sections : il se trace de gauche à droite. */
+.da-rule {
+  height: 1px;
+  background: linear-gradient(90deg, rgb(var(--accent) / 0.6), rgb(255 255 255 / 0.08) 45%, transparent);
+  transform-origin: left;
+  scale: 0 1;
+}
+/* Filet et titres mot à mot : toujours visibles, ils ont leur propre entrée. */
+.da [data-reveal='rule'],
+.da [data-reveal='text'] { opacity: 1; }
+.da [data-reveal='text'][data-in] { animation: none; }
+.da [data-reveal='rule'][data-in] {
+  animation: none;
+  scale: 1 1;
+  transition: scale 1200ms var(--da-ease);
+}
+
+/* ── Boutons, dans les codes du launcher ──────────────────────────────────
+ * Arrondis, l'accent plein ou un fond discret ; un halo de l'accent qui
+ * s'allume au survol, et l'enfoncement au clic. */
+.da-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  min-height: 46px;
+  padding: 0 1.4rem;
+  border-radius: 14px;
+  background: rgb(255 255 255 / 0.07);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  transition: background-color 160ms ease, box-shadow 200ms ease, transform 160ms var(--da-ease), opacity 160ms ease;
+}
+.da-btn-accent {
+  background: rgb(var(--accent));
+  box-shadow: 0 8px 28px -10px rgb(var(--accent) / 0.8);
+}
+@media (hover: hover) and (pointer: fine) {
+  .da-btn:not(:disabled):hover { background: rgb(255 255 255 / 0.11); }
+  .da-btn-accent:not(:disabled):hover {
+    background: rgb(var(--accent-hover));
+    box-shadow: 0 10px 36px -8px rgb(var(--accent) / 0.95);
+  }
+  .da-btn:not(:disabled):hover .da-arrow { translate: 3px 0; }
+}
+.da-btn:not(:disabled):active { transform: scale(0.97); transition-duration: 80ms; }
+.da-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.da-arrow { transition: translate 200ms var(--da-ease); }
+
+/* Choix (rythme de paiement, montants de don) : contour discret, l'accent
+ * quand il est pris, avec un léger halo. */
+.da-choice {
+  border-radius: 14px;
+  border: 1px solid rgb(255 255 255 / 0.1);
+  background: rgb(255 255 255 / 0.02);
+  transition: border-color 160ms ease, background-color 160ms ease, box-shadow 200ms ease, transform 160ms var(--da-ease);
+}
+@media (hover: hover) and (pointer: fine) {
+  .da-choice:hover { border-color: rgb(255 255 255 / 0.22); }
+}
+.da-choice[aria-checked='true'],
+.da-choice[aria-pressed='true'],
+.da-choice[data-on='true'] {
+  border-color: rgb(var(--accent) / 0.8);
+  background: rgb(var(--accent) / 0.12);
+  box-shadow: 0 0 0 3px rgb(var(--accent) / 0.12), 0 10px 30px -14px rgb(var(--accent) / 0.9);
+}
+.da-choice:active { transform: scale(0.98); transition-duration: 80ms; }
+
+/* Icône d'une ligne : un carré arrondi teinté, qui pivote un peu au survol
+ * de sa ligne. */
+.da-tile {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 14px;
+  background: rgb(var(--accent) / 0.14);
+  color: rgb(var(--accent-text));
+  transition: rotate 220ms var(--da-ease), background-color 200ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .group:hover .da-tile { rotate: -8deg; background: rgb(var(--accent) / 0.22); }
+}
+
+/* ── La cagnotte ──────────────────────────────────────────────────────────
+ * Une barre épaisse et arrondie. Le remplissage se déroule à l'arrivée, un
+ * reflet le parcourt ensuite de temps en temps, et son bord avant luit. */
+.da-bar {
+  position: relative;
+  height: 18px;
+  border-radius: 9999px;
+  background: rgb(255 255 255 / 0.06);
+}
+.da-bar-fill {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, rgb(var(--accent) / 0.75), rgb(var(--accent-hover)));
+  box-shadow: 0 0 24px -2px rgb(var(--accent) / 0.75);
+}
+[data-in] .da-bar-fill { animation: da-fill 1800ms var(--da-ease) 350ms both; }
+@keyframes da-fill {
+  from { clip-path: inset(0 100% 0 0 round 9999px); }
+}
+.da-bar-sheen {
+  position: absolute;
+  inset: 0;
+  width: 30%;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.35), transparent);
+  translate: -120% 0;
+  animation: da-sheen 3.2s cubic-bezier(0.45, 0, 0.55, 1) 2.2s infinite;
+}
+@keyframes da-sheen {
+  0% { translate: -120% 0; }
+  45%, 100% { translate: 380% 0; }
+}
+
+/* Coche « couvert » : elle se trace, puis la pastille rebondit. */
+.da-check path {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+}
+[data-in] .da-check path {
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 500ms var(--da-ease);
+  transition-delay: var(--sd, 1400ms);
+}
+[data-in] .da-badge-pop {
+  animation: da-pop 500ms var(--da-spring) backwards;
+  animation-delay: var(--sd, 1400ms);
+}
+
+/* ── Décor ────────────────────────────────────────────────────────────────── */
+/* Halos qui flottent lentement. */
+.da-orb {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(80px);
+  pointer-events: none;
+}
+.da-orb-a { animation: da-float 12s ease-in-out infinite; }
+.da-orb-b { animation: da-float 15s ease-in-out infinite reverse; }
+@keyframes da-float {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(34px, -26px, 0); }
+}
+/* Halo qui suit la souris (position écrite par `useSpotlight`, directement
+ * sur l'élément : rien ne se redessine côté React). */
+.da-spotlight {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 520px;
+  height: 520px;
+  margin: -260px 0 0 -260px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgb(var(--accent) / 0.22), transparent 65%);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 400ms ease;
+}
+.da-spot:hover .da-spotlight { opacity: 1; }
+
+/* Les étapes de la sync : numéros en carrés arrondis teintés. */
+.da .sync-step-dot {
+  border-radius: 10px;
+  background: rgb(var(--accent) / 0.16);
+  color: rgb(var(--accent-text));
+  font-family: var(--da-display);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .da-bar-sheen, .da-orb-a, .da-orb-b { animation: none; }
+  .da-bar-sheen { display: none; }
+  .da-words .da-word > span { translate: 0 0; }
+  .da-rule { scale: 1 1; }
+  .da-check path { stroke-dashoffset: 0; }
+}
+[data-motion='reduced'] .da-bar-sheen { display: none; }
+[data-motion='reduced'] .da-orb-a,
+[data-motion='reduced'] .da-orb-b { animation: none; }
+[data-motion='reduced'] .da-words .da-word > span { translate: 0 0; }
+[data-motion='reduced'] .da-rule { scale: 1 1; }
+[data-motion='reduced'] .da-check path { stroke-dashoffset: 0; }

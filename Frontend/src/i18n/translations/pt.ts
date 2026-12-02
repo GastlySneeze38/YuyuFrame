@@ -2932,8 +2932,7 @@ export const pt: TranslationSchema = {
     refresh: 'Atualizar',
     title: 'Apoiar o YuyuFrame',
     subtitle: 'A associação, a contribuição e as doações',
-    invalidCheckoutUrl: 'Link de pagamento inválido recebido do servidor — tente mais tarde',
-    funding: {
+    invalidCheckoutUrl: 'Link de pagamento inválido recebido do servidor — tente mais tarde',    funding: {
       kicker: 'Associação sem fins lucrativos · Meta {{year}}',
       title: 'Manter o YuyuFrame vivo custa {{goal}} € por ano.',
       text:

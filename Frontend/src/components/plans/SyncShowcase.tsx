@@ -1,7 +1,8 @@
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { useStorePick } from '@/stores/useStore'
 import { SERVICE_MONTH_EUR, euros } from '@/data/membership'
 import { SUPPORT_IMAGES } from './supportImages'
+import { Words } from './fx'
 import { useT } from '@/i18n'
 
 /**
@@ -32,23 +33,25 @@ export function SyncShowcase({
   const price = euros(SERVICE_MONTH_EUR, language)
 
   return (
-    <section className="support-card relative isolate overflow-hidden rounded-3xl border border-line bg-surface-2">
-      <div aria-hidden className="pointer-events-none absolute -right-24 -top-24 -z-10 h-72 w-72 rounded-full bg-[rgb(var(--accent)/0.16)] blur-[90px]" />
-      <div className={`grid ${compact ? 'grid-cols-1 gap-6 p-5' : 'grid-cols-[1fr_1.3fr] items-center gap-8 p-8'}`}>
+    <section className="support-card relative isolate">
+      <div aria-hidden className="da-orb da-orb-b -right-10 top-10 -z-10 h-80 w-80 bg-[rgb(var(--accent)/0.2)]" />
+      <div className={`grid ${compact ? 'grid-cols-1 gap-8' : 'grid-cols-[1fr_1.3fr] items-center gap-12'}`}>
         {/* ── Le texte et les trois étapes ── */}
-        <div className="flex flex-col gap-5">
-          <div className="flex flex-col gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-accent-text">{t('plans.sync.kicker')}</span>
-            <h2 className={`font-black leading-[1.1] tracking-[-0.02em] text-txt-primary ${compact ? 'text-[22px]' : 'text-[27px]'}`}>
-              {t('plans.sync.title')}
-            </h2>
-            <p className="text-[13.5px] leading-relaxed text-txt-secondary">{t('plans.sync.text')}</p>
+        <div className="flex flex-col gap-6">
+          <div className="flex flex-col gap-4">
+            <span className="da-kicker" data-reveal>{t('plans.sync.kicker')}</span>
+            <Words
+              text={t('plans.sync.title')}
+              accent={(w) => /PC|ПК/i.test(w)}
+              className={`da-display text-white ${compact ? 'text-[26px]' : 'text-[36px]'}`}
+            />
+            <p className="text-[14px] leading-relaxed text-txt-secondary" data-reveal style={{ '--d': '200ms' } as CSSProperties}>{t('plans.sync.text')}</p>
           </div>
 
           <ol className="flex flex-col gap-1">
             {([1, 2, 3] as const).map((n) => (
-              <li key={n} className={`sync-step sync-step-${n} flex items-start gap-3 rounded-xl px-3 py-2.5`}>
-                <span className="sync-step-dot mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[12px] font-black tabular-nums">
+              <li key={n} className={`sync-step sync-step-${n} flex items-start gap-3.5 rounded-xl px-3 py-2.5`}>
+                <span className="sync-step-dot mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center text-[12px] tabular-nums">
                   {n}
                 </span>
                 <span className="flex flex-col gap-0.5">
@@ -66,8 +69,8 @@ export function SyncShowcase({
             {t('plans.sync.reverse')}
           </p>
 
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-white/[0.07] pt-4">
-            <span className="text-[13px] font-bold tabular-nums text-txt-primary">{t('plans.sync.price', { price })}</span>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-white/[0.08] pt-5" data-reveal>
+            <span className="da-mono text-[12.5px] font-medium uppercase tabular-nums text-white">{t('plans.sync.price', { price })}</span>
             {included ? (
               <span className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[rgb(134,239,172)]">
                 <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
@@ -76,10 +79,7 @@ export function SyncShowcase({
                 {t('plans.sync.included')}
               </span>
             ) : (
-              <button
-                onClick={onAdd}
-                className="h-9 rounded-lg bg-[rgb(var(--accent)/0.16)] px-4 text-[13px] font-bold text-accent-text transition-[background-color,transform] duration-150 hover:bg-[rgb(var(--accent)/0.24)] active:scale-[0.97]"
-              >
+              <button onClick={onAdd} className="da-btn da-btn-accent">
                 {t('plans.sync.cta')}
               </button>
             )}
@@ -99,8 +99,10 @@ export function SyncShowcase({
 function SyncStage({ compact }: { compact: boolean }) {
   const t = useT()
   return (
-    <div className={`relative flex items-center rounded-2xl border border-line-soft bg-black/25 ${compact ? 'gap-2 px-3 py-6' : 'gap-3 px-5 py-10'}`}>
-      <div aria-hidden className="bg-grid pointer-events-none absolute inset-0 rounded-2xl" />
+    <div data-reveal="pop" className={`relative flex items-center ${compact ? 'gap-2 px-1 py-4' : 'gap-3 px-2 py-8'}`}>
+      {/* Pas de cadre : les appareils flottent sur une lueur de l'accent. */}
+      <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_center,rgb(var(--accent)/0.16),transparent_70%)]" />
+      <div aria-hidden className="bg-grid pointer-events-none absolute inset-0 -z-10" />
 
       {/* Téléphone */}
       <div className="relative z-10 flex shrink-0 flex-col items-center gap-2">

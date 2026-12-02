@@ -2957,8 +2957,7 @@ export const fr = {
     refresh: 'Rafraîchir',
     title: 'Soutenir YuyuFrame',
     subtitle: 'L’association, la cotisation et les dons',
-    invalidCheckoutUrl: 'Lien de paiement invalide reçu du serveur — réessaie plus tard',
-    funding: {
+    invalidCheckoutUrl: 'Lien de paiement invalide reçu du serveur — réessaie plus tard',    funding: {
       kicker: 'Association à but non lucratif · Objectif {{year}}',
       title: 'Faire vivre YuyuFrame coûte {{goal}} € par an.',
       text:

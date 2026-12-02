@@ -2931,8 +2931,7 @@ export const es: TranslationSchema = {
     refresh: 'Actualizar',
     title: 'Apoyar a YuyuFrame',
     subtitle: 'La asociación, la cuota y las donaciones',
-    invalidCheckoutUrl: 'El servidor ha devuelto un enlace de pago no válido — inténtalo más tarde',
-    funding: {
+    invalidCheckoutUrl: 'El servidor ha devuelto un enlace de pago no válido — inténtalo más tarde',    funding: {
       kicker: 'Asociación sin ánimo de lucro · Objetivo {{year}}',
       title: 'Mantener YuyuFrame cuesta {{goal}} € al año.',
       text:

@@ -2931,8 +2931,7 @@ export const de: TranslationSchema = {
     refresh: 'Aktualisieren',
     title: 'YuyuFrame unterstützen',
     subtitle: 'Der Verein, der Mitgliedsbeitrag und die Spenden',
-    invalidCheckoutUrl: 'Ungültiger Zahlungslink vom Server erhalten — versuche es später erneut',
-    funding: {
+    invalidCheckoutUrl: 'Ungültiger Zahlungslink vom Server erhalten — versuche es später erneut',    funding: {
       kicker: 'Gemeinnütziger Verein · Ziel {{year}}',
       title: 'YuyuFrame am Leben zu halten kostet {{goal}} € im Jahr.',
       text:

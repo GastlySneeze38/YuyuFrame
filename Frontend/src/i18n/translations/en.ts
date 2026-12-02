@@ -2931,8 +2931,7 @@ export const en: TranslationSchema = {
     refresh: 'Refresh',
     title: 'Support YuyuFrame',
     subtitle: 'The association, membership and donations',
-    invalidCheckoutUrl: 'Invalid checkout link received from the server — try again later',
-    funding: {
+    invalidCheckoutUrl: 'Invalid checkout link received from the server — try again later',    funding: {
       kicker: 'Non-profit association · {{year}} goal',
       title: 'Keeping YuyuFrame alive costs {{goal}} € a year.',
       text:

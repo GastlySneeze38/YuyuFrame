@@ -2932,8 +2932,7 @@ export const pl: TranslationSchema = {
     refresh: 'Odśwież',
     title: 'Wesprzyj YuyuFrame',
     subtitle: 'Stowarzyszenie, składka i darowizny',
-    invalidCheckoutUrl: 'Serwer zwrócił nieprawidłowy link płatności — spróbuj później',
-    funding: {
+    invalidCheckoutUrl: 'Serwer zwrócił nieprawidłowy link płatności — spróbuj później',    funding: {
       kicker: 'Stowarzyszenie non-profit · Cel {{year}}',
       title: 'Utrzymanie YuyuFrame kosztuje {{goal}} € rocznie.',
       text:
