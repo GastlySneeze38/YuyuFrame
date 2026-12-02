@@ -909,3 +909,73 @@ body {
 [data-motion='reduced'] .sync-slider-phone,
 [data-motion='reduced'] .sync-slider-pc { animation: none; transform: scaleX(0.75); }
 [data-motion='reduced'] .sync-step { animation: none; opacity: 1; }
+
+/* ── Rail de navigation : menu au survol (components/home/HomeRail.tsx) ──────
+ * Il n'entre qu'une fois (léger glissé depuis le rail, 160 ms) ; d'un écran à
+ * l'autre, seule sa place change, par la transition de `transform`. L'entrée
+ * passe par `translate` et `scale`, propriétés à part, pour ne pas entrer en
+ * conflit avec le `transform` de position posé sur l'élément. */
+.rail-flyout {
+  transform-origin: left top;
+  transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+  animation: rail-flyout-in 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+@keyframes rail-flyout-in {
+  from { opacity: 0; translate: -6px 0; scale: 0.97; }
+}
+
+/* « Soutenir » dans le rail, dans l'esprit de la carte de profil Discord :
+ * une ligne sombre comme les autres, et à droite un paysage du jeu qui vit —
+ * il dérive lentement et passe de l'Overworld au Nether — fondu vers la
+ * gauche pour que le libellé reste sur du sombre. Discret : aucune couleur
+ * ajoutée, l'image fait tout. Seuls `transform` et `opacity` bougent. */
+.rail-featured {
+  background-color: rgb(255 255 255 / 0.03);
+  box-shadow: inset 0 0 0 1px transparent;
+  transition: background-color 150ms ease, box-shadow 150ms ease;
+}
+/* Survol : la ligne s'éclaire, un fin liseré apparaît et le paysage se
+ * ravive — trois signes ensemble, sans quoi l'image couvrait l'éclairage
+ * habituel des lignes et le survol ne se voyait pas. */
+.rail-featured:hover {
+  background-color: rgb(255 255 255 / 0.08);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
+}
+.rail-scene {
+  opacity: 0.45;
+  transition: opacity 200ms ease;
+  -webkit-mask-image: linear-gradient(to left, black 0%, rgb(0 0 0 / 0.5) 40%, transparent 85%);
+  mask-image: linear-gradient(to left, black 0%, rgb(0 0 0 / 0.5) 40%, transparent 85%);
+}
+.rail-featured:hover .rail-scene { opacity: 0.85; }
+.rail-scene-img {
+  position: absolute;
+  top: -40%;
+  left: 0;
+  width: 112%;
+  height: 180%;
+  max-width: none;
+  object-fit: cover;
+  object-position: center 55%;
+  opacity: 0;
+  will-change: transform, opacity;
+  animation:
+    rail-scene-pan 26s ease-in-out infinite alternate,
+    rail-scene-swap 18s ease-in-out infinite;
+}
+.rail-scene-b { animation-delay: -13s, -9s; }
+@keyframes rail-scene-pan {
+  from { transform: translate3d(0, 0, 0) scale(1.04); }
+  to { transform: translate3d(-8%, -6%, 0) scale(1.12); }
+}
+@keyframes rail-scene-swap {
+  0%, 42% { opacity: 0.8; }
+  50%, 92% { opacity: 0; }
+  100% { opacity: 0.8; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rail-scene-img { animation: none; }
+  .rail-scene-a { opacity: 0.8; }
+}
+[data-motion='reduced'] .rail-scene-img { animation: none; }
+[data-motion='reduced'] .rail-scene-a { opacity: 0.8; }
