@@ -16,6 +16,8 @@ import { InstanceSwitchModal } from '@/components/instances/InstanceSwitchModal'
 import { WelcomeSequence } from '@/components/home/WelcomeSequence'
 import { homeGreeting } from '@/lib/greeting'
 import { AccountNotice, HomeBanner, Confetti, useHomeBanner } from '@/components/home/HomeBanner'
+import { AdventCard } from '@/components/home/AdventCard'
+import { liveAdvent, useCosmetics } from '@/stores/useCosmetics'
 import { HomeRail } from '@/components/home/HomeRail'
 import { InstanceShelf } from '@/components/home/shelf/InstanceShelf'
 import { SyncMark } from '@/components/sync/SyncMark'
@@ -267,6 +269,8 @@ export default function Home() {
   // Bannière publiée depuis le back-office : c'est elle qui décide si le
   // panneau passe en habillage festif.
   const banner = useHomeBanner()
+  // Un calendrier de l'avent ouvert : sa carte sous le titre (`AdventCard`).
+  const adventOn = useCosmetics((s) => liveAdvent(s.advent) !== null)
   const festive = banner?.theme === 'festive'
   const halloween = banner?.theme === 'halloween'
   // La bannière attend la fin de la séquence — sauf quand il n'y a plus de
@@ -844,13 +848,21 @@ export default function Home() {
               est centrée sur ce point. La bannière attend que le badge soit
               posé : deux choses qui entrent en même temps, on ne regarde ni
               l'une ni l'autre. */}
+          {/* Pendant le calendrier de l'avent, sa grande carte se pose juste
+              sous le titre, et le bloc part de là au lieu d'être centré : centré,
+              une carte de cette taille remonterait sur le titre. */}
           <div
-            className="absolute left-[clamp(12px,2vw,22px)] z-10 -translate-y-1/2"
-            style={{ top: 'max(50%, calc(clamp(12px, 2vw, 22px) + clamp(26px, 6vh, 58px) + 14px + 30px))' }}
+            className={`absolute left-[clamp(12px,2vw,22px)] z-10 ${adventOn ? '' : '-translate-y-1/2'}`}
+            style={{
+              top: adventOn
+                ? 'calc(clamp(12px, 2vw, 22px) + clamp(26px, 6vh, 58px) + 14px)'
+                : 'max(50%, calc(clamp(12px, 2vw, 22px) + clamp(26px, 6vh, 58px) + 14px + 30px))',
+            }}
           >
             {/* L'annonce du compte (mot de passe provisoire) passe au-dessus
                 de celle de la flotte : c'est un geste à faire. */}
             <div className="flex flex-col gap-2">
+              <AdventCard />
               <AccountNotice />
               <HomeBanner banner={banner} visible={bannerReady} />
             </div>

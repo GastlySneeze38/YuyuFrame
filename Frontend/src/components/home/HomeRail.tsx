@@ -9,7 +9,7 @@ import sceneOverworld from '@/assets/rail/overworld.webp'
 import sceneNether from '@/assets/rail/nether.webp'
 import { NAV, RAIL_ICONS, childrenOf, isActive, type NavDest } from '@/components/nav/navCatalog'
 import { FLYOUT_DELAY_MS, entryKey, hasItem, useNavLayout, type NavEntry } from '@/stores/useNavLayout'
-import { useCosmetics } from '@/stores/useCosmetics'
+import { liveAdvent, useCosmetics } from '@/stores/useCosmetics'
 
 /** Un cadeau, pour la ligne du calendrier de l'avent : aucune autre entrée ne l'a. */
 const ADVENT_ICON = 'M4 10h16v10H4zM3 7h18v3H3zM12 7v13M12 7c-1.5-3-5-3.5-5-1.2C7 7 9 7 12 7zM12 7c1.5-3 5-3.5 5-1.2C17 7 15 7 12 7z'
@@ -150,7 +150,7 @@ export function HomeRail({ supportBadge, instanceCount }: {
   const top = useNavLayout((s) => s.top)
   const bottom = useNavLayout((s) => s.bottom)
   const prefs = useNavLayout((s) => s.prefs)
-  const advent = useCosmetics((s) => (s.advent && s.advent.today <= s.advent.closes_on ? s.advent : null))
+  const advent = useCosmetics((s) => liveAdvent(s.advent))
   const adventReady = advent?.boxes.filter((b) => b.state === 'ready').length ?? 0
   const navRef = useRef<HTMLElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)

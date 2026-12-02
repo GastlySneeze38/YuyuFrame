@@ -3,7 +3,7 @@ import type { AdventCalendar, AdventOpened, AdventReward } from '@/types/advent'
 /**
  * Un calendrier de démonstration, pour l'interrupteur « données de
  * démonstration » de l'atelier (Ctrl+Maj+M, dev seulement) : le 10 décembre,
- * quelques cases déjà ouvertes, deux manquées à rattraper.
+ * quelques cases déjà ouvertes, trois manquées et un joker pour en rattraper une.
  */
 
 const REWARDS: AdventReward[] = [
@@ -34,7 +34,7 @@ const REWARDS: AdventReward[] = [
 ]
 
 const TODAY = 10
-/** Cases déjà ouvertes avant aujourd'hui ; les autres sont à rattraper. */
+/** Cases déjà ouvertes avant aujourd'hui ; les autres sont manquées. */
 const OPENED = [1, 2, 3, 5, 6, 7, 9]
 
 export function demoAdvent(): AdventCalendar {
@@ -44,21 +44,30 @@ export function demoAdvent(): AdventCalendar {
     year,
     title: `Calendrier de l’avent ${year}`,
     starts_on: date(1),
-    closes_on: date(31),
+    closes_on: date(24),
     today: date(TODAY),
+    jokers: 1,
+    jokers_left: 1,
     boxes: REWARDS.map((reward, i) => {
       const day = i + 1
       const opened = OPENED.includes(day)
-      return { day, date: date(day), state: opened ? 'opened' : day <= TODAY ? 'ready' : 'locked', reward: opened ? reward : null }
+      const state = opened ? 'opened' : day === TODAY ? 'ready' : day < TODAY ? 'missed' : 'locked'
+      return { day, date: date(day), state, joker: false, reward: opened ? reward : null }
     }),
   }
 }
 
-/** Ouvrir une case du calendrier de démonstration, sans serveur. */
+/** Ouvrir une case du calendrier de démonstration, sans serveur. Une case
+ *  manquée prend le joker. */
 export function demoOpen(calendar: AdventCalendar, day: number): AdventOpened {
   const reward = REWARDS[day - 1]
+  const joker = calendar.boxes.find((b) => b.day === day)?.state === 'missed'
   return {
     reward,
-    calendar: { ...calendar, boxes: calendar.boxes.map((b) => (b.day === day ? { ...b, state: 'opened', reward } : b)) },
+    calendar: {
+      ...calendar,
+      jokers_left: joker ? calendar.jokers_left - 1 : calendar.jokers_left,
+      boxes: calendar.boxes.map((b) => (b.day === day ? { ...b, state: 'opened', joker, reward } : b)),
+    },
   }
 }

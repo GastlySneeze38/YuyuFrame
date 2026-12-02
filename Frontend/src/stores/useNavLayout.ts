@@ -71,6 +71,11 @@ interface NavLayoutStore {
    * inversement).
    */
   step: (entry: NavEntry, dir: -1 | 1) => void
+  /** Range un écran dans un autre groupe (glissé d'un groupe à l'autre) :
+   *  `group` = l'identifiant du titre, `null` pour les écrans d'avant le
+   *  premier titre ; `before` = la ligne devant laquelle le poser, `null` pour
+   *  la fin du groupe. */
+  place: (entry: NavEntry, zone: Zone, group: string | null, before: string | null) => void
   addGroup: (label: string) => void
   renameGroup: (uid: string, label: string) => void
   setPref: <K extends keyof NavPrefs>(key: K, value: NavPrefs[K]) => void
@@ -119,6 +124,27 @@ export const useNavLayout = create<NavLayoutStore>()(
           else return
         } else return
         set({ top, bottom })
+      },
+      place: (entry, zone, group, before) => {
+        const k = entryKey(entry)
+        const lists = {
+          top: get().top.filter((e) => entryKey(e) !== k),
+          bottom: get().bottom.filter((e) => entryKey(e) !== k),
+        }
+        const list = lists[zone]
+        let at: number
+        const beforeAt = before ? list.findIndex((e) => entryKey(e) === before) : -1
+        if (beforeAt >= 0) {
+          at = beforeAt
+        } else {
+          // La fin du groupe : juste avant le titre suivant (ou la fin de la zone).
+          const head = group === null ? -1 : list.findIndex((e) => e.kind === 'group' && e.uid === group)
+          if (group !== null && head < 0) return
+          const next = list.findIndex((e, i) => i > head && e.kind === 'group')
+          at = next < 0 ? list.length : next
+        }
+        list.splice(at, 0, entry)
+        set(lists)
       },
       addGroup: (label) => {
         const uid = `g-${Date.now().toString(36)}`

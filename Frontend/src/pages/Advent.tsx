@@ -4,11 +4,11 @@ import { api } from '@/api/client'
 import { PageHeader, PageHeaderSeparator } from '@/components/ui/PageHeader'
 import { Button } from '@/components/ui/Button'
 import { BANNERS } from '@/lib/profileBanners'
-import { formatDate } from '@/lib/format'
+import { useAdventDayFormat } from '@/lib/adventDate'
 import { demoOpen } from '@/lib/adventDemo'
 import { useT } from '@/i18n'
 import { useStore, type AccentColor } from '@/stores/useStore'
-import { useCosmetics } from '@/stores/useCosmetics'
+import { liveAdvent, useCosmetics } from '@/stores/useCosmetics'
 import { useDemo } from '@/stores/useDevFlags'
 import { showError } from '@/stores/useErrorToast'
 import type { AdventBox, AdventCalendar, AdventReward } from '@/types/advent'
@@ -17,19 +17,14 @@ import '@/components/plans/support.css'
 
 const EASE_OUT = [0.23, 1, 0.32, 1] as const
 
-/** `AAAA-MM-JJ` → « 1 décembre », dans la langue de l'interface. Le jour est
- *  celui de Paris, déjà calculé par le serveur : on ne le décale pas. */
-function useDayFormat() {
-  const language = useStore((s) => s.language)
-  const locale = language === 'sga' ? 'fr' : language
-  return (date: string) => formatDate(`${date}T00:00:00Z`, locale, { day: 'numeric', month: 'long', timeZone: 'UTC' })
-}
-
 /**
  * Le calendrier de l'avent (2026-12-02). Une case par jour, qui donne une
  * bannière ou une couleur de profil, ou une couleur de l'interface du
  * launcher. Le serveur décide de tout (`GET /v1/advent`) : quelle case
  * s'ouvre, et ce qu'elle contient, qui reste caché jusqu'à l'ouverture.
+ *
+ * Au jour le jour : seule la case du jour s'ouvre. Une case manquée le reste,
+ * sauf avec le joker — un seul par calendrier, demandé avant d'être dépensé.
  *
  * Épuré, comme le reste du launcher : une seule grille à filets, sans cartes.
  * L'effet passe par le mouvement — neige fine derrière, case du jour qui
@@ -40,13 +35,15 @@ export default function Advent() {
   const t = useT()
   const demo = useDemo()
   const signedIn = useStore((s) => s.yuyuSignedIn)
-  const calendar = useCosmetics((s) => s.advent)
+  const calendar = useCosmetics((s) => liveAdvent(s.advent))
   const setAdvent = useCosmetics((s) => s.setAdvent)
   const [loading, setLoading] = useState(!calendar)
   const [opening, setOpening] = useState<number | null>(null)
   const [justOpened, setJustOpened] = useState<number | null>(null)
   const [reveal, setReveal] = useState<{ day: number; reward: AdventReward } | null>(null)
-  const dayText = useDayFormat()
+  /** La case manquée qu'on s'apprête à rattraper avec le joker. */
+  const [jokerFor, setJokerFor] = useState<AdventBox | null>(null)
+  const dayText = useAdventDayFormat()
 
   // Relu en entrant : un nouveau jour a pu commencer depuis le démarrage.
   useEffect(() => {
@@ -56,13 +53,23 @@ export default function Advent() {
     return () => { cancelled = true }
   }, [signedIn, demo])
 
-  const open = async (box: AdventBox) => {
+  const open = async (box: AdventBox, confirmed = false) => {
     if (!calendar || opening !== null) return
     if (box.state === 'opened' && box.reward) {
       setReveal({ day: box.day, reward: box.reward })
       return
     }
-    if (box.state !== 'ready') return
+    // Une case manquée : seulement avec le joker, et jamais sans le demander.
+    if (box.state === 'missed') {
+      if (!jokerUsable(calendar)) return
+      if (!confirmed) {
+        setJokerFor(box)
+        return
+      }
+    } else if (box.state !== 'ready') {
+      return
+    }
+    setJokerFor(null)
     setOpening(box.day)
     try {
       const result = demo ? demoOpen(calendar, box.day) : await api.advent.open(box.day)
@@ -109,8 +116,64 @@ export default function Advent() {
 
       <AnimatePresence>
         {reveal && <Reveal key={reveal.day} day={reveal.day} reward={reveal.reward} onClose={() => setReveal(null)} />}
+        {jokerFor && (
+          <JokerConfirm key="joker" day={jokerFor.day} onConfirm={() => void open(jokerFor, true)} onClose={() => setJokerFor(null)} />
+        )}
       </AnimatePresence>
     </div>
+  )
+}
+
+/** Le joker peut-il servir ? Il en reste un, et le calendrier n'est pas fermé. */
+function jokerUsable(calendar: AdventCalendar) {
+  return calendar.jokers_left > 0 && calendar.today <= calendar.closes_on
+}
+
+/** Avant de dépenser le joker : il ne sert qu'une fois. */
+function JokerConfirm({ day, onConfirm, onClose }: { day: number; onConfirm: () => void; onClose: () => void }) {
+  const t = useT()
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.18 }}
+      onClick={onClose}
+      className="absolute inset-0 z-30 flex items-center justify-center bg-black/60 backdrop-blur-sm"
+    >
+      <motion.div
+        initial={{ opacity: 0, scale: 0.96, y: 8 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.98 }}
+        transition={{ duration: 0.25, ease: EASE_OUT }}
+        onClick={(e) => e.stopPropagation()}
+        className="flex w-[min(380px,90%)] flex-col items-center gap-4 text-center"
+      >
+        <JokerMark size={44} />
+        <div className="flex flex-col gap-1.5">
+          <h3 className="font-['Unbounded_Variable'] text-[20px] font-bold leading-tight">{t('advent.joker.confirm', { day })}</h3>
+          <p className="text-[12.5px] text-txt-muted">{t('advent.joker.confirmHint')}</p>
+        </div>
+        <div className="flex gap-2">
+          <Button variant="primary" onClick={onConfirm}>{t('advent.joker.use')}</Button>
+          <Button variant="ghost" onClick={onClose}>{t('advent.joker.cancel')}</Button>
+        </div>
+      </motion.div>
+    </motion.div>
+  )
+}
+
+/** Le joker : une étoile, à la couleur d'accent. */
+function JokerMark({ size }: { size: number }) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} className="flex-shrink-0 text-[rgb(var(--accent-text))]" fill="currentColor">
+      <path d="M12 2.5l2.6 6.1 6.6.6-5 4.4 1.5 6.5L12 16.7l-5.7 3.4 1.5-6.5-5-4.4 6.6-.6z" />
+    </svg>
   )
 }
 
@@ -140,8 +203,7 @@ function Board({ calendar, opening, justOpened, onOpen, dayText }: {
   const cols = columnsFor(calendar.boxes.length)
   const rows = Math.ceil(calendar.boxes.length / cols)
   const started = calendar.today >= calendar.starts_on
-  const closed = calendar.today > calendar.closes_on
-  const late = calendar.boxes.some((b) => b.state === 'ready' && b.date < calendar.today)
+  const joker = jokerUsable(calendar)
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col gap-5 px-8 pb-8 pt-6">
@@ -156,15 +218,16 @@ function Board({ calendar, opening, justOpened, onOpen, dayText }: {
         >
           {calendar.year}
         </motion.h2>
-        <p className="font-['IBM_Plex_Mono'] text-[11px] uppercase tracking-[0.12em] text-txt-muted">
-          {closed
-            ? t('advent.closed')
-            : !started
-              ? t('advent.startsOn', { date: dayText(calendar.starts_on) })
-              : late || calendar.closes_on > calendar.boxes[calendar.boxes.length - 1]!.date
-                ? t('advent.catchUp', { date: dayText(calendar.closes_on) })
-                : ''}
-        </p>
+        {/* La règle, et le joker : disponible (étoile pleine) ou déjà utilisé. */}
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 font-['IBM_Plex_Mono'] text-[11px] uppercase tracking-[0.12em] text-txt-muted">
+          <span>{started ? t('advent.rule') : t('advent.startsOn', { date: dayText(calendar.starts_on) })}</span>
+          {calendar.jokers > 0 && (
+            <span className={`flex items-center gap-1.5 ${joker ? 'text-[rgb(var(--accent-text))]' : 'opacity-50'}`}>
+              <JokerMark size={13} />
+              {joker ? t('advent.joker.left', { count: calendar.jokers_left }) : t('advent.joker.used')}
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Une grille à filets : `gap-px` sur un fond de filet, chaque case
@@ -179,7 +242,7 @@ function Board({ calendar, opening, justOpened, onOpen, dayText }: {
             box={box}
             index={i}
             today={box.date === calendar.today}
-            catchUp={box.state === 'ready' && box.date < calendar.today}
+            catchUp={box.state === 'missed' && joker}
             busy={opening === box.day}
             burst={justOpened === box.day}
             onOpen={() => onOpen(box)}
@@ -208,11 +271,12 @@ function Cell({ box, index, today, catchUp, busy, burst, onOpen, dateText }: {
   const t = useT()
   const ready = box.state === 'ready'
   const opened = box.state === 'opened' && box.reward
-  const clickable = ready || opened
+  // Une case manquée ne s'ouvre qu'avec le joker (`catchUp` : il en reste un).
+  const clickable = ready || opened || catchUp
   const status = today && ready
     ? t('advent.today')
-    : catchUp
-      ? t('advent.late')
+    : box.joker
+      ? t('advent.joker.name')
       : box.state === 'missed'
         ? t('advent.missed')
         : box.state === 'locked'
@@ -228,7 +292,7 @@ function Cell({ box, index, today, catchUp, busy, burst, onOpen, dateText }: {
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.45, ease: EASE_OUT, delay: Math.min(index * 0.025, 0.5) }}
       className={`group relative flex min-h-0 flex-col justify-between overflow-hidden bg-bg-primary p-3 text-left transition-colors duration-150 ${
-        ready ? 'hover:bg-[rgb(var(--accent)/0.08)] active:scale-[0.98]' : opened ? 'hover:bg-white/[0.03]' : 'cursor-default'
+        ready ? 'hover:bg-[rgb(var(--accent)/0.08)] active:scale-[0.98]' : opened || catchUp ? 'hover:bg-white/[0.03]' : 'cursor-default'
       } ${today && ready ? 'advent-today' : ''}`}
     >
       {/* Une case à ouvrir porte une lueur d'accent, qui monte au survol. */}
@@ -252,7 +316,7 @@ function Cell({ box, index, today, catchUp, busy, burst, onOpen, dateText }: {
         {status && (
           <span
             className={`truncate font-['IBM_Plex_Mono'] text-[9.5px] uppercase tracking-[0.1em] ${
-              ready ? 'text-accent-text' : 'text-white/30'
+              ready || box.joker ? 'text-accent-text' : 'text-white/30'
             }`}
           >
             {status}
@@ -278,6 +342,16 @@ function Cell({ box, index, today, catchUp, busy, burst, onOpen, dateText }: {
           ) : ready ? (
             <motion.span key="open" exit={{ opacity: 0, scale: 0.95 }} className="text-[11.5px] font-semibold text-white/75 transition-colors group-hover:text-white">
               {busy ? '…' : t('advent.open')}
+            </motion.span>
+          ) : catchUp ? (
+            // Manquée, rattrapable : l'étoile du joker, qui s'éclaire au survol.
+            <motion.span
+              key="joker"
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="flex items-center gap-1.5 text-[11px] font-semibold text-white/35 transition-colors group-hover:text-[rgb(var(--accent-text))]"
+            >
+              <JokerMark size={13} />
+              {busy ? '…' : t('advent.joker.catchUp')}
             </motion.span>
           ) : (
             <span key="lock" className="text-white/15">

@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { createContext, useContext, useMemo, useState, type ReactNode } from 'react'
 import { Reorder, useDragControls } from 'framer-motion'
 import { Toggle } from '@/components/ui/Toggle'
 import { useT } from '@/i18n'
@@ -53,13 +53,55 @@ export function Panel({ title, hint, action, children, className = '' }: {
 
 // ── Ta barre ────────────────────────────────────────────────────────────────
 
+/**
+ * Glisser un écran d'un groupe à l'autre. `Reorder` ne range qu'à l'intérieur
+ * d'une même liste : pendant le glissé, on regarde donc quel groupe est sous
+ * le pointeur (`data-nav-group`), on l'éclaire, et au lâcher l'écran y est
+ * rangé (`place` du magasin) devant la ligne visée.
+ *
+ * `source` : le groupe d'où part le glissé, passé au-dessus des groupes
+ * suivants le temps du geste (sinon la ligne tirée passerait dessous).
+ */
+interface DragState {
+  /** `zone:uid` du groupe éclairé (uid vide : les écrans d'avant le premier titre). */
+  target: string | null
+  source: string | null
+  setTarget: (key: string | null) => void
+  setSource: (key: string | null) => void
+}
+const DragContext = createContext<DragState>({ target: null, source: null, setTarget: () => {}, setSource: () => {} })
+
+const groupKey = (zone: Zone, group: string | null) => `${zone}:${group ?? ''}`
+
+/** Le groupe sous le pointeur, et la ligne devant laquelle poser l'écran tiré. */
+function dropAt(x: number, y: number, self: string): { zone: Zone; group: string | null; before: string | null } | null {
+  for (const node of document.elementsFromPoint(x, y)) {
+    const el = node as HTMLElement
+    // La ligne tirée elle-même est sous le pointeur : on regarde à travers.
+    if (el.closest(`[data-nav-item="${CSS.escape(self)}"]`)) continue
+    const box = el.closest<HTMLElement>('[data-nav-group]')
+    if (!box) continue
+    const rows = Array.from(box.querySelectorAll<HTMLElement>('[data-nav-item]')).filter((r) => r.dataset.navItem !== self)
+    const before = rows.find((r) => {
+      const b = r.getBoundingClientRect()
+      return y < b.top + b.height / 2
+    })
+    return { zone: box.dataset.navZone as Zone, group: box.dataset.navGroup || null, before: before?.dataset.navItem ?? null }
+  }
+  return null
+}
+
 export function BarPanel() {
   const t = useT()
   const top = useNavLayout((s) => s.top)
   const bottom = useNavLayout((s) => s.bottom)
   const addGroup = useNavLayout((s) => s.addGroup)
+  const [target, setTarget] = useState<string | null>(null)
+  const [source, setSource] = useState<string | null>(null)
+  const drag = useMemo(() => ({ target, source, setTarget, setSource }), [target, source])
 
   return (
+    <DragContext.Provider value={drag}>
     <Panel title={t('navbar.editor.yourBar')} hint={t('navbar.editor.barHint')} className="h-full">
       <div className="soft-scroll -mr-3 flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto pr-2">
         <ZoneList zone="top" label={t('navbar.editor.top')} entries={top} />
@@ -73,6 +115,7 @@ export function BarPanel() {
         <ZoneList zone="bottom" label={t('navbar.editor.bottom')} entries={bottom} />
       </div>
     </Panel>
+    </DragContext.Provider>
   )
 }
 
@@ -117,7 +160,11 @@ function ZoneList({ zone, label, entries }: { zone: Zone; label: string; entries
         </span>
       ) : (
         <div className="flex flex-col gap-3">
-          {lead.length > 0 && <ItemList items={lead} onReorder={(v) => commit(v, groups)} />}
+          {lead.length > 0 && (
+            <DropBox zone={zone} group={null} className="rounded-2xl">
+              <ItemList zone={zone} group={null} items={lead} onReorder={(v) => commit(v, groups)} />
+            </DropBox>
+          )}
           <Reorder.Group
             axis="y"
             values={groups.map((g) => g.head)}
@@ -127,6 +174,7 @@ function ZoneList({ zone, label, entries }: { zone: Zone; label: string; entries
             {groups.map((g, i) => (
               <GroupBlock
                 key={entryKey(g.head)}
+                zone={zone}
                 block={g}
                 onItems={(v) => commit(lead, groups.map((b, j) => (j === i ? { ...b, items: v } : b)))}
               />
@@ -154,23 +202,49 @@ function Handle({ onStart, label }: { onStart: (e: React.PointerEvent) => void; 
   )
 }
 
+/** Classes d'un groupe : éclairé quand on tire un écran au-dessus. */
+const dropClass = (lit: boolean) =>
+  `transition-[border-color,background-color] duration-150 ${lit ? 'border-[rgb(var(--accent)/0.6)] bg-[rgb(var(--accent)/0.07)]' : 'border-line-soft bg-bg-secondary'}`
+
+/** Les écrans d'avant le premier titre : une zone où l'on peut aussi déposer. */
+function DropBox({ zone, group, className = '', children }: { zone: Zone; group: string | null; className?: string; children: ReactNode }) {
+  const drag = useContext(DragContext)
+  const key = groupKey(zone, group)
+  return (
+    <div
+      data-nav-zone={zone}
+      data-nav-group=""
+      style={{ position: 'relative', zIndex: drag.source === key ? 30 : undefined }}
+      className={`border p-1.5 ${dropClass(drag.target === key)} ${className}`}
+    >
+      {children}
+    </div>
+  )
+}
+
 /** Un groupe entier, déplaçable d'un bloc par la poignée de son titre. */
-function GroupBlock({ block, onItems }: { block: Block; onItems: (v: NavEntry[]) => void }) {
+function GroupBlock({ zone, block, onItems }: { zone: Zone; block: Block; onItems: (v: NavEntry[]) => void }) {
   const t = useT()
   const controls = useDragControls()
+  const drag = useContext(DragContext)
   const remove = useNavLayout((s) => s.remove)
   const renameGroup = useNavLayout((s) => s.renameGroup)
   const head = block.head
   if (head.kind !== 'group') return null
   const label = head.label ?? (head.key ? t(`navbar.groups.${head.key}`) : '')
+  const key = groupKey(zone, head.uid)
 
   return (
     <Reorder.Item
       value={head}
       dragListener={false}
       dragControls={controls}
+      data-nav-zone={zone}
+      data-nav-group={head.uid}
+      // Le groupe d'où part un écran tiré passe devant les suivants.
+      style={{ zIndex: drag.source === key ? 30 : undefined }}
       whileDrag={{ scale: 1.015, boxShadow: '0 20px 48px -16px rgba(0,0,0,0.9)', zIndex: 20 }}
-      className="relative flex flex-col gap-1.5 rounded-2xl border border-line-soft bg-bg-secondary p-1.5"
+      className={`relative flex flex-col gap-1.5 rounded-2xl border p-1.5 ${dropClass(drag.target === key)}`}
     >
       <div className="group flex h-9 items-center gap-1.5 pr-1">
         <Handle onStart={(e) => controls.start(e)} label={t('navbar.editor.dragGroup')} />
@@ -185,7 +259,7 @@ function GroupBlock({ block, onItems }: { block: Block; onItems: (v: NavEntry[])
         <RowAction onClick={() => remove(head)} label={t('navbar.editor.removeGroup')} icon={RAIL_ICONS.close} danger />
       </div>
       {block.items.length > 0 ? (
-        <ItemList items={block.items} onReorder={onItems} />
+        <ItemList zone={zone} group={head.uid} items={block.items} onReorder={onItems} />
       ) : (
         <span className="px-3 pb-2 text-[12px] text-[rgba(255,255,255,0.4)]">{t('navbar.editor.emptyGroup')}</span>
       )}
@@ -193,20 +267,32 @@ function GroupBlock({ block, onItems }: { block: Block; onItems: (v: NavEntry[])
   )
 }
 
-function ItemList({ items, onReorder }: { items: NavEntry[]; onReorder: (v: NavEntry[]) => void }) {
+function ItemList({ zone, group, items, onReorder }: { zone: Zone; group: string | null; items: NavEntry[]; onReorder: (v: NavEntry[]) => void }) {
   return (
     <Reorder.Group axis="y" values={items} onReorder={onReorder} className="flex flex-col gap-1.5">
-      {items.map((e) => <EntryRow key={entryKey(e)} entry={e} />)}
+      {items.map((e) => <EntryRow key={entryKey(e)} zone={zone} group={group} entry={e} />)}
     </Reorder.Group>
   )
 }
 
-/** Un écran de la barre : se tire dans son groupe, change de groupe par ses flèches. */
-function EntryRow({ entry }: { entry: NavEntry }) {
+/** Un écran de la barre : se tire dans son groupe ou vers un autre, et change
+ *  aussi de groupe par ses flèches (un cran à la fois). */
+function EntryRow({ zone, group, entry }: { zone: Zone; group: string | null; entry: NavEntry }) {
   const t = useT()
   const controls = useDragControls()
+  const drag = useContext(DragContext)
   const remove = useNavLayout((s) => s.remove)
   const step = useNavLayout((s) => s.step)
+  const place = useNavLayout((s) => s.place)
+  const self = entryKey(entry)
+  const home = groupKey(zone, group)
+  /** Le groupe sous le pointeur, s'il n'est pas le sien. */
+  const elsewhere = (e: MouseEvent | TouchEvent | PointerEvent) => {
+    const p = 'clientX' in e ? e : e.changedTouches?.[0]
+    if (!p) return null
+    const at = dropAt(p.clientX, p.clientY, self)
+    return at && groupKey(at.zone, at.group) !== home ? at : null
+  }
   const first = useNavLayout((s) => s.top[0] === entry)
   const last = useNavLayout((s) => s.bottom.length > 0 && s.bottom[s.bottom.length - 1] === entry)
   const dest: NavDest | undefined = entry.kind === 'item' ? NAV[entry.id] : undefined
@@ -218,6 +304,19 @@ function EntryRow({ entry }: { entry: NavEntry }) {
       value={entry}
       dragListener={false}
       dragControls={controls}
+      data-nav-item={self}
+      onDragStart={() => drag.setSource(home)}
+      onDrag={(e) => {
+        const at = elsewhere(e)
+        const key = at ? groupKey(at.zone, at.group) : null
+        if (key !== drag.target) drag.setTarget(key)
+      }}
+      onDragEnd={(e) => {
+        const at = elsewhere(e)
+        drag.setTarget(null)
+        drag.setSource(null)
+        if (at) place(entry, at.zone, at.group, at.before)
+      }}
       whileDrag={{ scale: 1.02, boxShadow: '0 14px 36px -12px rgba(0,0,0,0.8)', zIndex: 10 }}
       className="group relative flex h-12 items-center gap-2 rounded-xl border border-line-soft bg-bg-card pl-1 pr-1"
     >

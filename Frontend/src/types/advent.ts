@@ -14,9 +14,9 @@ export interface AdventReward {
   label: string
 }
 
-/** `locked` : pas encore son jour ; `ready` : à ouvrir (son jour ou un jour
- *  manqué, tant que le calendrier n'est pas fermé) ; `opened` ; `missed` :
- *  le calendrier a fermé avant. */
+/** Au jour le jour : `locked` : pas encore son jour ; `ready` : c'est son
+ *  jour ; `opened` ; `missed` : son jour est passé — un joker peut encore la
+ *  rattraper (`jokers_left`). */
 export type AdventBoxState = 'locked' | 'ready' | 'opened' | 'missed'
 
 export interface AdventBox {
@@ -24,6 +24,8 @@ export interface AdventBox {
   /** `AAAA-MM-JJ`. */
   date: string
   state: AdventBoxState
+  /** Ouverte avec un joker. */
+  joker: boolean
   /** Ce qu'elle contient : seulement une fois ouverte. */
   reward: AdventReward | null
 }
@@ -35,6 +37,9 @@ export interface AdventCalendar {
   starts_on: string
   closes_on: string
   today: string
+  /** Jokers du calendrier, et ceux qui me restent (0 une fois fermé). */
+  jokers: number
+  jokers_left: number
   boxes: AdventBox[]
 }
 
