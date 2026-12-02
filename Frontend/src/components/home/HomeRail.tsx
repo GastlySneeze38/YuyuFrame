@@ -255,9 +255,9 @@ export function HomeRail({ supportBadge, instanceCount }: {
     // La place que le rail prend dans la page : 64 px, ou 232 px quand il
     // est ouvert sur grand écran. Sur petit écran elle reste à 64 px et le
     // rail ouvert déborde par-dessus l'accueil.
-    // Ouvert par-dessus, il passe au-dessus de tout l'accueil : les
-    // poignées des panneaux Mods et Packs (`shelf/shared.tsx`, z-50) le
-    // traversaient. Fermé, il reste à plat, sous le voile des panneaux.
+    // Ouvert par-dessus, il passe au-dessus de tout l'accueil, panneaux
+    // Mods et Packs compris (`shelf/shared.tsx`, z-[31]). Fermé, il reste à
+    // plat, sous le voile des panneaux.
     <div className={`relative flex-shrink-0 transition-[width] duration-300 ease-[cubic-bezier(.2,.8,.2,1)] ${wide && open ? 'w-[232px]' : 'w-16'} ${overlay || raised ? 'z-[60]' : ''}`}>
       {/* Voile du rail ouvert par-dessus : un clic à côté le referme. */}
       <div

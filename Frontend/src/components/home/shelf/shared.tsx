@@ -56,11 +56,16 @@ export function ShelfPanel({ open, onToggle, header, children, dropping, headerR
   }, [open, mounted])
 
   return (
-    <div className="relative min-w-0" style={{ height: CLOSED_H }}>
+    // `z-[31]` : un seul cran au-dessus du voile des panneaux (z-30,
+    // `InstanceShelf`), et un contexte d'empilement à lui. Les couches du
+    // dedans (z-[1], z-[2]) ne comptent qu'entre elles : avant, leurs z-40
+    // et z-50 passaient devant tout ce qui flotte sur l'accueil (carte de
+    // mise à jour, rail ouvert, bulles).
+    <div className="relative z-[31] min-w-0" style={{ height: CLOSED_H }}>
       {mounted && (
         <div
           ref={layerRef}
-          className={`absolute inset-x-0 bottom-0 z-40 flex origin-bottom flex-col rounded-xl border bg-bg-secondary shadow-[0_-12px_40px_rgba(0,0,0,0.45)] ${
+          className={`absolute inset-x-0 bottom-0 z-[1] flex origin-bottom flex-col rounded-xl border bg-bg-secondary shadow-[0_-12px_40px_rgba(0,0,0,0.45)] ${
             dropping ? 'border-[rgb(var(--accent-hover)/0.7)]' : 'border-[rgb(var(--accent)/0.35)]'
           }`}
           style={{
@@ -90,7 +95,7 @@ export function ShelfPanel({ open, onToggle, header, children, dropping, headerR
         // Au-dessus du panneau ouvert : fermé, elle porte son propre fond et
         // sa bordure ; ouvert, elle devient transparente et se fond dans le
         // panneau, séparée du contenu par un filet.
-        className={`absolute inset-0 z-50 flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 outline-none transition-[background-color,border-color] duration-150 focus-visible:ring-1 focus-visible:ring-[rgb(var(--accent)/0.5)] ${
+        className={`absolute inset-0 z-[2] flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 outline-none transition-[background-color,border-color] duration-150 focus-visible:ring-1 focus-visible:ring-[rgb(var(--accent)/0.5)] ${
           dropping
             ? 'border-[rgb(var(--accent-hover)/0.7)] bg-[rgb(var(--accent)/0.12)]'
             : open
