@@ -68,6 +68,16 @@ static SHOW_SERVER: AtomicBool = AtomicBool::new(false);
 /// L'état du launcher, pour les appels au serveur (ticket, rang).
 static APP_STATE: OnceLock<SharedState> = OnceLock::new();
 
+/// Le début du chrono « dans le launcher » : l'ouverture du launcher, fixée une
+/// fois. Il était recalculé à chaque envoi, et comme l'activité est renvoyée
+/// toutes les `HEARTBEAT_INTERVAL`, Discord affichait un chrono qui repartait
+/// de zéro toutes les 15 secondes.
+static LAUNCHER_STARTED: OnceLock<i64> = OnceLock::new();
+
+fn launcher_started() -> i64 {
+    *LAUNCHER_STARTED.get_or_init(|| chrono::Utc::now().timestamp())
+}
+
 #[derive(Clone)]
 enum PresenceState {
     Idle,
@@ -277,7 +287,7 @@ fn apply_state(client: &mut DiscordIpcClient, state: &PresenceState) {
                 .state(t.in_launcher)
                 .details("YuyuFrame")
                 .assets(logo())
-                .timestamps(activity::Timestamps::new().start(chrono::Utc::now().timestamp()))
+                .timestamps(activity::Timestamps::new().start(launcher_started()))
                 .buttons(vec![download, activity::Button::new(t.open, OPEN_URL)]),
         ),
         PresenceState::Playing(p) => {
@@ -398,6 +408,7 @@ fn update_playing(change: impl FnOnce(&mut Playing)) -> bool {
 /// Donne au statut l'état du launcher (appels au serveur). Au démarrage.
 pub fn bind(state: SharedState) {
     let _ = APP_STATE.set(state);
+    launcher_started();
 }
 
 /// L'interface dit si le réglage des amis permet de montrer le serveur.
