@@ -605,7 +605,6 @@ export default function Home() {
   }
 
   const handleServerClick = (server: SavedServer) => {
-    api.analytics.track('server_card_clicked', { instance_id: selectedInstanceId })
     if (confirmServerLaunch) setPendingServer(server)
     else launch(server.ip)
   }
@@ -634,7 +633,6 @@ export default function Home() {
   // les autres cartes ; sinon, la fenêtre « Rejoindre » propose une instance
   // compatible ou en crée une.
   const handleSuggestionClick = (server: CatalogServer) => {
-    api.analytics.track('server_card_clicked', { instance_id: selectedInstanceId })
     const version = instance?.mc_version ?? null
     if (acceptsVersion(server, version)) {
       handleServerClick({ name: server.name, ip: server.address })

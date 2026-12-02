@@ -24,8 +24,6 @@ pub struct CheckoutResp {
 /// Profil à jour (`GET /v1/me`) : plan réellement actif, licence renouvelée.
 #[tauri::command]
 pub async fn yuyu_refresh_plan(state: tauri::State<'_, SharedState>) -> Result<PlanResp, String> {
-    let before = current_plan(&state).await;
-
     let profile = match api::get(&state, "/me", &[]).await {
         Ok(profile) => profile,
         // Hors ligne : la licence signée fait foi (30 jours + 7 de grâce).
@@ -37,14 +35,6 @@ pub async fn yuyu_refresh_plan(state: tauri::State<'_, SharedState>) -> Result<P
     };
 
     let session = api::store_profile(&state, &profile).await.ok_or_else(|| String::from(ApiError::not_signed_in()))?;
-
-    // Passage à la cotisation : le paiement vient d'aboutir (le webhook
-    // arrive sur le serveur, jamais ici — on ne peut qu'observer après coup).
-    let now_paid = session.plan != "free";
-    if now_paid && before.as_deref().is_none_or(|p| p == "free") {
-        crate::integrations::analytics::capture("checkout_completed", json!({ "plan": &session.plan }));
-    }
-
     Ok(PlanResp { plan: session.plan, plan_expires_at: session.plan_expires_at })
 }
 
@@ -69,12 +59,7 @@ pub async fn yuyu_create_checkout(
         .and_then(|v| v.as_str())
         .ok_or_else(|| String::from(ApiError::new("internal", "Réponse de paiement inattendue")))?
         .to_string();
-    crate::integrations::analytics::capture("checkout_started", json!({ "plan": &plan }));
     Ok(CheckoutResp { checkout_url })
-}
-
-async fn current_plan(state: &tauri::State<'_, SharedState>) -> Option<String> {
-    state.read().await.yuyu_session.as_ref().map(|s| s.plan.clone())
 }
 
 /// À appeler après l'ajout ou le retrait d'un compte Minecraft : le serveur

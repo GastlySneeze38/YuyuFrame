@@ -709,10 +709,6 @@ pub async fn skin_apply(
             tracing::warn!("Skin non ajouté à l'historique : {}", e);
         }
     }
-    crate::integrations::analytics::capture(
-        "skin_applied",
-        serde_json::json!({ "offline": row.is_offline, "variant": skin.variant, "kind": skin.kind }),
-    );
     Ok(skin)
 }
 

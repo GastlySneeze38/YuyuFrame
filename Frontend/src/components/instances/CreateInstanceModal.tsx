@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { press } from '@/lib/motion'
 import { motion } from 'framer-motion'
@@ -80,13 +80,6 @@ export function CreateInstanceModal({
   const [loading, setLoading] = useState(false)
   const [loadingLabel, setLoadingLabel] = useState(t('instancesPage.creating'))
 
-  // Un id par ouverture de modal — partagé par tous les événements de cette
-  // tentative pour que PostHog puisse reconstituer le funnel de création.
-  const flowId = useRef(crypto.randomUUID())
-
-  useEffect(() => {
-    api.analytics.track('instance_create_modal_opened', { flow_id: flowId.current })
-  }, [])
 
   useEffect(() => {
     if (versions.length > 0 && !mcVersion) setMcVersion(versions[0])
@@ -108,11 +101,9 @@ export function CreateInstanceModal({
     setPack(null)
     if (m === 'blank') {
       setLoader('vanilla')
-      api.analytics.track('instance_create_from_scratch_selected', { flow_id: flowId.current })
     } else {
       // Un modpack demande vite plus que la mémoire par défaut.
       setRam(Math.max(ram, 4096))
-      api.analytics.track('instance_create_modpack_selected', { flow_id: flowId.current })
     }
   }
 
@@ -127,7 +118,6 @@ export function CreateInstanceModal({
 
   const handleVersionChange = (v: string) => {
     setMcVersion(v)
-    api.analytics.track('instance_create_version_changed', { flow_id: flowId.current, mc_version: v })
   }
 
   const finish = (instance: Instance) => {
@@ -141,7 +131,6 @@ export function CreateInstanceModal({
     if (!name.trim()) { showError(t('instancesPage.nameRequired')); return }
     if (!mcVersion) { showError(t('instancesPage.selectVersion')); return }
     setLoading(true); setLoadingLabel(t('instancesPage.creating'))
-    api.analytics.track('instance_create_submitted', { flow_id: flowId.current, mc_version: mcVersion, loader })
     try {
       // Les arguments JVM manuels ne se saisissent pas ici : ils ont leur
       // propre écran (`/jvm/:instanceId`), qui a besoin d'une instance existante.
@@ -157,12 +146,6 @@ export function CreateInstanceModal({
   const handleCreateFromPack = async () => {
     if (!pack?.version) { showError(t('instancesPage.selectPackFirst')); return }
     setLoading(true); setLoadingLabel(t('instancesPage.preparingPack'))
-    api.analytics.track('instance_create_submitted', {
-      flow_id: flowId.current,
-      mc_version: pack.version.game_versions[0] ?? '',
-      loader: pack.version.loaders[0] ?? '',
-      modpack_id: pack.hit.project_id,
-    })
     const created: { instance: Instance | null } = { instance: null }
     try {
       const instance = await createInstanceFromPack({
@@ -333,12 +316,7 @@ export function CreateInstanceModal({
           <>
             {backButton('choose')}
             {packSteps(2)}
-            <PackPicker choice={pack} onChoice={(c) => {
-              setPack(c)
-              if (c && c.hit.project_id !== pack?.hit.project_id) {
-                api.analytics.track('instance_create_modpack_picked', { flow_id: flowId.current, modpack_id: c.hit.project_id })
-              }
-            }} />
+            <PackPicker choice={pack} onChoice={setPack} />
             <SubmitButton
               loading={loading}
               disabled={!pack?.version}

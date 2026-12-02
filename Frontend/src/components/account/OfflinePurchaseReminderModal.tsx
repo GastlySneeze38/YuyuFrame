@@ -1,9 +1,7 @@
-import { useEffect } from 'react'
 import { openExternal as open } from '@/lib/openExternal'
 import { ModalShell } from '@/components/ui/ModalShell'
 import { Button } from '@/components/ui/Button'
 import { useT } from '@/i18n'
-import { api } from '@/api/client'
 import type { QueuedModalProps } from '@/stores/useModalQueue'
 
 const PURCHASE_URL = 'https://www.minecraft.net/fr-fr/store/minecraft-java-bedrock-edition-pc'
@@ -21,10 +19,6 @@ const PURCHASE_URL = 'https://www.minecraft.net/fr-fr/store/minecraft-java-bedro
 export function OfflinePurchaseReminderModal({ onClose, counter }: QueuedModalProps) {
   const t = useT()
 
-  useEffect(() => {
-    api.analytics.track('offline_reminder_shown')
-  }, [])
-
   return (
     <ModalShell title={t('account.reminderTitle')} onClose={onClose} counter={counter}>
       <div className="flex flex-col gap-5">
@@ -35,7 +29,7 @@ export function OfflinePurchaseReminderModal({ onClose, counter }: QueuedModalPr
         <div className="flex items-center gap-2.5">
           <Button
             variant="primary"
-            onClick={() => { api.analytics.track('offline_reminder_purchase_clicked'); open(PURCHASE_URL) }}
+            onClick={() => { open(PURCHASE_URL) }}
             className="flex-1"
           >
             {t('account.buyGame')}

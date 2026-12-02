@@ -131,20 +131,8 @@ export default function Settings() {
 
   const { scrollRef, sectionRefs, activeId, goTo } = useSectionSpy(CATEGORIES)
 
-  const [analyticsDisabled, setAnalyticsDisabledState] = useState(false)
-  const readAnalytics = () => {
-    api.analytics.isDisabled().then(setAnalyticsDisabledState).catch(() => {})
-  }
-  useEffect(readAnalytics, [])
-
   /** En-tête : partager ses paramètres, ou appliquer ceux du créateur. */
   const [sharing, setSharing] = useState<'share' | 'optimized' | null>(null)
-  const toggleAnalytics = () => {
-    const next = !analyticsDisabled
-    setAnalyticsDisabledState(next)
-    api.analytics.setDisabled(next).catch(() => {})
-  }
-
   // Apparaître en jeu comme joueur YuyuFrame : oui tant qu'on n'a pas dit non.
   const [presenceVisible, setPresenceVisible] = useState(true)
   useEffect(() => {
@@ -186,14 +174,13 @@ export default function Settings() {
   // Fenêtres communes aux deux versions de l'écran.
   const modals = (
     <>
-      {sharing === 'share' && <SettingsShareModal onClose={() => setSharing(null)} onApplied={readAnalytics} />}
+      {sharing === 'share' && <SettingsShareModal onClose={() => setSharing(null)} />}
       {sharing === 'optimized' && (
         <SettingsLinkModal
           link={CREATOR_SETTINGS_LINK}
           title={t('settingsShare.optimizedTitle')}
           desc={t('settingsShare.optimizedDesc')}
           onClose={() => setSharing(null)}
-          onApplied={readAnalytics}
         />
       )}
       <AnimatePresence>
@@ -218,8 +205,6 @@ export default function Settings() {
         <MobileSettings
           categories={CATEGORIES}
           sharedOptions={sharedOptions}
-          analyticsDisabled={analyticsDisabled}
-          toggleAnalytics={toggleAnalytics}
           presenceVisible={presenceVisible}
           togglePresence={togglePresence}
           dataRoot={dataRoot}
@@ -775,7 +760,6 @@ export default function Settings() {
                 </div>
                 <Toggle checked={showHomeServers} onChange={() => {
                   setShowHomeServers(!showHomeServers)
-                  api.analytics.track(showHomeServers ? 'home_servers_setting_disabled' : 'home_servers_setting_enabled')
                 }} />
               </div>
 
@@ -807,16 +791,6 @@ export default function Settings() {
             }
           >
             <div className="flex flex-col gap-6">
-              {/* Opt-out PostHog */}
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium text-white">{t('settings.confidentialite.analyticsLabel')}</p>
-                  <p className="text-[11px] text-white/35 mt-0.5">
-                    {t('settings.confidentialite.analyticsDesc')}
-                  </p>
-                </div>
-                <Toggle checked={!analyticsDisabled} onChange={toggleAnalytics} />
-              </div>
               <div className="flex items-center justify-between gap-4">
                 <div>
                   <p className="text-sm font-medium text-white">{t('settings.confidentialite.presenceLabel')}</p>

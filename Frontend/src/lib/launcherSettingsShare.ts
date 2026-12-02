@@ -18,7 +18,6 @@
  * Format : une ligne `clé=valeur` par réglage.
  */
 
-import { api } from '@/api/client'
 import {
   ACCENT_COLORS, APPEARANCE_THEMES, UI_SCALE_MAX, UI_SCALE_MIN, useStore,
   type AccentColor, type AppearanceTheme,
@@ -115,15 +114,8 @@ export const SHARED_SETTINGS: SharedSetting[] = [
   toggle('osNotifications', 'friends.settings.osNotifications', () => store().osNotifications, (v) => store().setOsNotifications(v)),
   toggle('showHomeServers', 'settings.serveurs.showHomeLabel', () => store().showHomeServers, (v) => store().setShowHomeServers(v)),
   toggle('confirmServerLaunch', 'settings.serveurs.confirmLaunchLabel', () => store().confirmServerLaunch, (v) => store().setConfirmServerLaunch(v)),
-  {
-    key: 'analytics',
-    label: 'settings.confidentialite.analyticsLabel',
-    // Enregistré côté Rust, pas dans le magasin.
-    read: async () => !(await api.analytics.isDisabled()),
-    parse: bool,
-    apply: (v) => api.analytics.setDisabled(!(v as boolean)),
-    format: onOff,
-  },
+  // `analytics` (envoi de statistiques à PostHog) a disparu le 2026-12-02 avec
+  // PostHog : un ancien lien qui le porte voit cette clé ignorée.
   // Apparence (2026-11-06) : remplace `brightness`. Un ancien lien qui le
   // porte encore voit cette clé ignorée, comme toute clé inconnue.
   {

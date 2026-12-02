@@ -98,7 +98,6 @@ pub struct Context {
     pub run_id: String,
     /// Partagé avec le repli par la sortie du jeu : « prêt » n'est émis qu'une fois.
     pub ready_sent: Arc<AtomicBool>,
-    pub launch_start: std::time::Instant,
 }
 
 /// Une valeur à mettre dans une réponse : jamais de tabulation ni de retour à
@@ -377,10 +376,6 @@ async fn answer(ctx: &Context, question: &str) -> String {
     match parts.next().unwrap_or("") {
         "ready" => {
             if ctx.ready_sent.compare_exchange(false, true, Ordering::Relaxed, Ordering::Relaxed).is_ok() {
-                crate::integrations::analytics::capture("launch_completed", serde_json::json!({
-                    "instance_id": &ctx.instance_id,
-                    "duration_ms": ctx.launch_start.elapsed().as_millis() as u64,
-                }));
                 let _ = ctx.app.emit("game_ready", serde_json::json!({ "instance_id": &ctx.instance_id }));
             }
             "ok".to_string()

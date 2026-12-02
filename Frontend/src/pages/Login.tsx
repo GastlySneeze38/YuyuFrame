@@ -342,7 +342,7 @@ if (active) setUser(active.mc_username, active.mc_uuid, active.is_offline)
             <AddAccountModal
               onClose={() => setShowAddModal(false)}
               onMicrosoft={startLogin}
-              onOffline={() => { setShowOfflineModal(true); api.analytics.track('offline_account_modal_opened') }}
+              onOffline={() => setShowOfflineModal(true)}
             />
           )}
           {showOfflineModal && (
@@ -688,7 +688,7 @@ if (active) setUser(active.mc_username, active.mc_uuid, active.is_offline)
           <AddAccountModal
             onClose={() => setShowAddModal(false)}
             onMicrosoft={startLogin}
-            onOffline={() => { setShowOfflineModal(true); api.analytics.track('offline_account_modal_opened') }}
+            onOffline={() => setShowOfflineModal(true)}
           />
         )}
         {showOfflineModal && (

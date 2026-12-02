@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last updated: 1 December 2026**
+**Last updated: 2 December 2026**
 
 ## 1. Who we are
 
@@ -40,7 +40,7 @@ A YuyuFrame account is optional: the launcher installs and starts Minecraft with
 
 **Cloud sync (a service added to the membership).** While automatic sync is on (Sync screen, on by default for members who added the service), the configuration of each of your instances is uploaded to our servers so it can be used on your other devices: the game and mod settings (`options.txt`, the `config` folder, shader settings, the settings of the built-in client) and your list of saved servers (names and addresses, without their icons). Mods, resource packs and shaders are never uploaded: only their name, size and fingerprint, and where to download them again (Modrinth, CurseForge or the Horizon registry). Worlds are never uploaded. Instances are synced on their own when the launcher starts and before and after each game; turning automatic sync off stops it. We also record which of your signed-in devices syncs which instance, only to show it on the Sync screen; this link disappears when you sign that device out or delete the instance. The same feature syncs your launcher settings (appearance, memory, behaviour — never your language or storage folder), your offline Minecraft accounts (name and identifier) with the web address of their skin when that skin is published, and the list of skins you wore that have a web address. Skin images themselves are never uploaded. We do not inspect this data beyond what is needed to run the feature.
 
-**Usage statistics.** The launcher sends anonymous usage events (for example: launcher started, instance created, content installed, game launched) to PostHog, hosted in the European Union. They carry the installation identifier, the launcher version and the operating system, not your username or your e-mail address. You can turn them off at any time in the launcher settings.
+**Usage statistics.** None. The launcher does not send usage events or analytics to anyone.
 
 **Crash reports.** Nothing is sent automatically. When Minecraft crashes, the launcher builds a report on your computer and shows it to you; it is sent only if you click the button. A report contains the error and the end of the game log, the list of installed mods, the Minecraft, mod loader and Java versions, the memory settings and Java flags, and a description of your machine (operating system, processor, graphics card, amount of memory). Sign-in tokens, e-mail addresses and paths containing your user folder are masked before the report is stored. The report is attached to your account so you can follow its status.
 
@@ -98,7 +98,6 @@ We rely on the following providers, each strictly for the feature it supports:
 - **Modrinth** and **CurseForge**: search and download of mods, modpacks, resource packs and shaders
 - **Ely.by**: the skin catalogue
 - **MineSkin**: hosting the skin of an offline Minecraft account at Mojang (it receives the skin image from our server)
-- **PostHog** (European Union): anonymous usage statistics, which you can turn off
 - **Backblaze B2**: storage of encrypted backups
 - **Brevo** (France): sending confirmation codes and security e-mails to your address
 - **Discord**: the private channel where our team answers support tickets; if you link your account, the sign-in that tells us your Discord ID and the direct messages of game invites

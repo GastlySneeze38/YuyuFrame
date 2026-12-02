@@ -87,8 +87,6 @@ function SyncContent() {
   }, [])
   const [query, setQuery] = useState('')
 
-  useEffect(() => { api.analytics.track('sync_page_viewed') }, [])
-
   const loadOverview = useCallback(() => {
     api.sync.overview().then(setOverview).catch(() => {})
   }, [])

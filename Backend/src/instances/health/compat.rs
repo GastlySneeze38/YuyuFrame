@@ -212,12 +212,6 @@ pub async fn instance_compat_test(
     };
     let suggestions = if status == "failed" { loader_suggestions(&log) } else { Vec::new() };
 
-    crate::integrations::analytics::capture("instance_compat_test", serde_json::json!({
-        "instance_id": &instance_id,
-        "status": status,
-        "problems": problems.len(),
-    }));
-
     Ok(CompatResult {
         status: status.to_string(),
         message,

@@ -2,7 +2,6 @@ import { useRef, useState, type CSSProperties } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useStorePick } from '@/stores/useStore'
 import { openExternal } from '@/lib/openExternal'
-import { api } from '@/api/client'
 import {
   DONATION_PRESETS, DONATION_MAX, DONATION_MIN, MEMBERSHIP_MONTH_EUR, MEMBERSHIP_YEAR_EUR, MONTHS,
   SERVICE_MONTH_EUR, donationUrl, euros, formulaOf, priceOf, validDonation,
@@ -264,7 +263,6 @@ function DonationBlock() {
 
   const give = () => {
     if (!ok) return
-    api.analytics.track('donation_started', { monthly })
     void openExternal(donationUrl(value, monthly))
   }
 

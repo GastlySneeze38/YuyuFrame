@@ -146,14 +146,6 @@ pub fn session_end_if_open(conn: &Connection, session_id: i64, ended_at: i64, du
     Ok(())
 }
 
-/// Nombre de sessions déjà enregistrées pour cette instance — 0 signifie
-/// qu'un lancement en cours sera le tout premier (voir capture analytics
-/// `instance_first_launch` dans play/launch.rs).
-pub fn instance_session_count(conn: &Connection, instance_id: &str) -> Result<i64> {
-    conn.query_row("SELECT COUNT(*) FROM play_sessions WHERE instance_id = ?1", [instance_id], |r| r.get(0))
-        .map_err(Into::into)
-}
-
 // ── Réparation au démarrage ──────────────────────────────────────────────────
 
 /// Ce qu'il faut savoir d'une session restée ouverte pour décider quoi en

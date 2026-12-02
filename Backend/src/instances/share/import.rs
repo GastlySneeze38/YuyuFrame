@@ -202,11 +202,5 @@ pub async fn instance_share_import(
         }
     }
 
-    crate::integrations::analytics::capture("instance_share_imported", serde_json::json!({
-        "from": match source { ShareSource::File { .. } => "file", ShareSource::Link { .. } => "link" },
-        "files": total,
-        "failed": failed.len(),
-    }));
-
     Ok(ShareImport { instance, failed })
 }

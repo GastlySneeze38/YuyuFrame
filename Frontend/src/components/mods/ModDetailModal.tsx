@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { SNAP, press, pressIf } from '@/lib/motion'
 import { motion } from 'framer-motion'
-import { api } from '@/api/client'
 import type { Mod } from '@/types'
 import { formatBytes, formatDownloadCount } from '@/lib/format'
 import { Spinner } from '@/components/ui/Spinner'
@@ -60,7 +59,6 @@ export function ModDetailModal({
   const [installingId, setInstallingId] = useState<string | null>(null)
 
   useEffect(() => {
-    api.analytics.track('mod_detail_opened', { project_id: hit.project_id })
     fetchProjectDetail(hit.project_id).then((d) => (d ? setDetail(d) : setDetailFailed(true)))
   }, [hit.project_id])
 

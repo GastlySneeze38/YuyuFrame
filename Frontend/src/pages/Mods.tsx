@@ -244,18 +244,14 @@ export function ModsContent({ instance, initialTab }: {
   })
 
   /// Une seule barre de recherche interroge les deux sources — voir mergedResults
-  /// pour la fusion. Un seul événement analytics, et seulement si une requête part.
-  /// Sans `page`, la recherche repart de la première : c'est le cas de tout
+  /// pour la fusion. Sans `page`, la recherche repart de la première : c'est le cas de tout
   /// changement de texte ou de filtre, dont les résultats n'ont plus rien à voir
   /// avec la page où l'on se trouvait.
   const commitModSearch = (q: string, filters: ModrinthSearchFilters, nextPage = 1) => {
     setPage(nextPage)
     const params: SearchParams = { q, filters, mcVersion, loader, page: nextPage }
-    const modrinthLaunched = modrinthSearch.request(params)
-    const curseforgeLaunched = curseforgeSearch.request(params)
-    if ((modrinthLaunched || curseforgeLaunched) && q.trim()) {
-      api.analytics.track('mod_search_performed', { query: q.trim() })
-    }
+    modrinthSearch.request(params)
+    curseforgeSearch.request(params)
   }
 
   /// Classe un hit par qualité de correspondance avec le texte tapé (0 =

@@ -107,7 +107,7 @@ pub async fn crash_send(id: String, state: tauri::State<'_, SharedState>) -> Res
     // a montrée. `install_id` s'y ajoute — il ne concerne pas l'affichage.
     let mut body = serde_json::to_value(&report).map_err(|e| e.to_string())?;
     if let Some(obj) = body.as_object_mut() {
-        obj.insert("install_id".into(), Value::String(crate::integrations::analytics::install_id().to_string()));
+        obj.insert("install_id".into(), Value::String(crate::integrations::install::install_id().to_string()));
     }
     let created = api::post(&state, "/crashes", body).await.map_err(String::from)?;
 

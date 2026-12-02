@@ -254,10 +254,6 @@ pub async fn instance_create(
     // du modèle n'a rien à faire sous un verrou que toutes les autres
     // commandes attendent.
     super::settings::options::apply_template_on_create(sync_settings, &id).await;
-    crate::integrations::analytics::capture("instance_created", serde_json::json!({
-        "mc_version": &mc_version,
-        "loader": &loader,
-    }));
     Ok(Instance { id, name, mc_version, loader, ram_mb, favorite: false, description, jvm_vendor, jvm_custom_path, gc_policy, jvm_extra_args, jvm_args_mode, jvm_profile_id: None, icon: String::new(), loader_version: String::new(), window_custom: false, window_fullscreen: false, window_width: default_window_width(), window_height: default_window_height() })
 }
 

@@ -48,7 +48,7 @@ const REFRESH_MARGIN_SECS: i64 = 60;
 /// l'interface : le serveur en fait la langue des e-mails du compte.
 pub fn device_info() -> Value {
     serde_json::json!({
-        "device_id": crate::integrations::analytics::install_id(),
+        "device_id": crate::integrations::install::install_id(),
         "device_name": crate::app::device::name(),
         "os": std::env::consts::OS,
         "launcher_version": env!("CARGO_PKG_VERSION"),

@@ -842,17 +842,6 @@ export const api = {
     take: () => invoke<{ name: string; payload: unknown }[]>('take_pending_events'),
   },
 
-  analytics: {
-    // Passerelle générique pour les événements sans contrepartie backend
-    // (clic, ouverture de modal, recherche...) — voir track_event côté Rust.
-    // Toujours résolu (jamais rejeté) : un échec d'envoi PostHog ne doit
-    // jamais faire planter l'action UI qui a déclenché le tracking.
-    track: (event: string, properties?: Record<string, unknown>) =>
-      invoke<void>('track_event', { event, properties }).catch(() => {}),
-    isDisabled: () => invoke<boolean>('analytics_get_disabled'),
-    setDisabled: (disabled: boolean) => invoke<void>('analytics_set_disabled', { disabled }),
-  },
-
   // Apparaître en jeu comme joueur YuyuFrame (Backend `play/presence.rs`).
   presence: {
     isVisible: () => invoke<boolean>('presence_get_visible'),

@@ -1,5 +1,3 @@
-import { useEffect } from 'react'
-import { api } from '@/api/client'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { MembershipContent } from '@/components/plans/MembershipContent'
 import { useT } from '@/i18n'
@@ -12,7 +10,6 @@ import { useT } from '@/i18n'
  */
 export default function Plans() {
   const t = useT()
-  useEffect(() => { api.analytics.track('plans_page_viewed') }, [])
   return (
     <div className="flex h-full flex-col overflow-hidden bg-bg-primary text-txt-primary">
       <PageHeader backTo="/home">

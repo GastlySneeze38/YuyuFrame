@@ -39,8 +39,6 @@ export interface SettingsCategory { id: string; label: string; icon: string }
 export function MobileSettings(p: {
   categories: SettingsCategory[]
   sharedOptions: SharedOptionsStatus | null
-  analyticsDisabled: boolean
-  toggleAnalytics: () => void
   presenceVisible: boolean
   togglePresence: () => void
   dataRoot: string | null
@@ -379,7 +377,6 @@ function SectionBody({ id, p }: { id: string; p: Parameters<typeof MobileSetting
             checked={s.showHomeServers}
             onChange={() => {
               s.setShowHomeServers(!s.showHomeServers)
-              api.analytics.track(s.showHomeServers ? 'home_servers_setting_disabled' : 'home_servers_setting_enabled')
             }} />
           <ToggleRow label={t('settings.serveurs.confirmLaunchLabel')} desc={t('settings.serveurs.confirmLaunchDesc')}
             checked={s.confirmServerLaunch} onChange={() => s.setConfirmServerLaunch(!s.confirmServerLaunch)} />
@@ -389,8 +386,6 @@ function SectionBody({ id, p }: { id: string; p: Parameters<typeof MobileSetting
     case 'confidentialite':
       return (
         <Group>
-          <ToggleRow label={t('settings.confidentialite.analyticsLabel')} desc={t('settings.confidentialite.analyticsDesc')}
-            checked={!p.analyticsDisabled} onChange={p.toggleAnalytics} />
           <ToggleRow label={t('settings.confidentialite.presenceLabel')} desc={t('settings.confidentialite.presenceDesc')}
             checked={p.presenceVisible} onChange={p.togglePresence} />
         </Group>

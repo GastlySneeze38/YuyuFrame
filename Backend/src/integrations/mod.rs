@@ -1,2 +1,2 @@
-pub mod analytics;
 pub mod discord;
+pub mod install;

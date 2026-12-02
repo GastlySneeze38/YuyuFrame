@@ -242,10 +242,6 @@ pub async fn packs_install(
         .map_err(|e| e.to_string())?;
     let sha1 = pack_sha1(target).await;
 
-    crate::integrations::analytics::capture("pack_install_succeeded", serde_json::json!({
-        "instance_id": &instance_id,
-        "kind": kind,
-    }));
     Ok(PackInfo { name: safe_name, size: bytes.len() as u64, kind, sha1 })
 }
 

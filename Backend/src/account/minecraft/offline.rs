@@ -48,7 +48,5 @@ pub async fn mc_add_offline(
             .map_err(|e| e.to_string())?;
     }
 
-    let info = super::activate_account(&state, &uuid).await?;
-    crate::integrations::analytics::capture("offline_account_created", serde_json::json!({}));
-    Ok(info)
+    super::activate_account(&state, &uuid).await
 }

@@ -67,7 +67,6 @@ export function useMembership() {
       // ouvrir un schéma arbitraire (file://, javascript:…).
       if (!checkout_url.startsWith('https://')) throw t('plans.invalidCheckoutUrl')
       await open(checkout_url)
-      api.analytics.track('checkout_redirected', { plan: formula })
       setState('waiting')
       for (let i = 0; i < 20; i++) {
         await new Promise<void>((r) => setTimeout(r, 3000))
