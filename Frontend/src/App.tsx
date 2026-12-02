@@ -662,8 +662,21 @@ export default function App() {
     if (isConsoleWindow) return
     const ping = () => api.yuyu.ping().then(setApiOnline)
     ping()
-    // En pause fenêtre cachée ou partie en cours (`lib/netQueue`).
-    return politeInterval(ping, 45 * 1000)
+    // En pause fenêtre cachée ou partie en cours (`lib/netQueue`). Toutes les
+    // 5 minutes (45 s avant le 2026-12-02) : elle ne sert qu'à une pastille,
+    // et le retour sur la fenêtre relit tout de suite.
+    let lastFocus = Date.now()
+    const onFocus = () => {
+      if (Date.now() - lastFocus < 60_000) return
+      lastFocus = Date.now()
+      ping()
+    }
+    window.addEventListener('focus', onFocus)
+    const stop = politeInterval(ping, 5 * 60 * 1000)
+    return () => {
+      stop()
+      window.removeEventListener('focus', onFocus)
+    }
   }, [])
 
   /**

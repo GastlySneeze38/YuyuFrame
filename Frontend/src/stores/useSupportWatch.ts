@@ -22,10 +22,12 @@ import type { TicketSummary } from '@/types/support'
  * fois, la pastille reste tant que rien n'est lu.
  */
 
-/** Relecture périodique, en filet : le flux en direct (`support_changed`,
- *  voir `useFriends`) prévient d'habitude tout de suite, et le retour sur la
- *  fenêtre relit aussi (`App.tsx`). Une minute suffit pour le reste. */
-export const POLL_MS = 60 * 1000
+/** Relecture périodique, en filet seulement : le flux en direct
+ *  (`support_changed`, voir `useFriends`) prévient tout de suite, et le retour
+ *  sur la fenêtre relit aussi (`App.tsx`). Dix minutes suffisent pour rattraper
+ *  un flux coupé — c'était une minute avant le 2026-12-02, soit 60 requêtes
+ *  par heure pour presque rien. */
+export const POLL_MS = 10 * 60 * 1000
 
 /** Les changements qui méritent qu'on interrompe quelqu'un. Un ticket qui
  *  passe de « ouvert » à « ouvert » n'est pas une nouvelle. */

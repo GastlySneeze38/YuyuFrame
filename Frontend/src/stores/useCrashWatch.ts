@@ -28,9 +28,10 @@ import { doNotDisturb } from '@/lib/doNotDisturb'
  *    quoi un « corrigé » disparaîtrait des radars d'un clic sur la croix.
  */
 
-/** Même rythme que le support : assez lent pour ne rien coûter, assez rapide
- *  pour qu'un statut changé pendant une partie soit là au retour. */
-export const POLL_MS = 3 * 60 * 1000
+/** Le statut d'un rapport change rarement (l'équipe le traite en heures, pas
+ *  en minutes) et le retour sur la fenêtre relit déjà (`App.tsx`) : quinze
+ *  minutes suffisent (trois avant le 2026-12-02). */
+export const POLL_MS = 15 * 60 * 1000
 
 /** `new` = reçu, personne ne l'a encore regardé : ce n'est pas une nouvelle,
  *  c'est l'état de départ de tout rapport envoyé. Tout le reste en est une. */
