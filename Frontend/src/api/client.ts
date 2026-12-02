@@ -1,7 +1,8 @@
 import { invoke } from '@tauri-apps/api/core'
 import { thenProfileSync } from '@/lib/profileSyncBus'
 import type { SupportCategory, TicketDetail, TicketSummary } from '@/types/support'
-import type { ApiReceivedInvite, DiscordLink, FriendEvent, FriendList, FriendSettings, LookupResult, MyProfile, MyStatus, MyStatusKind, PublicProfile, ReportReason, RequestSent } from '@/types/friends'
+import type { ApiReceivedInvite, DiscordLink, FriendEvent, FriendList, FriendSettings, LookupResult, MyProfile, MyStatus, MyStatusKind, ProfileLibrary, PublicProfile, ReportReason, RequestSent } from '@/types/friends'
+import type { AdventOpened, AdventStateResponse } from '@/types/advent'
 import type { LocalCrashReport, LocalCrashSummary, RemoteCrashSummary } from '@/types/crash'
 import type { ApiBoard, ApiFriendCompetitive, ApiHistoryPage, ApiOverview, ApiPass, ApiSummary, ModeKey } from '@/lib/competitive'
 import type { BackupDetail, BackupOverview, BackupSettings, BackupSummary, InstanceBackupSettings } from '@/types/backup'
@@ -986,6 +987,17 @@ export const api = {
     gameDemo: (list: unknown[] | null) => invoke<void>('game_missions_demo', { list }),
     /** Une image en data URI ; `null` si elle manque (icône par défaut). */
     asset: (id: string) => invoke<string | null>('content_asset', { id }),
+  },
+
+  /** Calendrier de l'avent : le calendrier du moment (`calendar: null` hors saison), ouvrir une case. */
+  advent: {
+    state: () => invoke<AdventStateResponse>('advent_state'),
+    open: (day: number) => invoke<AdventOpened>('advent_open', { day }),
+  },
+
+  /** Ma bibliothèque (bannières, couleurs de profil, couleurs du launcher, titres). */
+  cosmetics: {
+    mine: () => invoke<ProfileLibrary>('cosmetics_mine'),
   },
 
   /** Notifications Windows (envoyées par le Rust) et pastille de la barre des tâches. */

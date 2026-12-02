@@ -3,6 +3,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ACCENT_COLORS, APPEARANCE_THEMES, useStorePick } from '@/stores/useStore'
 import { ThemePreview } from '@/components/settings/ThemePreview'
+import { accentAvailable, useCosmetics } from '@/stores/useCosmetics'
 import { api } from '@/api/client'
 import { showError } from '@/stores/useErrorToast'
 import { formatRam } from '@/lib/format'
@@ -167,6 +168,7 @@ function SectionBody({ id, p }: { id: string; p: Parameters<typeof MobileSetting
     'setShowHomeServers', 'setSyncGameSettings', 'sgaUnlocked', 'showConsole', 'showHomeServers', 'soundVolume', 'setSoundVolume', 'syncGameSettings',
     'openGameOnStart', 'setOpenGameOnStart',
   )
+  const ownedThemes = useCosmetics((c) => c.themes)
   const [showRamInfo, setShowRamInfo] = useState(false)
 
   switch (id) {
@@ -420,21 +422,29 @@ function SectionBody({ id, p }: { id: string; p: Parameters<typeof MobileSetting
           </div>
           <div className="flex flex-col gap-2">
             <p className="px-1 text-[13px] font-semibold uppercase tracking-[0.06em] text-white/55">{t('settings.apparence.accentLabel')}</p>
-            <div className="flex justify-between rounded-2xl border border-line bg-white/[0.03] px-4 py-3.5">
+            {/* Onze couleurs : deux rangées. Seul le violet est à tout le
+                monde, les autres restent visibles et cadenassées. */}
+            <div className="grid grid-cols-6 justify-items-center gap-y-3 rounded-2xl border border-line bg-white/[0.03] px-4 py-3.5">
               {ACCENT_COLORS.map((id) => {
                 const active = s.accentColor === id
+                const open = accentAvailable(id, ownedThemes, s.accentColor)
                 return (
                   <button
                     key={id}
                     data-accent={id}
-                    onClick={() => s.setAccentColor(id)}
+                    onClick={() => open && s.setAccentColor(id)}
+                    disabled={!open}
                     aria-pressed={active}
-                    aria-label={t(`settings.apparence.accents.${id}`)}
-                    className={`press flex h-11 w-11 items-center justify-center rounded-full bg-accent ring-offset-2 ring-offset-[rgb(var(--bg-card))] ${active ? 'ring-2 ring-white' : ''}`}
+                    aria-label={open ? t(`settings.apparence.accents.${id}`) : `${t(`settings.apparence.accents.${id}`)} · ${t('settings.apparence.accentLocked')}`}
+                    className={`flex h-11 w-11 items-center justify-center rounded-full bg-accent ring-offset-2 ring-offset-[rgb(var(--bg-card))] ${open ? `press ${active ? 'ring-2 ring-white' : ''}` : 'opacity-30'}`}
                   >
-                    {active && (
+                    {active ? (
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5 text-white">
                         <path d="M5 12l5 5L20 7" />
+                      </svg>
+                    ) : !open && (
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4 text-white">
+                        <path d="M7 11V8a5 5 0 0110 0v3M6 11h12v9H6z" />
                       </svg>
                     )}
                   </button>
@@ -442,6 +452,9 @@ function SectionBody({ id, p }: { id: string; p: Parameters<typeof MobileSetting
               })}
             </div>
             <p className="px-1 text-[13px] text-white/55">{t(`settings.apparence.accents.${s.accentColor}`)}</p>
+            {ACCENT_COLORS.some((id) => !accentAvailable(id, ownedThemes, s.accentColor)) && (
+              <p className="px-1 text-[12px] text-white/35">{t('settings.apparence.accentLocked')}</p>
+            )}
           </div>
           <Group>
             <ToggleRow

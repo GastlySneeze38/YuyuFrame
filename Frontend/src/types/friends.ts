@@ -127,6 +127,9 @@ export interface LibraryItem {
 export interface ProfileLibrary {
   banners: LibraryItem[]
   accents: LibraryItem[]
+  /** Les couleurs de l'interface du launcher (`violet`…, écran Apparence) ;
+   *  absentes d'une API d'avant le 2026-12-02. */
+  themes?: LibraryItem[]
   /** Mes titres en cours. */
   titles: { code: string; label: string; asset: string | null }[]
 }

@@ -53,6 +53,9 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         crate::server::ranked::ranked_overview,
         crate::server::pass::pass_state,
         crate::server::pass::pass_reroll,
+        crate::server::advent::advent_state,
+        crate::server::advent::advent_open,
+        crate::server::advent::cosmetics_mine,
         crate::server::pass::content_asset,
         // Amis : liste, demandes, blocages, statut, visibilité.
         crate::friends::friends_list,

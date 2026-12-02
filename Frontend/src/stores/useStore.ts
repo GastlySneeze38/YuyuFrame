@@ -35,9 +35,13 @@ export type StatsSort = 'time' | 'sessions' | 'recent' | 'crashes'
 export type Lang = 'fr' | 'en' | 'es' | 'de' | 'it' | 'pt' | 'pl' | 'ru' | 'sga'
 
 export type AppearanceTheme = 'night' | 'oled' | 'graphite'
-export type AccentColor = 'violet' | 'blue' | 'teal' | 'green' | 'pink' | 'orange'
+export type AccentColor = 'violet' | 'blue' | 'teal' | 'green' | 'pink' | 'orange' | 'red' | 'gold' | 'ice' | 'mint' | 'plum'
 export const APPEARANCE_THEMES: AppearanceTheme[] = ['night', 'oled', 'graphite']
-export const ACCENT_COLORS: AccentColor[] = ['violet', 'blue', 'teal', 'green', 'pink', 'orange']
+/** Toutes les couleurs que le launcher sait dessiner (`index.css`). Seule
+ *  `DEFAULT_ACCENT` est à tout le monde : les autres se débloquent, et le
+ *  serveur dit lesquelles (`stores/useCosmetics.ts`). */
+export const ACCENT_COLORS: AccentColor[] = ['violet', 'blue', 'teal', 'green', 'pink', 'orange', 'red', 'gold', 'ice', 'mint', 'plum']
+export const DEFAULT_ACCENT: AccentColor = 'violet'
 export const UI_SCALE_MIN = 90
 export const UI_SCALE_MAX = 125
 

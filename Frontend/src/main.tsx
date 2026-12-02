@@ -9,6 +9,7 @@ import { inTauri } from './lib/platform'
 import { loadLanguage } from './i18n'
 import { useStore } from './stores/useStore'
 import { startAppearance } from './lib/appearance'
+import { startCosmeticsGuard } from './stores/useCosmetics'
 import { installOverscroll } from './lib/overscroll'
 import { installExternalLinks } from './lib/openExternal'
 
@@ -45,6 +46,8 @@ function render() {
 // Thème, accent, taille… posés avant le premier rendu : pas d'éclair violet
 // sur fond Nuit au démarrage quand on a choisi autre chose.
 startAppearance()
+// Une couleur d'interface non débloquée revient au violet (`stores/useCosmetics.ts`).
+startCosmeticsGuard()
 
 // L'étirement des zones qui ne peuvent plus défiler : téléphone seulement
 // (pointeur principal au doigt — un PC à écran tactile n'en a pas).

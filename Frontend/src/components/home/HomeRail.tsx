@@ -9,6 +9,10 @@ import sceneOverworld from '@/assets/rail/overworld.webp'
 import sceneNether from '@/assets/rail/nether.webp'
 import { NAV, RAIL_ICONS, childrenOf, isActive, type NavDest } from '@/components/nav/navCatalog'
 import { FLYOUT_DELAY_MS, entryKey, hasItem, useNavLayout, type NavEntry } from '@/stores/useNavLayout'
+import { useCosmetics } from '@/stores/useCosmetics'
+
+/** Un cadeau, pour la ligne du calendrier de l'avent : aucune autre entrée ne l'a. */
+const ADVENT_ICON = 'M4 10h16v10H4zM3 7h18v3H3zM12 7v13M12 7c-1.5-3-5-3.5-5-1.2C7 7 9 7 12 7zM12 7c1.5-3 5-3.5 5-1.2C17 7 15 7 12 7z'
 
 /**
  * Rail de navigation de l'accueil PC (2026-11-21, à la place de la barre du
@@ -146,6 +150,8 @@ export function HomeRail({ supportBadge, instanceCount }: {
   const top = useNavLayout((s) => s.top)
   const bottom = useNavLayout((s) => s.bottom)
   const prefs = useNavLayout((s) => s.prefs)
+  const advent = useCosmetics((s) => (s.advent && s.advent.today <= s.advent.closes_on ? s.advent : null))
+  const adventReady = advent?.boxes.filter((b) => b.state === 'ready').length ?? 0
   const navRef = useRef<HTMLElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
 
@@ -301,6 +307,26 @@ export function HomeRail({ supportBadge, instanceCount }: {
           </button>
         </div>
 
+        {/* Le calendrier de l'avent : une ligne de saison, posée d'office en
+            tête tant qu'un calendrier est ouvert, hors de la barre de chacun
+            (rien à ranger, et elle disparaît seule après les fêtes). Le
+            chiffre : les cases à ouvrir. */}
+        {advent && (
+          <div className="flex flex-col pt-1.5">
+            <RailItem
+              open={open}
+              compact={prefs.compact}
+              icon={ADVENT_ICON}
+              label={t('navbar.items.advent')}
+              seasonal
+              active={isActive('/advent', pathname, search)}
+              count={prefs.badges ? adventReady : undefined}
+              onClick={() => go('/advent')}
+              onEnter={() => fly.leaveItem()}
+            />
+          </div>
+        )}
+
         <div className="flex flex-col pt-1.5">{top.map(renderEntry)}</div>
 
         {/* Le pied (vide par défaut) : après un filet, et il défile avec le reste. */}
@@ -446,7 +472,7 @@ function Group({ open, label, first = false, compact }: { open: boolean; label: 
   )
 }
 
-function RailItem({ open, compact, icon, label, onClick, onEnter, onLeave, active, hovered, hasMenu, featured = false, count, badge = 0, children }: {
+function RailItem({ open, compact, icon, label, onClick, onEnter, onLeave, active, hovered, hasMenu, featured = false, seasonal = false, count, badge = 0, children }: {
   open: boolean
   compact: boolean
   icon: string
@@ -462,6 +488,9 @@ function RailItem({ open, compact, icon, label, onClick, onEnter, onLeave, activ
   /** Mis en avant (Soutenir) : un paysage du jeu qui vit à droite, fondu vers
    *  la gauche, et un cœur plein (`.rail-featured`, index.css). */
   featured?: boolean
+  /** Une ligne de saison (calendrier de l'avent) : une neige très fine à
+   *  droite (`.rail-advent-snow`, index.css). */
+  seasonal?: boolean
   /** Nombre affiché à droite du libellé, panneau ouvert. */
   count?: number
   /** Éléments en attente : pastille rouge. */
@@ -496,6 +525,7 @@ function RailItem({ open, compact, icon, label, onClick, onEnter, onLeave, activ
           <img src={sceneNether} alt="" draggable={false} decoding="async" className="rail-scene-img rail-scene-b" />
         </span>
       )}
+      {seasonal && <span aria-hidden className="rail-advent-snow pointer-events-none absolute inset-y-0 right-0 w-2/3 rounded-[10px]" />}
       {featured ? (
         <svg viewBox="0 0 24 24" fill="currentColor" className="relative h-5 w-5 flex-shrink-0 text-[#f9a8d4]">
           <path d={icon} />

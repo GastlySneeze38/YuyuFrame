@@ -109,6 +109,15 @@
 [data-accent='green']  { --accent: 22 163 74;  --accent-hover: 34 197 94;  --accent-text: 134 239 172; --glow: 22 163 74; }
 [data-accent='pink']   { --accent: 219 39 119; --accent-hover: 236 72 153; --accent-text: 249 168 212; --glow: 219 39 119; }
 [data-accent='orange'] { --accent: 234 88 12;  --accent-hover: 249 115 22; --accent-text: 253 186 116; --glow: 234 88 12; }
+/* Couleurs à débloquer (calendrier de l'avent 2026). Une couleur ajoutée ici
+ * s'ajoute aussi à `ACCENT_COLORS` (stores/useStore.ts), à ses noms dans les
+ * huit langues, et au back-office (`LAUNCHER_THEMES`, `THEME_PREVIEWS`) avant
+ * d'être proposée dans la bibliothèque. Assez sombres pour un texte blanc. */
+[data-accent='red']    { --accent: 200 40 58;  --accent-hover: 224 60 76;  --accent-text: 252 165 165; --glow: 200 40 58; }
+[data-accent='gold']   { --accent: 176 124 12; --accent-hover: 204 150 28; --accent-text: 253 224 138; --glow: 176 124 12; }
+[data-accent='ice']    { --accent: 38 140 190; --accent-hover: 62 166 214; --accent-text: 186 230 253; --glow: 38 140 190; }
+[data-accent='mint']   { --accent: 16 163 127; --accent-hover: 32 190 150; --accent-text: 134 239 200; --glow: 16 163 127; }
+[data-accent='plum']   { --accent: 142 63 184; --accent-hover: 164 88 206; --accent-text: 221 180 254; --glow: 142 63 184; }
 
 /* « Flou de verre » coupé : pour les PC modestes, le flou d'arrière-plan est
  * l'effet le plus cher de l'interface. */
@@ -996,3 +1005,67 @@ body {
 .soft-scroll:hover::-webkit-scrollbar-thumb { background-color: rgb(255 255 255 / 0.16); }
 .soft-scroll::-webkit-scrollbar-thumb:hover { background-color: rgb(255 255 255 / 0.3); }
 .soft-scroll::-webkit-scrollbar-button { display: none; height: 0; }
+
+/* ── Calendrier de l'avent (pages/Advent.tsx, 2026-12-02) ─────────────────
+ * Épuré : une seule grille à filets, pas de cartes. Ce qui bouge : une neige
+ * fine derrière (transform seulement), la case du jour qui respire, et
+ * l'ouverture d'une case. Tout s'arrête avec les animations réduites. */
+.advent-flake {
+  position: absolute;
+  top: -8px;
+  border-radius: 9999px;
+  background: rgb(255 255 255 / 0.55);
+  will-change: transform;
+  animation: advent-fall linear infinite;
+}
+@keyframes advent-fall {
+  from { transform: translate3d(0, -2vh, 0); }
+  50% { transform: translate3d(var(--drift, 12px), 52vh, 0); }
+  to { transform: translate3d(0, 106vh, 0); }
+}
+/* La case du jour : un halo d'accent qui respire, à peine. */
+.advent-today::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 1px rgb(var(--accent) / 0.7), inset 0 0 28px rgb(var(--accent) / 0.25);
+  animation: advent-breathe 2.8s ease-in-out infinite;
+}
+@keyframes advent-breathe {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+/* Une case qui vient de s'ouvrir : un éclat bref autour d'elle. */
+.advent-burst {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 55%, rgb(var(--accent) / 0.45), transparent 65%);
+  animation: advent-burst 900ms cubic-bezier(0.23, 1, 0.32, 1) forwards;
+}
+@keyframes advent-burst {
+  from { opacity: 1; transform: scale(0.7); }
+  to { opacity: 0; transform: scale(1.25); }
+}
+/* L'entrée du calendrier dans le rail : neige très discrète à droite. */
+.rail-advent-snow {
+  -webkit-mask-image: linear-gradient(to left, black 0%, transparent 80%);
+  mask-image: linear-gradient(to left, black 0%, transparent 80%);
+  background:
+    radial-gradient(circle, rgb(255 255 255 / 0.5) 0 1px, transparent 1.5px) 0 0 / 14px 14px,
+    radial-gradient(circle, rgb(255 255 255 / 0.3) 0 0.8px, transparent 1.2px) 7px 5px / 11px 11px;
+  opacity: 0.5;
+  animation: rail-advent-snow 9s linear infinite;
+}
+@keyframes rail-advent-snow {
+  from { background-position: 0 0, 7px 5px; }
+  to { background-position: 0 56px, 7px 49px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .advent-flake, .rail-advent-snow { animation: none; display: none; }
+  .advent-today::after { animation: none; opacity: 1; }
+}
+[data-motion='reduced'] .advent-flake,
+[data-motion='reduced'] .rail-advent-snow { animation: none; display: none; }
+[data-motion='reduced'] .advent-today::after { animation: none; opacity: 1; }

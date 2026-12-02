@@ -10,6 +10,7 @@
 // `api::get`/`post`/… qui rafraîchit toute seule quand il faut, une seule
 // fois même si dix appels partent en même temps (verrou `yuyu_refresh`).
 
+pub mod advent;
 pub mod error;
 pub mod crash_reports;
 pub mod curseforge;

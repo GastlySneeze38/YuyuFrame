@@ -25,6 +25,7 @@ import { useModalQueue } from '@/stores/useModalQueue'
 import { accountPending, serverReachable, setAccountPending } from '@/lib/onboardingAccount'
 import { useSupportWatch, POLL_MS as SUPPORT_POLL_MS } from '@/stores/useSupportWatch'
 import { useCrashWatch } from '@/stores/useCrashWatch'
+import { useCosmetics } from '@/stores/useCosmetics'
 import { listenFriendEvents, useFriends } from '@/stores/useFriends'
 import { useDemo } from '@/stores/useDevFlags'
 import { demoFriends } from '@/lib/friendsDemo'
@@ -146,6 +147,7 @@ const Competitive = lazy(() => import('@/pages/Competitive'))
 const Missions = lazy(() => import('@/pages/Missions'))
 const Servers = lazy(() => import('@/pages/Servers'))
 const SeasonPass = lazy(() => import('@/pages/SeasonPass'))
+const Advent = lazy(() => import('@/pages/Advent'))
 const JvmProfiles = lazy(() => import('@/pages/JvmProfiles'))
 const JvmProfileEditor = lazy(() => import('@/pages/JvmProfileEditor'))
 const Skins = lazy(() => import('@/pages/Skins'))
@@ -826,6 +828,28 @@ export default function App() {
     void api.pass.gameDemo(demoData ? competitiveDemo('Steve').challenges : null).catch(() => {})
   }, [demoData])
 
+  // Ce que le compte a débloqué pour le launcher (couleurs de l'interface) et
+  // le calendrier de l'avent du moment : lus au démarrage et au retour sur le
+  // launcher (au plus une fois toutes les 10 min) ; oubliés sans compte.
+  const clearCosmetics = useCosmetics((s) => s.clear)
+  useEffect(() => {
+    if (isConsoleWindow) return
+    if (!yuyuSignedIn || emailVerificationRequired) {
+      clearCosmetics()
+      return
+    }
+    const refresh = () => void useCosmetics.getState().refresh()
+    background(refresh)
+    let last = Date.now()
+    const onFocus = () => {
+      if (Date.now() - last < 10 * 60_000) return
+      last = Date.now()
+      refresh()
+    }
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [yuyuSignedIn, emailVerificationRequired, demoData])
+
   // Comptes Minecraft connus du serveur. L'envoi fait à la connexion ne
   // suffit pas : une session ouverte avant que la liste n'existe ne repasse
   // jamais par là, et il est sauté tant que l'e-mail n'est pas confirmé. On
@@ -1016,6 +1040,8 @@ export default function App() {
             <Route path="/missions" element={mobile ? <MobileMissions /> : <Missions />} />
             <Route path="/servers" element={<Servers />} />
             <Route path="/missions/pass" element={mobile ? <MobileSeasonPass /> : <SeasonPass />} />
+            {/* Calendrier de l'avent : ouvert par sa ligne de saison dans le rail. */}
+            <Route path="/advent" element={<Advent />} />
             <Route path="/jvm" element={<JvmProfiles />} />
             <Route path="/jvm/:profileId" element={<JvmProfileEditor />} />
             {/* Atelier des modales, uniquement en développement (Ctrl+Maj+M). */}

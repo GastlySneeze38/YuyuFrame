@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom'
 import { open as openDirPicker } from '@tauri-apps/plugin-dialog'
 import { ACCENT_COLORS, APPEARANCE_THEMES, UI_SCALE_MAX, UI_SCALE_MIN, useStore, useStorePick } from '@/stores/useStore'
 import { ThemePreview } from '@/components/settings/ThemePreview'
+import { accentAvailable, useCosmetics } from '@/stores/useCosmetics'
 import { api } from '@/api/client'
 import { BackgroundOffModal } from '@/components/settings/BackgroundOffModal'
 import { showError } from '@/stores/useErrorToast'
@@ -53,6 +54,8 @@ export default function Settings() {
     'showHomeServers', 'setShowHomeServers', 'confirmServerLaunch', 'setConfirmServerLaunch',
     'language', 'setLanguage',
   )
+  // Les couleurs d'interface débloquées (le violet est toujours là).
+  const ownedThemes = useCosmetics((s) => s.themes)
 
   /** Taille de l'interface pendant qu'on tire le curseur : le zoom n'est
    *  appliqué qu'au relâchement (`commitScale`). */
@@ -848,28 +851,37 @@ export default function Settings() {
 
               <div className="h-px bg-white/6" />
 
-              {/* Couleur d'accent — même principe : `data-accent` sur la pastille. */}
+              {/* Couleur d'accent — même principe : `data-accent` sur la pastille.
+                  Seul le violet est à tout le monde ; les autres se débloquent
+                  (`stores/useCosmetics.ts`) et restent visibles, cadenassées. */}
               <div className="flex items-center justify-between gap-4">
-                <div>
+                <div className="min-w-0">
                   <p className="text-sm font-medium text-white">{t('settings.apparence.accentLabel')}</p>
                   <p className="text-[11px] text-white/35 mt-0.5">{t(`settings.apparence.accents.${accentColor}`)}</p>
                 </div>
-                <div className="flex flex-none items-center gap-2">
+                <div className="flex max-w-[248px] flex-wrap justify-end gap-2">
                   {ACCENT_COLORS.map((id) => {
                     const active = accentColor === id
+                    const open = accentAvailable(id, ownedThemes, accentColor)
+                    const name = t(`settings.apparence.accents.${id}`)
                     return (
                       <button
                         key={id}
                         data-accent={id}
-                        onClick={() => setAccentColor(id)}
+                        onClick={() => open && setAccentColor(id)}
+                        disabled={!open}
                         aria-pressed={active}
-                        aria-label={t(`settings.apparence.accents.${id}`)}
-                        title={t(`settings.apparence.accents.${id}`)}
-                        className={`press flex h-8 w-8 items-center justify-center rounded-full bg-accent ring-offset-2 ring-offset-bg-card transition-shadow duration-150 ${active ? 'ring-2 ring-white' : 'hover:ring-2 hover:ring-white/30'}`}
+                        aria-label={open ? name : `${name} · ${t('settings.apparence.accentLocked')}`}
+                        title={open ? name : `${name} · ${t('settings.apparence.accentLocked')}`}
+                        className={`flex h-8 w-8 items-center justify-center rounded-full bg-accent ring-offset-2 ring-offset-bg-card transition-[box-shadow,opacity] duration-150 ${open ? `press ${active ? 'ring-2 ring-white' : 'hover:ring-2 hover:ring-white/30'}` : 'cursor-not-allowed opacity-30'}`}
                       >
-                        {active && (
+                        {active ? (
                           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4 text-white">
                             <path d="M5 12l5 5L20 7" />
+                          </svg>
+                        ) : !open && (
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5 text-white">
+                            <path d="M7 11V8a5 5 0 0110 0v3M6 11h12v9H6z" />
                           </svg>
                         )}
                       </button>
