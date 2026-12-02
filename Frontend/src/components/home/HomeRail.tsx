@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { AnimatePresence } from 'framer-motion'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useT } from '@/i18n'
 // Les paysages de l'écran de premier démarrage, en petite version pour la
@@ -9,7 +8,6 @@ import { useT } from '@/i18n'
 import sceneOverworld from '@/assets/rail/overworld.webp'
 import sceneNether from '@/assets/rail/nether.webp'
 import { NAV, RAIL_ICONS, childrenOf, isActive, type NavDest } from '@/components/nav/navCatalog'
-import { NavEditor } from '@/components/nav/NavEditor'
 import { FLYOUT_DELAY_MS, entryKey, hasItem, useNavLayout, type NavEntry } from '@/stores/useNavLayout'
 
 /**
@@ -19,8 +17,9 @@ import { FLYOUT_DELAY_MS, entryKey, hasItem, useNavLayout, type NavEntry } from 
  *
  * Personnalisable (2026-12-02) : ce qu'il montre, dans quel ordre, en haut ou
  * dans le pied, et ses titres de groupe viennent de `stores/useNavLayout.ts`,
- * composé dans l'éditeur (`components/nav/NavEditor.tsx`, crayon de l'en-tête
- * ou clic droit sur le rail). Le catalogue de tout ce qu'on peut y mettre est
+ * composé sur la page `/navbar` (`pages/NavbarSettings.tsx`, ouverte par le
+ * crayon de l'en-tête ou un clic droit sur le rail, qui y affiche ce même rail
+ * en direct). Le catalogue de tout ce qu'on peut y mettre est
  * `components/nav/navCatalog.ts`.
  *
  * Menu au survol : survoler un écran qui a des raccourcis (onglets,
@@ -147,7 +146,6 @@ export function HomeRail({ supportBadge, instanceCount }: {
   const top = useNavLayout((s) => s.top)
   const bottom = useNavLayout((s) => s.bottom)
   const prefs = useNavLayout((s) => s.prefs)
-  const [editing, setEditing] = useState(false)
   const navRef = useRef<HTMLElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
 
@@ -177,7 +175,8 @@ export function HomeRail({ supportBadge, instanceCount }: {
   const [peek, setPeek] = useState(false)
   const open = wide ? pinned : peek
   const overlay = !wide && peek
-  const fly = useFlyout(FLYOUT_DELAY_MS[prefs.delay], prefs.flyout && !editing)
+  const fly = useFlyout(FLYOUT_DELAY_MS[prefs.delay], prefs.flyout)
+  const customize = () => go('/navbar')
 
   // Au-dessus de l'accueil tant qu'il est ouvert par-dessus, et jusqu'à la
   // fin de sa fermeture : sinon les panneaux le traverseraient en se repliant.
@@ -262,7 +261,7 @@ export function HomeRail({ supportBadge, instanceCount }: {
       />
       <nav
         ref={navRef}
-        onContextMenu={(e) => { e.preventDefault(); fly.close(); setEditing(true) }}
+        onContextMenu={(e) => { e.preventDefault(); customize() }}
         onTransitionEnd={(e) => { if (e.target === e.currentTarget && e.propertyName === 'width' && !overlay) setRaised(false) }}
         className={`absolute inset-y-0 left-0 z-40 flex flex-col overflow-hidden border-r border-line-soft bg-bg-secondary transition-[width,box-shadow] duration-300 ease-[cubic-bezier(.2,.8,.2,1)] ${open ? 'w-[232px]' : 'w-16'} ${overlay ? 'shadow-[12px_0_40px_rgba(0,0,0,0.5)]' : ''}`}
       >
@@ -292,7 +291,7 @@ export function HomeRail({ supportBadge, instanceCount }: {
           {/* Personnaliser : à droite de l'en-tête, rail ouvert. Fermé, le
               clic droit sur le rail ouvre le même éditeur. */}
           <button
-            onClick={() => { fly.close(); setEditing(true) }}
+            onClick={customize}
             title={t('navbar.customize')}
             aria-label={t('navbar.customize')}
             tabIndex={open ? 0 : -1}
@@ -339,8 +338,6 @@ export function HomeRail({ supportBadge, instanceCount }: {
           onGo={go}
         />
       )}
-
-      <AnimatePresence>{editing && <NavEditor onClose={() => setEditing(false)} />}</AnimatePresence>
     </div>
   )
 }

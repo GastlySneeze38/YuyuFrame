@@ -65,8 +65,12 @@ interface NavLayoutStore {
   /** Ajoute un écran ou un raccourci à la fin d'une zone (une seule fois). */
   add: (id: string, zone?: Zone) => void
   remove: (entry: NavEntry) => void
-  /** Passe une entrée de l'autre côté (haut ↔ pied). */
-  moveAcross: (entry: NavEntry) => void
+  /**
+   * Monte ou descend une entrée d'un cran. En passant un titre de groupe,
+   * elle change de groupe ; au bout du haut, elle passe dans le pied (et
+   * inversement).
+   */
+  step: (entry: NavEntry, dir: -1 | 1) => void
   addGroup: (label: string) => void
   renameGroup: (uid: string, label: string) => void
   setPref: <K extends keyof NavPrefs>(key: K, value: NavPrefs[K]) => void
@@ -97,15 +101,24 @@ export const useNavLayout = create<NavLayoutStore>()(
         const k = entryKey(entry)
         set({ top: get().top.filter((e) => entryKey(e) !== k), bottom: get().bottom.filter((e) => entryKey(e) !== k) })
       },
-      moveAcross: (entry) => {
+      step: (entry, dir) => {
         const k = entryKey(entry)
-        const inTop = get().top.some((e) => entryKey(e) === k)
-        const from: Zone = inTop ? 'top' : 'bottom'
-        const to: Zone = inTop ? 'bottom' : 'top'
-        set({
-          [from]: get()[from].filter((e) => entryKey(e) !== k),
-          [to]: [...get()[to], entry],
-        } as Pick<NavLayoutStore, Zone>)
+        const top = [...get().top]
+        const bottom = [...get().bottom]
+        const ti = top.findIndex((e) => entryKey(e) === k)
+        const bi = bottom.findIndex((e) => entryKey(e) === k)
+        if (ti >= 0) {
+          if (dir === -1 && ti > 0) [top[ti - 1], top[ti]] = [top[ti], top[ti - 1]]
+          else if (dir === 1 && ti < top.length - 1) [top[ti + 1], top[ti]] = [top[ti], top[ti + 1]]
+          else if (dir === 1) { top.splice(ti, 1); bottom.unshift(entry) }
+          else return
+        } else if (bi >= 0) {
+          if (dir === 1 && bi < bottom.length - 1) [bottom[bi + 1], bottom[bi]] = [bottom[bi], bottom[bi + 1]]
+          else if (dir === -1 && bi > 0) [bottom[bi - 1], bottom[bi]] = [bottom[bi], bottom[bi - 1]]
+          else if (dir === -1) { bottom.splice(bi, 1); top.push(entry) }
+          else return
+        } else return
+        set({ top, bottom })
       },
       addGroup: (label) => {
         const uid = `g-${Date.now().toString(36)}`

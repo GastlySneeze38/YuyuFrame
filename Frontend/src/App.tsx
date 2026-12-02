@@ -138,6 +138,7 @@ const Sync = lazy(() => import('@/pages/Sync'))
 const Features = lazy(() => import('@/pages/Features'))
 const Support = lazy(() => import('@/pages/Support'))
 const Plans = lazy(() => import('@/pages/Plans'))
+const NavbarSettings = lazy(() => import('@/pages/NavbarSettings'))
 const Stats = lazy(() => import('@/pages/Stats'))
 const Backup = lazy(() => import('@/pages/Backup'))
 const SyncInstance = lazy(() => import('@/pages/SyncInstance'))
@@ -986,6 +987,8 @@ export default function App() {
             <Route path="/skins/editor" element={<SkinEditor />} />
             <Route path="/support" element={<Support />} />
             <Route path="/plans" element={mobile ? <MobilePlans /> : <Plans />} />
+            {/* La barre personnalisable n'existe que sur PC. */}
+            <Route path="/navbar" element={mobile ? <Navigate to="/home" replace /> : <NavbarSettings />} />
             <Route path="/stats" element={<Stats />} />
             {/* Les sauvegardes sont payantes, au même titre que la sync : le
                 Rust le déclarait déjà (`plan_guard`, clé « backup ») mais
