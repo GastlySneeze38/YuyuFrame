@@ -1879,6 +1879,13 @@ export const es: TranslationSchema = {
     },
     modes: { mace: 'Maza', sword: 'Espada' },
     tiers: { wood: 'Madera', stone: 'Piedra', iron: 'Hierro', gold: 'Oro', diamond: 'Diamante', netherite: 'Netherite', champion: 'Campeón' },
+    allRanks: {
+      button: 'Todos los rangos',
+      title: 'Todos los rangos',
+      explain: 'Siete rangos, cada uno con tres divisiones (Campeón solo tiene una). Cada división se llena con {points} puntos, ganados o perdidos en cada duelo clasificatorio.',
+      you: 'Tu rango',
+      unplaced: 'Termina tus duelos de clasificación para recibir tu primer rango.',
+    },
     rank: {
       unranked: 'Sin clasificar',
       duels: '{{count}} duelos clasificatorios',

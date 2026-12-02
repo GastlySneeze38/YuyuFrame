@@ -1879,6 +1879,13 @@ export const en: TranslationSchema = {
     },
     modes: { mace: 'Mace', sword: 'Sword' },
     tiers: { wood: 'Wood', stone: 'Stone', iron: 'Iron', gold: 'Gold', diamond: 'Diamond', netherite: 'Netherite', champion: 'Champion' },
+    allRanks: {
+      button: 'All ranks',
+      title: 'All ranks',
+      explain: 'Seven ranks, each in three divisions (Champion has only one). Each division fills up in {points} points, won or lost in every ranked duel.',
+      you: 'Your rank',
+      unplaced: 'Finish your placement duels to get your first rank.',
+    },
     rank: {
       unranked: 'Unranked',
       duels: '{{count}} ranked duels',

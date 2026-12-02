@@ -61,6 +61,8 @@ public final class PlayerCard extends UiWidget {
     private final Chip personalize;
     private final TitleChip titleChip;
     private final Chip[] modeChips;
+    /** « Tous les rangs », au bout de la rangée des modes. */
+    private final Chip allRanks;
     private final StatCell[] cells;
     private final RecentStrip recent;
     private final TextLink allHistory;
@@ -71,8 +73,10 @@ public final class PlayerCard extends UiWidget {
     /**
      * @param openHistory ouvre l'historique des duels sur le mode donné
      *                    (index de {@link HomeStats#MODE_CODES})
+     * @param openRanks   ouvre la liste de tous les rangs, avec la division
+     *                    du mode affiché ({@code -1} pas encore classé)
      */
-    public PlayerCard(HomeStats stats, IntConsumer openHistory) {
+    public PlayerCard(HomeStats stats, IntConsumer openHistory, IntConsumer openRanks) {
         super(0f, 0f, 0f, 0f);
         this.stats = stats;
         this.mode = Math.max(0, Math.min(stats.modes.length - 1, stats.preferred));
@@ -85,6 +89,10 @@ public final class PlayerCard extends UiWidget {
             int index = i;
             modeChips[i] = new Chip(HomeStats.MODE_NAMES[i], null, () -> mode == index, () -> mode = index, false);
         }
+        allRanks = new Chip("Tous les rangs", null, null, () -> {
+            DuelHistory.Rank rank = current().rank;
+            openRanks.accept(rank != null && rank.placed ? rank.division : -1);
+        }, true);
         cells = new StatCell[]{
             new StatCell("sword", HomeIcons::sword, () -> current().average, "Note moyenne", history),
             new StatCell("totem", HomeIcons::totem, () -> current().streak, "Victoires d'affilée", history),
@@ -104,6 +112,7 @@ public final class PlayerCard extends UiWidget {
     public List<UiWidget> children() {
         List<UiWidget> out = new ArrayList<>();
         out.add(personalize);
+        out.add(allRanks);
         out.add(titleChip);
         for (Chip c : modeChips) out.add(c);
         for (StatCell c : cells) out.add(c);
@@ -128,6 +137,13 @@ public final class PlayerCard extends UiWidget {
         personalize.h = ph;
         personalize.x = x + w - inset - px(UiTheme.Space.S16) - personalize.w;
         personalize.y = top - inset - px(UiTheme.Space.S16) - ph;
+
+        // « Tous les rangs », sur la bannière juste à gauche : la colonne du
+        // rang est trop étroite pour lui à côté des modes.
+        allRanks.h = ph;
+        allRanks.w = allRanks.preferredWidth(ph);
+        allRanks.x = personalize.x - px(UiTheme.Space.S8) - allRanks.w;
+        allRanks.y = personalize.y;
 
         // Le rang, à droite sous la bannière.
         rankW = Math.min(px(380f), w * 0.42f);

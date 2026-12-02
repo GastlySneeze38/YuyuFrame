@@ -1886,6 +1886,13 @@ export const fr = {
     },
     modes: { mace: 'Masse', sword: 'Épée' },
     tiers: { wood: 'Bois', stone: 'Pierre', iron: 'Fer', gold: 'Or', diamond: 'Diamant', netherite: 'Netherite', champion: 'Champion' },
+    allRanks: {
+      button: 'Tous les rangs',
+      title: 'Tous les rangs',
+      explain: 'Sept rangs, chacun en trois divisions (Champion n\'en a qu\'une). Chaque division se remplit en {points} points, gagnés ou perdus à chaque duel classé.',
+      you: 'Ton rang',
+      unplaced: 'Termine tes duels de placement pour recevoir ton premier rang.',
+    },
     rank: {
       unranked: 'Non classé',
       duels: '{{count}} duels classés',

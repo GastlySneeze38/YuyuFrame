@@ -1880,6 +1880,13 @@ export const pl: TranslationSchema = {
     },
     modes: { mace: 'Buzdygan', sword: 'Miecz' },
     tiers: { wood: 'Drewno', stone: 'Kamień', iron: 'Żelazo', gold: 'Złoto', diamond: 'Diament', netherite: 'Netheryt', champion: 'Mistrz' },
+    allRanks: {
+      button: 'Wszystkie rangi',
+      title: 'Wszystkie rangi',
+      explain: 'Siedem rang, każda w trzech dywizjach (Mistrz ma tylko jedną). Każda dywizja wypełnia się w {points} punktach, zdobywanych lub traconych w każdym rankingowym pojedynku.',
+      you: 'Twoja ranga',
+      unplaced: 'Ukończ pojedynki kwalifikacyjne, aby otrzymać pierwszą rangę.',
+    },
     rank: {
       unranked: 'Bez rangi',
       duels: 'Pojedynki rankingowe: {{count}}',

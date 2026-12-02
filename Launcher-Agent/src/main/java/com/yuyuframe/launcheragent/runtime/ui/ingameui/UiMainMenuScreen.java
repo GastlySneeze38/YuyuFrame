@@ -458,7 +458,7 @@ public class UiMainMenuScreen extends UiScreenBase {
             // Recréé sur ce mode : ses comptes en dépendent.
             competitiveTab = null;
             open(Tab.COMPETITIVE);
-        });
+        }, division -> overlays.open(new AllRanksModal(division)));
         left.add(UiLayout.box().widthPct(100f).height(PlayerCard.preferredHeight()).rigid().bind(card));
 
         // L'accès rapide juste dessous : deux rangées de tuiles, moins si la

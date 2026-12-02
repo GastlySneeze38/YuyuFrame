@@ -11,6 +11,7 @@ import { Leaderboard } from '@/components/competitive/Leaderboard'
 import { DuelHistory } from '@/components/competitive/DuelHistory'
 import { SeasonRankView } from '@/components/competitive/SeasonRankView'
 import { ServerStats } from '@/components/competitive/ServerStats'
+import { AllRanksModal } from '@/components/competitive/AllRanksModal'
 import { StatsView } from '@/components/competitive/StatsView'
 import { api } from '@/api/client'
 import { errorCode, errorMessage } from '@/lib/apiError'
@@ -95,6 +96,7 @@ export default function Competitive() {
     return VIEWS.includes(asked as View) ? (asked as View) : 'history'
   })
   const [server, setServer] = useState<string | null>(null)
+  const [allRanks, setAllRanks] = useState(false)
 
   const friendId = params.get('friend')
   const friendName = useFriends((s) => s.list?.friends.find((f) => f.id === friendId)?.username ?? null)
@@ -254,6 +256,16 @@ export default function Competitive() {
           )}
         </nav>
         {data && (
+          <button
+            onClick={() => setAllRanks(true)}
+            title={t('competitive.allRanks.button')}
+            className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-white/[0.04] px-3 py-2 text-[12px] font-bold text-txt-secondary transition-colors hover:bg-white/[0.08] hover:text-white"
+          >
+            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor"><path d="M4 18h4v-6H4v6zm6 0h4V6h-4v12zm6 0h4v-9h-4v9z" /></svg>
+            <span className="hidden lg:inline">{t('competitive.allRanks.button')}</span>
+          </button>
+        )}
+        {data && (
           <div className="w-[170px] shrink-0 lg:w-[230px]">
             <ModeDropdown value={shown} onChange={setMode} standings={data.standings} />
           </div>
@@ -324,6 +336,10 @@ export default function Competitive() {
           )}
         </div>
       </div>
+
+      <AnimatePresence>
+        {allRanks && <AllRanksModal standing={standing} onClose={() => setAllRanks(false)} />}
+      </AnimatePresence>
     </div>
   )
 }

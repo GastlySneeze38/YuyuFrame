@@ -179,6 +179,39 @@ public final class PvpRank {
         }
     }
 
+    /** Faces des blocs, agrandies au plus proche pour rester nettes ; une par rang. */
+    private static final java.awt.image.BufferedImage[] FLAT = new java.awt.image.BufferedImage[TIERS.length];
+
+    /**
+     * L'insigne à plat : la face du bloc du rang, sans relief, et la division
+     * en bas à droite. Pour les listes qui montrent beaucoup de rangs à la
+     * fois : chaque tuile 3D réserve une texture de 512 pixels dans l'atlas
+     * partagé ({@code UiMeshTexture}), et sept d'un coup ne tiennent pas.
+     */
+    public static void flatBadge(UiRenderer r, int division, float x, float y, float size, float alpha, int vw, int vh) {
+        int tier = tier(division);
+        if (FLAT[tier] == null) {
+            java.awt.image.BufferedImage composed = RankTiles.texture(tier);
+            if (composed != null) {
+                // La texture composée porte deux colonnes de couleur à droite (tranche, liseré).
+                java.awt.image.BufferedImage block = composed.getSubimage(0, 0, composed.getWidth() - 2, composed.getHeight());
+                int k = Math.max(1, 64 / Math.max(1, block.getWidth()));
+                int w = block.getWidth(), h = block.getHeight();
+                java.awt.image.BufferedImage out = new java.awt.image.BufferedImage(w * k, h * k, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                for (int py = 0; py < h * k; py++) {
+                    for (int px = 0; px < w * k; px++) out.setRGB(px, py, block.getRGB(px / k, py / k));
+                }
+                FLAT[tier] = out;
+            }
+        }
+        float radius = size * 0.2f;
+        r.drawRoundedRect(x, y - size * 0.06f, x + size, y + size, radius, new UiColor(0, 0, 0, 110).multiplyAlpha(alpha), vw, vh);
+        if (FLAT[tier] != null) r.drawIcon("rank-flat-" + tier, FLAT[tier], x, y, size, size, alpha, vw, vh);
+        if (division < CHAMPION) {
+            stackCount(r, String.valueOf(division % DIVISIONS_PER_TIER + 1), x, y, size, alpha, vw, vh);
+        }
+    }
+
     /** L'insigne du placement : le coffre du jeu, fermé, et un « ? » à la place de la division. */
     public static void placementBadge(UiRenderer r, float x, float y, float size, float alpha, int vw, int vh) {
         RankChest.icon(r, x + size / 2f, y + size / 2f, size * 0.9f, alpha, vw, vh);

@@ -206,33 +206,39 @@ public abstract class UiScreenBase extends Screen implements UiDrawable {
 
             float duration = exitKind == ENTER_OPEN ? CLOSE_S : NAV_S;
             float t = clamp01((System.nanoTime() - exitStartNanos) / 1e9f / duration);
-            pushExitLayer(renderer, t);
             try {
-                drawFrame(renderer, mouseX, mouseY);
-            } finally {
-                renderer.popLayer();
-            }
-            // Fondu enchaîné : le nouvel écran, déjà en train d'entrer, par-dessus.
-            if (exitTarget instanceof UiScreenBase) {
-                UiScreenBase next = (UiScreenBase) exitTarget;
-                next.screenWidth = screenWidth;
-                next.screenHeight = screenHeight;
-                next.pushEnterLayer(renderer);
-                // Il reprend le flou de cette image, calculé sur le monde seul
-                // par l'écran qui s'en va (voir UiRenderer.freezeGlassChain).
-                UiRenderer.freezeGlassChain(true);
+                pushExitLayer(renderer, t);
                 try {
-                    next.drawFrame(renderer, mouseX, mouseY);
+                    drawFrame(renderer, mouseX, mouseY);
                 } finally {
-                    UiRenderer.freezeGlassChain(false);
                     renderer.popLayer();
                 }
-            }
-            if (t >= 1f) {
-                exiting = false;
-                navigationTarget = exitTarget;
-                exitTarget = null;
-                navigationRequested = true;
+                // Fondu enchaîné : le nouvel écran, déjà en train d'entrer, par-dessus.
+                if (exitTarget instanceof UiScreenBase) {
+                    UiScreenBase next = (UiScreenBase) exitTarget;
+                    next.screenWidth = screenWidth;
+                    next.screenHeight = screenHeight;
+                    next.pushEnterLayer(renderer);
+                    // Il reprend le flou de cette image, calculé sur le monde seul
+                    // par l'écran qui s'en va (voir UiRenderer.freezeGlassChain).
+                    UiRenderer.freezeGlassChain(true);
+                    try {
+                        next.drawFrame(renderer, mouseX, mouseY);
+                    } finally {
+                        UiRenderer.freezeGlassChain(false);
+                        renderer.popLayer();
+                    }
+                }
+            } finally {
+                // Dans un finally : une erreur de dessin à chaque image de la
+                // sortie laissait l'écran « en sortie » pour toujours, et un
+                // écran qui sort refuse tous les clics (dispatchClick).
+                if (t >= 1f) {
+                    exiting = false;
+                    navigationTarget = exitTarget;
+                    exitTarget = null;
+                    navigationRequested = true;
+                }
             }
         } catch (Throwable t) {
             LauncherLog.err("[UiScreenBase] uiFrame: " + t);

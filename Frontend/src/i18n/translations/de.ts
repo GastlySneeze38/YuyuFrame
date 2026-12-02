@@ -1879,6 +1879,13 @@ export const de: TranslationSchema = {
     },
     modes: { mace: 'Streitkolben', sword: 'Schwert' },
     tiers: { wood: 'Holz', stone: 'Stein', iron: 'Eisen', gold: 'Gold', diamond: 'Diamant', netherite: 'Netherit', champion: 'Champion' },
+    allRanks: {
+      button: 'Alle Ränge',
+      title: 'Alle Ränge',
+      explain: 'Sieben Ränge mit je drei Divisionen (Champion hat nur eine). Jede Division füllt sich mit {points} Punkten, die du in jedem Ranglisten-Duell gewinnst oder verlierst.',
+      you: 'Dein Rang',
+      unplaced: 'Beende deine Platzierungsduelle, um deinen ersten Rang zu erhalten.',
+    },
     rank: {
       unranked: 'Ohne Rang',
       duels: '{{count}} Ranked-Duelle',
