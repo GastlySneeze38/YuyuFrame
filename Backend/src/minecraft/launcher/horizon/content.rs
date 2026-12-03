@@ -668,6 +668,81 @@ pub(crate) async fn identify(sha256: &[String]) -> HashMap<String, (String, Stri
     out
 }
 
+/// Ce qu'un appareil qui n'a pas l'instance ajoute au cloud (2026-12-03) :
+/// la version voulue (ou la première compatible), son fichier vérifié comme à
+/// une installation, et l'endroit où l'appareil qui a l'instance la posera —
+/// le même que `install`. Pas de dépendances : elles s'ajoutent à la main.
+pub(crate) struct RemotePick {
+    pub kind: String,
+    pub id: String,
+    pub name: String,
+    pub folder: &'static str,
+    pub file: String,
+    pub version: String,
+    pub bytes: Vec<u8>,
+}
+
+pub(crate) async fn pick_for_remote(app: &tauri::AppHandle, project_id: &str, version: Option<&str>) -> Result<RemotePick> {
+    let index = index(true).await?;
+    let support = support("").await;
+    let project = index
+        .projects
+        .iter()
+        .find(|p| p.id == project_id && OFFERED.contains(&p.kind.as_str()) && p.kind != "datapack" && p.kind != "modpack")
+        .ok_or_else(|| anyhow!("« {project_id} » ne s'ajoute pas à une instance depuis le cloud"))?;
+    let chosen = match version {
+        Some(v) => project.versions.iter().find(|x| x.version == v),
+        None => project.versions.iter().find(|x| compatible(&project.kind, x, &support)),
+    }
+    .ok_or_else(|| anyhow!("Aucune version de {} ne s'installe sur cette instance", project.name))?;
+    let bytes = fetch_checked(app, &index, project, chosen).await?;
+    check_contents(project, chosen, &bytes)?;
+    let (folder, file) = match project.kind.as_str() {
+        "mod" => (MODS_DIR, format!("{}.hmod", project.id)),
+        "native-mod" => (NATIVE_DIR, format!("{}.hmod", project.id)),
+        "shader" | "shaderpack" => ("shaderpacks", chosen.file.name.clone()),
+        _ => ("resourcepacks", chosen.file.name.clone()),
+    };
+    Ok(RemotePick {
+        kind: project.kind.clone(),
+        id: project.id.clone(),
+        name: project.name.clone(),
+        folder,
+        file,
+        version: chosen.version.clone(),
+        bytes,
+    })
+}
+
+/// Pose `mod.<id>:<valeur>` dans le texte d'un `horizon-mods.txt` (celui du
+/// cloud), en gardant les autres lignes — `write_setting` sur des octets.
+pub(crate) fn with_mod_enabled(text: &[u8], id: &str, on: bool) -> Vec<u8> {
+    let key = format!("mod.{id}");
+    let value = if on { "true" } else { "false" };
+    let mut lines: Vec<String> = Vec::new();
+    let mut done = false;
+    for line in String::from_utf8_lossy(text).lines() {
+        if line.split_once(':').is_some_and(|(k, _)| k == key) {
+            if !done {
+                lines.push(format!("{key}:{value}"));
+                done = true;
+            }
+        } else {
+            lines.push(line.to_string());
+        }
+    }
+    if !done {
+        lines.push(format!("{key}:{value}"));
+    }
+    (lines.join("\n") + "\n").into_bytes()
+}
+
+/// Le mod est-il allumé d'après ce texte de `horizon-mods.txt` ?
+pub(crate) fn mod_enabled_in(text: &[u8], id: &str) -> bool {
+    let key = format!("mod.{id}");
+    String::from_utf8_lossy(text).lines().any(|l| l.split_once(':').is_some_and(|(k, v)| k == key && v.trim() == "true"))
+}
+
 /// Télécharge et vérifie le fichier d'une version du registre, avec les mêmes
 /// contrôles qu'une installation depuis l'écran Mods. Rend ses octets.
 pub(crate) async fn fetch_version(app: &tauri::AppHandle, project_id: &str, version: &str) -> Result<Vec<u8>> {

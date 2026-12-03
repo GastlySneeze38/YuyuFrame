@@ -1262,9 +1262,8 @@ export const api = {
   horizon: {
     registry: (loaderVersion: string) =>
       invoke<HorizonRegistry>('horizon_registry', { loaderVersion }),
-    // Une instance Horizon du cloud : ses mods se lisent et se retirent dans
-    // la liste du cloud. Les activer passe par `horizon-mods.txt` et les
-    // ajouter par le registre (empreinte SHA-256, pas SHA-1) : pas à distance.
+    // Une instance Horizon du cloud : ses mods se lisent, s'ajoutent depuis le
+    // registre, s'allument et se retirent dans la liste du cloud.
     installed: (instanceId: string, loaderVersion: string) => {
       const syncId = cloudSyncId(instanceId)
       if (syncId !== null) {
@@ -1275,7 +1274,7 @@ export const api = {
             kind: r.folder === 'horizon-native-mods' ? 'native-mod' : r.folder === 'shaderpacks' ? 'shader' : 'mod',
             id: r.project_id,
             name: r.file.replace(/\.(hmod|hshader)(\.disabled)?$/i, ''),
-            version: '',
+            version: r.version ?? '',
             enabled: r.enabled,
             size: r.size,
             icon: null,
@@ -1289,10 +1288,17 @@ export const api = {
       return invoke<HorizonInstalled[]>('horizon_content_list', { instanceId, loaderVersion })
     },
     /** `world` : le dossier du monde, pour un pack de données. */
-    install: (instanceId: string, projectId: string, loaderVersion: string, version?: string, replace?: string, world?: string) =>
-      cloudSyncId(instanceId) !== null
-        ? Promise.reject(cloudRefusal())
-        : invoke<string[]>('horizon_content_install', { instanceId, projectId, version, loaderVersion, replace, world }),
+    // Dans le cloud : seule la référence part (`sync_remote_add_horizon`),
+    // l'ancienne version du même projet est remplacée côté Rust. Pas de
+    // pack de données : il vit dans un monde, que le cloud ne garde pas.
+    install: (instanceId: string, projectId: string, loaderVersion: string, version?: string, replace?: string, world?: string) => {
+      const syncId = cloudSyncId(instanceId)
+      if (syncId !== null) {
+        if (world) return Promise.reject(cloudRefusal())
+        return invoke<ReferencedMod>('sync_remote_add_horizon', { syncId, projectId, version: version ?? null }).then(() => [projectId])
+      }
+      return invoke<string[]>('horizon_content_install', { instanceId, projectId, version, loaderVersion, replace, world })
+    },
     worlds: (instanceId: string) =>
       cloudSyncId(instanceId) !== null ? Promise.resolve([] as HorizonWorld[]) : invoke<HorizonWorld[]>('horizon_worlds', { instanceId }),
     datapacks: (instanceId: string) =>
@@ -1307,10 +1313,19 @@ export const api = {
         : invoke<HorizonInstalledPack[]>('horizon_modpack_list', { instanceId }),
     modpackRemove: (instanceId: string, packId: string) =>
       invoke<void>('horizon_modpack_remove', { instanceId, packId }),
-    toggle: (instanceId: string, file: string, enabled: boolean, loaderVersion: string) =>
-      cloudSyncId(instanceId) !== null
-        ? Promise.reject(cloudRefusal())
-        : invoke<void>('horizon_content_toggle', { instanceId, file, enabled, loaderVersion }),
+    // Dans le cloud, le Rust bascule `mod.<id>` de `horizon-mods.txt` (ou le
+    // `.disabled` d'un shader) : on ne bascule que si l'état diffère.
+    toggle: (instanceId: string, file: string, enabled: boolean, loaderVersion: string) => {
+      const syncId = cloudSyncId(instanceId)
+      if (syncId !== null) {
+        return cloudRefs(syncId, ['horizon-mods', 'horizon-native-mods', 'shaderpacks']).then((refs) => {
+          const r = refs.find((x) => x.file === file)
+          if (!r || r.enabled === enabled) return undefined
+          return invoke<ReferencedMod>('sync_remote_toggle', { syncId, key: `${r.folder}/${r.file}` }).then(() => undefined)
+        })
+      }
+      return invoke<void>('horizon_content_toggle', { instanceId, file, enabled, loaderVersion })
+    },
     remove: (instanceId: string, file: string) => {
       const syncId = cloudSyncId(instanceId)
       if (syncId !== null) {

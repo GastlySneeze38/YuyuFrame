@@ -22,6 +22,7 @@ import { emit } from '@tauri-apps/api/event'
 import { useStore } from '@/stores/useStore'
 import { YUYU_AUTH_VERSION } from '@/config/authVersion'
 import type { AuthStatus, Instance, Mod, SystemMemoryInfo } from '@/types'
+import type { HorizonKind, HorizonProject } from '@/types/horizon'
 import type { AgentStatus, FleetConfig, McAccountInfo, SavedServer, ServerPingInfo, YuyuStatusResp } from '@/api/client'
 
 const PLAYER_UUID = '0f6c1c3a-6a5e-4d2b-9b1a-3c7e2f8d4a10'
@@ -347,12 +348,27 @@ const SYNC_MODS = [
 ]
 
 const HORIZON_SYNC_MODS = [
-  { folder: 'horizon-mods', file: 'appleskin.hmod', project_id: 'appleskin', size: 52_000, enabled: true, source: 'horizon', automatic: true, page_url: null },
-  { folder: 'horizon-mods', file: 'minimap.hmod', project_id: 'minimap', size: 310_000, enabled: true, source: 'horizon', automatic: true, page_url: null },
-  { folder: 'horizon-native-mods', file: 'earshot.hmod', project_id: 'earshot', size: 640_000, enabled: false, source: 'horizon', automatic: true, page_url: null },
+  { folder: 'horizon-mods', file: 'appleskin.hmod', project_id: 'appleskin', size: 52_000, enabled: true, source: 'horizon', automatic: true, page_url: null, version: '1.2.0' },
+  { folder: 'horizon-mods', file: 'minimap.hmod', project_id: 'minimap', size: 310_000, enabled: true, source: 'horizon', automatic: true, page_url: null, version: '1.1.0' },
+  { folder: 'horizon-native-mods', file: 'earshot.hmod', project_id: 'earshot', size: 640_000, enabled: false, source: 'horizon', automatic: true, page_url: null, version: '1.2.0' },
 ]
 
-type PreviewRef = { folder: string; file: string; project_id: string; size: number; enabled: boolean; source: string; automatic: boolean; page_url: string | null; sha1: string }
+/** Le registre d'Horizon de l'aperçu : de quoi parcourir et ajouter. */
+const horizonProject = (id: string, kind: HorizonKind, name: string, summary: string, size: number, downloads: number): HorizonProject => ({
+  id, kind, name, summary, description: summary, authors: ['horizon-rust'], license: 'MIT', source: `https://github.com/horizon-rust/${id}`,
+  icon: null, downloads, stars: Math.round(downloads / 40), updated: '2026-11-28', categories: [], tags: [], screenshots: [], signed: true,
+  versions: [{ version: '1.2.0', published: '2026-11-28', changelog: '', size, made_for: kind === 'native-mod' ? 'f037744' : null }],
+})
+const HORIZON_REGISTRY: HorizonProject[] = [
+  horizonProject('appleskin', 'mod', 'AppleSkin', 'La faim et la saturation, visibles dans la barre de nourriture.', 52_000, 48_200),
+  horizonProject('minimap', 'mod', 'Minimap', 'Une mini-carte en haut à droite, avec les points de passage.', 310_000, 31_900),
+  horizonProject('zoom', 'mod', 'Zoom', 'Un zoom à la touche, comme OptiFine.', 24_000, 22_400),
+  horizonProject('torchlight', 'mod', 'Torchlight', 'La torche tenue en main éclaire autour de soi.', 41_000, 12_800),
+  horizonProject('earshot', 'native-mod', 'Earshot', 'Le son se propage et s’étouffe derrière les murs.', 640_000, 6_100),
+  horizonProject('montarc', 'shader', 'Montarc', 'Des ombres douces et un ciel qui bouge.', 1_200_000, 9_700),
+]
+
+type PreviewRef = { folder: string; file: string; project_id: string; size: number; enabled: boolean; source: string; automatic: boolean; page_url: string | null; sha1: string; version?: string }
 
 /** Liste du cloud de chaque instance, modifiable pour la session (activer,
  *  retirer, ajouter depuis l'écran d'une instance du cloud). */
@@ -434,6 +450,31 @@ function syncAnswer(cmd: string, payload: unknown): { hit: boolean; value?: unkn
       r.file = r.enabled ? r.file.replace(/\.disabled$/i, '') : `${r.file}.disabled`
       return { hit: true, value: r }
     }
+    case 'sync_remote_add_horizon': {
+      const { projectId } = payload as { projectId: string }
+      const project = HORIZON_REGISTRY.find((x) => x.id === projectId)
+      if (!project) throw new Error(`« ${projectId} » n’est pas dans le registre d’Horizon`)
+      const refs = cloudRefs(p.syncId ?? 0)
+      const folder = project.kind === 'native-mod' ? 'horizon-native-mods' : project.kind === 'shader' ? 'shaderpacks' : 'horizon-mods'
+      const file = project.kind === 'shader' ? `${project.id}.hshader` : `${project.id}.hmod`
+      const i = refs.findIndex((r) => r.folder === folder && r.project_id === project.id)
+      if (i >= 0) refs.splice(i, 1)
+      const added: PreviewRef = { folder, file, project_id: project.id, size: project.versions[0].size, enabled: true, source: 'horizon', automatic: true, page_url: null, sha1: '', version: project.versions[0].version }
+      refs.push(added)
+      return { hit: true, value: added }
+    }
+    // Le registre d'Horizon, pour l'onglet Mods des instances Horizon : rien
+    // n'est téléchargé, une installation locale ne fait que réussir.
+    case 'horizon_registry': return { hit: true, value: { projects: HORIZON_REGISTRY, support: { mod_api: ['0.2'], shader_api: ['0.2'], commit: null } } }
+    case 'horizon_content_list': return { hit: true, value: [] }
+    case 'horizon_modpack_list': return { hit: true, value: [] }
+    case 'horizon_worlds': return { hit: true, value: [] }
+    case 'horizon_datapacks': return { hit: true, value: [] }
+    case 'horizon_native_report': return { hit: true, value: null }
+    case 'horizon_native_status': return { hit: true, value: { allowed: false, toolchain: false, download_bytes: 510_000_000 } }
+    case 'horizon_content_install': return { hit: true, value: [(payload as { projectId: string }).projectId] }
+    case 'horizon_content_toggle':
+    case 'horizon_content_delete': return { hit: true, value: null }
     case 'sync_link_get': return { hit: true, value: null }
     case 'sync_link_set': return { hit: true, value: null }
     case 'sync_push_instance':
@@ -473,7 +514,7 @@ function answer(cmd: string, payload: unknown): unknown {
     return ANSWERS[key]
   }
   if (cmd === 'stats_get') return demoStats()
-  if (cmd.startsWith('sync_')) {
+  if (cmd.startsWith('sync_') || cmd.startsWith('horizon_')) {
     const sync = syncAnswer(cmd, payload)
     if (sync.hit) return sync.value
   }

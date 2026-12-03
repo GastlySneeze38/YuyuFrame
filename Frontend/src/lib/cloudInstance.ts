@@ -11,8 +11,9 @@ import type { Instance, SyncInstance } from '@/types'
  * `sync_remote_remove_mod`, `sync_remote_add_mod`, `sync_remote_settings*`).
  * Rien n'est téléchargé sur cet appareil : celui qui a l'instance applique
  * tout à sa prochaine synchronisation. Ce qui n'a pas de sens à distance
- * (icône lue dans le jar, fichier glissé depuis le disque, CurseForge, ajout
- * depuis le registre d'Horizon) est refusé avec `sync.mobile.cloudUnsupported`.
+ * (icône lue dans le jar, fichier importé depuis le disque — le cloud ne garde
+ * pas les fichiers —, CurseForge, pack de données) est refusé avec
+ * `sync.mobile.cloudUnsupported`, et l'écran n'en montre pas le bouton.
  */
 
 export const CLOUD_PREFIX = 'cloud:'

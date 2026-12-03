@@ -23,7 +23,7 @@ import { MobileImportFab, MobileModsToolbar, swipeOrder } from '@/components/mod
 import { SwipeTabs } from '@/mobile/ui/SwipeTabs'
 import { TOOLBAR_ICON } from '@/components/mods/toolbarIcons'
 import { useIsMobile } from '@/mobile/useIsMobile'
-import { isPhoneApp } from '@/lib/platform'
+import { cloudSyncId } from '@/lib/cloudInstance'
 import { PacksTab } from '@/components/mods/PacksTab'
 import { OptionsTab } from '@/components/mods/OptionsTab'
 import { HorizonContentTab, HorizonPacksTab } from '@/components/mods/HorizonContentTab'
@@ -117,11 +117,13 @@ export function ModsContent({ instance, initialTab }: {
   // et les shaders restent : Horizon lit aussi les shaders (vérifié en jeu).
   const isPlugin = !isModLoader(loader)
   // Horizon a ses propres mods (registre `horizon-mods`) : la famille Mods y
-  // mène à `HorizonContentTab` au lieu de Modrinth/CurseForge. Sur ordinateur,
-  // et dans l'appli Android, dont le moteur charge les mods de contenu et
-  // WebAssembly (pas les mods natifs). Pas dans l'aperçu téléphone d'un
-  // navigateur, qui n'a aucun moteur derrière.
-  const isHorizon = loader === 'horizon' && (!mobile || isPhoneApp)
+  // mène à `HorizonContentTab` au lieu de Modrinth/CurseForge. Partout,
+  // téléphone compris : son moteur charge les mods de contenu et WebAssembly
+  // (les mods natifs restent réservés à l'ordinateur, `HorizonContentTab`).
+  const isHorizon = loader === 'horizon'
+  // Une instance du cloud (`cloud:<id>`) : le cloud ne garde que des
+  // références, pas de fichiers — rien ne s'y importe depuis le disque.
+  const isCloud = cloudSyncId(instance.id) !== null
   const [horizonCount, setHorizonCount] = useState(0)
   const { avoidBetaDependencies, pinnedMods } = useStorePick('avoidBetaDependencies', 'pinnedMods')
 
@@ -1264,7 +1266,7 @@ export function ModsContent({ instance, initialTab }: {
           bas, et deux boutons au même endroit se gêneraient. */}
       {/* Horizon : un fichier du téléphone entre par l'onglet Fichiers des
           paramètres de l'instance (sélecteur d'Android, `horizonEngine`). */}
-      {mobile && tab !== 'options' && !isHorizon && (
+      {mobile && tab !== 'options' && !isHorizon && !isCloud && (
         <MobileImportFab uploading={uploading} collapsed={fabCollapsed} onImport={() => setShowImportChoice(true)} />
       )}
       {mobile ? (
@@ -1295,7 +1297,7 @@ export function ModsContent({ instance, initialTab }: {
             menu « Mods » au centre : tout ce qui entre dans l'instance depuis
             le disque part désormais d'un seul endroit. */}
         <div className="flex flex-1 items-center gap-1 min-w-max">
-          <motion.button {...pressIf(!uploading)}
+          {!isCloud && <motion.button {...pressIf(!uploading)}
             onClick={() => setShowImportChoice(true)}
             disabled={uploading}
             className={`flex items-center gap-1.5 rounded-lg border border-[rgb(var(--accent)/0.35)] px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 ${
@@ -1308,7 +1310,7 @@ export function ModsContent({ instance, initialTab }: {
               <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" />
             </svg>
             {uploading ? t('mods.importing') : t('mods.import')}
-          </motion.button>
+          </motion.button>}
           {tab === 'installed' && extraUpdatesCount > 0 && (
             <motion.button {...pressIf(!(updatingAll))}
               onClick={handleUpdateAll}

@@ -488,6 +488,8 @@ export interface ReferencedMod {
   /** Empreinte du fichier (vide pour un pack en dossier). Absente des
    *  launchers d'avant le 2026-12-03. */
   sha1?: string
+  /** Version du registre d'Horizon (vide ailleurs). Même absence. */
+  version?: string
 }
 
 /** Un fichier de config stocké (`chunks` toujours vide, gardé pour la forme). */

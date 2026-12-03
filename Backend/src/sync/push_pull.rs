@@ -915,6 +915,31 @@ pub struct ReferencedMod {
     /// retrouve le projet Modrinth (nom, icône, mises à jour), comme pour un
     /// mod sur le disque.
     pub sha1: String,
+    /// La version du registre d'Horizon (vide ailleurs) : l'écran y voit
+    /// si le mod du cloud est à jour.
+    pub version: String,
+}
+
+/// L'identifiant d'un mod d'Horizon d'après son fichier (`<id>.hmod`), s'il
+/// en est un : son état allumé vit dans `horizon-mods.txt`, pas dans le nom.
+fn horizon_mod_id(r: &ContentRef) -> Option<&str> {
+    if r.folder != "horizon-mods" && r.folder != "horizon-native-mods" {
+        return None;
+    }
+    r.file.strip_suffix(".hmod")
+}
+
+const HORIZON_MODS_LIST: &str = "horizon-mods.txt";
+
+/// `view_of`, avec l'état d'un mod d'Horizon lu dans le `horizon-mods.txt`
+/// du cloud.
+fn view_in(doc: &SyncDoc, r: &ContentRef) -> ReferencedMod {
+    let mut view = view_of(r);
+    if let Some(id) = horizon_mod_id(r) {
+        let list = doc.files.get(HORIZON_MODS_LIST).map(Vec::as_slice).unwrap_or_default();
+        view.enabled = crate::minecraft::launcher::horizon::content::mod_enabled_in(list, id);
+    }
+    view
 }
 
 fn view_of(r: &ContentRef) -> ReferencedMod {
@@ -934,6 +959,10 @@ fn view_of(r: &ContentRef) -> ReferencedMod {
         automatic: r.origin.automatic(),
         page_url,
         sha1: r.sha1.clone(),
+        version: match &r.origin {
+            Origin::Horizon { version, .. } => version.clone(),
+            _ => String::new(),
+        },
     }
 }
 
@@ -941,7 +970,7 @@ fn view_of(r: &ContentRef) -> ReferencedMod {
 #[tauri::command]
 pub async fn sync_referenced_mods(state: tauri::State<'_, SharedState>, sync_id: i64) -> Result<Vec<ReferencedMod>, String> {
     let (remote, _) = fetch_remote(&state, sync_id).await?;
-    Ok(remote.map(|d| d.refs.values().map(view_of).collect()).unwrap_or_default())
+    Ok(remote.map(|d| d.refs.values().map(|r| view_in(&d, r)).collect()).unwrap_or_default())
 }
 
 /// Un élément qui diffère entre cet appareil et le serveur.
@@ -1249,6 +1278,68 @@ pub async fn sync_remote_add_mod(
     Err("Un autre appareil envoie en même temps : réessaie dans un instant".into())
 }
 
+/// Ajoute au cloud d'une instance Horizon un mod, un shader ou un pack du
+/// registre d'Horizon (2026-12-03), sans rien installer ici : le fichier est
+/// vérifié comme à une installation pour connaître son empreinte, puis seule
+/// sa référence part. Un mod est aussi allumé dans `horizon-mods.txt`.
+/// L'appareil qui a l'instance le télécharge à sa prochaine synchronisation.
+#[tauri::command]
+pub async fn sync_remote_add_horizon(
+    state: tauri::State<'_, SharedState>,
+    app: tauri::AppHandle,
+    sync_id: i64,
+    project_id: String,
+    version: Option<String>,
+) -> Result<ReferencedMod, String> {
+    let entries: Vec<SyncInstance> = serde_json::from_value(api::get(&state, "/sync/instances", &[]).await.map_err(String::from)?)
+        .map_err(|e| e.to_string())?;
+    let entry = entries.into_iter().find(|e| e.id == sync_id).ok_or("Cette instance n'est plus dans le cloud.")?;
+    if !entry.loader.eq_ignore_ascii_case("horizon") {
+        return Err("Le registre d'Horizon ne sert qu'aux instances Horizon.".into());
+    }
+    let pick = crate::minecraft::launcher::horizon::content::pick_for_remote(&app, &project_id, version.as_deref())
+        .await
+        .map_err(|e| e.to_string())?;
+    let reference = ContentRef {
+        folder: pick.folder.to_string(),
+        file: pick.file.clone(),
+        size: pick.bytes.len() as u64,
+        sha1: {
+            use sha1::{Digest, Sha1};
+            format!("{:x}", Sha1::digest(&pick.bytes))
+        },
+        origin: Origin::Horizon { project_id: pick.id.clone(), version: pick.version.clone() },
+    };
+    let is_mod = pick.kind == "mod" || pick.kind == "native-mod";
+
+    for _ in 0..ATTEMPTS {
+        let (remote, revision) = fetch_remote(&state, sync_id).await?;
+        let mut doc = remote.ok_or("Cette instance n'a encore rien de synchronisé.")?;
+        // Une autre version du même projet part (même dossier) : deux copies
+        // d'un mod, c'est ce qu'on vient de corriger partout ailleurs.
+        doc.refs.retain(|_, r| !(r.folder == reference.folder && matches!(&r.origin, Origin::Horizon { project_id, .. } if *project_id == pick.id)));
+        doc.refs.insert(reference.key(), reference.clone());
+        if is_mod {
+            let list = doc.files.get(HORIZON_MODS_LIST).cloned().unwrap_or_default();
+            doc.files.insert(HORIZON_MODS_LIST.into(), crate::minecraft::launcher::horizon::content::with_mod_enabled(&list, &pick.id, true));
+        }
+        let view = view_in(&doc, &reference);
+        let bytes = doc.encode()?;
+        if bytes.len() > ACCOUNT_MAX {
+            return Err(too_big(&doc, bytes.len()));
+        }
+        match send(&state, sync_id, revision, &doc, bytes).await? {
+            Sent::Done(_) => {
+                let _ = app.emit("sync_status", ());
+                tracing::info!("[Sync] {} ajouté à distance à l'instance {sync_id}", pick.name);
+                return Ok(view);
+            }
+            Sent::Conflict => continue,
+        }
+    }
+    Err("Un autre appareil envoie en même temps : réessaie dans un instant".into())
+}
+
 /// Retire un mod, un pack ou un shader de la liste du cloud d'une instance
 /// (`dossier/fichier`). L'appareil qui a l'instance le retire à sa prochaine
 /// synchronisation.
@@ -1282,6 +1373,23 @@ pub async fn sync_remote_toggle(state: tauri::State<'_, SharedState>, app: tauri
     for _ in 0..ATTEMPTS {
         let (remote, revision) = fetch_remote(&state, sync_id).await?;
         let mut doc = remote.ok_or("Cette instance n'a encore rien de synchronisé.")?;
+        // Un mod d'Horizon s'allume dans `horizon-mods.txt`, comme sur
+        // l'appareil qui l'a (`horizon::content::set_enabled`).
+        if let Some(r) = doc.refs.get(&key).filter(|r| horizon_mod_id(r).is_some()).cloned() {
+            let id = horizon_mod_id(&r).unwrap_or_default().to_string();
+            let list = doc.files.get(HORIZON_MODS_LIST).cloned().unwrap_or_default();
+            let on = !crate::minecraft::launcher::horizon::content::mod_enabled_in(&list, &id);
+            doc.files.insert(HORIZON_MODS_LIST.into(), crate::minecraft::launcher::horizon::content::with_mod_enabled(&list, &id, on));
+            let view = view_in(&doc, &r);
+            let bytes = doc.encode()?;
+            match send(&state, sync_id, revision, &doc, bytes).await? {
+                Sent::Done(_) => {
+                    let _ = app.emit("sync_status", ());
+                    return Ok(view);
+                }
+                Sent::Conflict => continue,
+            }
+        }
         let mut r = doc.refs.remove(&key).ok_or("Cet élément n'est plus dans le cloud.")?;
         let lower = r.file.to_ascii_lowercase();
         r.file = if lower.ends_with(".disabled") { r.file[..r.file.len() - ".disabled".len()].to_string() } else { format!("{}.disabled", r.file) };
