@@ -91,8 +91,27 @@ pub async fn mods_list(instance_id: String) -> Result<Vec<ModInfo>, String> {
     Ok(mods)
 }
 
+/// Refuse de toucher aux mods d'une instance en jeu.
+///
+/// Le jeu garde ses jars ouverts, et Windows refuse alors de les supprimer ou
+/// de les renommer. Une mise à jour pose la nouvelle version PUIS retire
+/// l'ancienne : en jeu, le retrait échouait (erreur ignorée par l'interface)
+/// et l'instance se retrouvait avec les deux versions du mod. Ce qui est
+/// changé en jeu ne serait de toute façon pris qu'au lancement suivant.
+pub(crate) async fn ensure_not_running(app: &tauri::AppHandle, instance_id: &str) -> Result<(), String> {
+    use tauri::Manager;
+    let state = app.state::<crate::state::SharedState>();
+    if state.read().await.is_instance_running(instance_id) {
+        // Filet : l'écran des mods prévient avant, dans la langue choisie
+        // (`mods.closeGameFirst`).
+        return Err("Ferme le jeu de cette instance avant de modifier ses mods : il garde leurs fichiers ouverts.".into());
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn mods_toggle(app: tauri::AppHandle, instance_id: String, name: String) -> Result<ModInfo, String> {
+    ensure_not_running(&app, &instance_id).await?;
     let _sync = crate::sync::push_pull::Changed::new(&app, &instance_id);
     let dir = instance_mods_dir(&instance_id);
     let from = dir.join(&name);
@@ -126,6 +145,7 @@ pub async fn mods_toggle(app: tauri::AppHandle, instance_id: String, name: Strin
 
 #[tauri::command]
 pub async fn mods_delete(app: tauri::AppHandle, instance_id: String, name: String) -> Result<(), String> {
+    ensure_not_running(&app, &instance_id).await?;
     let _sync = crate::sync::push_pull::Changed::new(&app, &instance_id);
     let dir = instance_mods_dir(&instance_id);
     let path = dir.join(&name);
@@ -154,6 +174,7 @@ pub async fn mods_install(
     // Les mods Java n'ont rien à faire sur un téléphone (ceux d'Horizon
     // passent par `horizon_content_install`).
     crate::security::phone::desktop_only("Les mods Java ne s'installent pas sur téléphone.")?;
+    ensure_not_running(&app, &instance_id).await?;
     let _sync = crate::sync::push_pull::Changed::new(&app, &instance_id);
     use futures::StreamExt;
     use tauri::Emitter;
@@ -313,6 +334,7 @@ pub async fn mods_upload(
     data: Vec<u8>,
 ) -> Result<ModInfo, String> {
     crate::security::phone::desktop_only("Les mods Java ne s'installent pas sur téléphone.")?;
+    ensure_not_running(&app, &instance_id).await?;
     let _sync = crate::sync::push_pull::Changed::new(&app, &instance_id);
     let safe_name = std::path::Path::new(&filename)
         .file_name()

@@ -14,6 +14,9 @@ import { showError } from '@/stores/useErrorToast'
 import { useT } from '@/i18n'
 import { InstanceRow } from './instances/InstanceRow'
 import { InstanceActionSheet } from './instances/InstanceActionSheet'
+import { RemoteInstanceRows } from './instances/RemoteInstanceRows'
+import { CloudInstanceScreen } from './instances/CloudInstanceScreen'
+import { useSyncState } from '@/stores/useSyncState'
 import { loaderName } from './home/InstanceSheet'
 import { MenuButton } from './ui/NavDrawer'
 
@@ -65,6 +68,11 @@ export default function MobileInstances() {
 
   const openId = searchParams.get('open')
   const opened = instances.find((i) => i.id === openId) ?? null
+  // `?cloud=<id>` : une instance qui n'est que dans le cloud, poussée comme
+  // une instance du téléphone (`CloudInstanceScreen`).
+  const cloud = useSyncState((s) => s.cloud)
+  const cloudId = Number(searchParams.get('cloud'))
+  const openedCloud = (searchParams.get('cloud') && cloud?.find((c) => c.id === cloudId)) || null
   const settingsTarget = instances.find((i) => i.id === settingsTargetId) ?? null
   const actionsFor = instances.find((i) => i.id === actionsForId) ?? null
   const favorites = instances.filter((i) => i.favorite)
@@ -213,6 +221,8 @@ export default function MobileInstances() {
                 )}
               </section>
             )}
+
+            <RemoteInstanceRows onOpen={(entry) => setSearchParams({ cloud: String(entry.id) })} />
           </>
         )}
       </main>
@@ -277,6 +287,24 @@ export default function MobileInstances() {
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
               <ModsContent key={`${opened.id}-${opened.mc_version}`} instance={opened} />
             </div>
+          </motion.div>
+        )}
+        {!opened && openedCloud && (
+          <motion.div
+            key={`cloud-${openedCloud.id}`}
+            initial={{ transform: 'translateX(100%)' }}
+            animate={{ transform: 'translateX(0%)', transition: { duration: 0.32, ease: PUSH_EASE }, transitionEnd: { transform: 'none' } }}
+            exit={{ transform: 'translateX(100%)', transition: { duration: 0.22, ease: PUSH_EASE } }}
+            className="absolute inset-0 z-20 flex flex-col bg-bg-primary shadow-[-12px_0_32px_rgba(0,0,0,0.5)]"
+          >
+            <CloudInstanceScreen
+              entry={openedCloud}
+              onClose={closeInstance}
+              onInstalled={(inst) => {
+                setSelectedInstanceId(inst.id)
+                setSearchParams({ open: inst.id }, { replace: true })
+              }}
+            />
           </motion.div>
         )}
       </AnimatePresence>

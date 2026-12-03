@@ -243,6 +243,25 @@ async fn apply(
                     config::write_config(&root, &id, path, wanted.map(Vec::as_slice))?;
                 }
             }
+            // Activé ou désactivé ailleurs (`sync_remote_toggle`, ou l'autre
+            // appareil) : le même fichier dont le nom a gagné ou perdu
+            // `.disabled`. Renommé ici, ni retiré ni retéléchargé — un mod que
+            // personne ne publie serait sinon perdu.
+            for (key, r) in &merged.refs {
+                if local.refs.contains_key(key) || r.sha1.is_empty() {
+                    continue;
+                }
+                let Some(old) = local.refs.iter().find_map(|(k, o)| {
+                    (!merged.refs.contains_key(k) && o.folder == r.folder && o.sha1 == r.sha1).then_some(o)
+                }) else {
+                    continue;
+                };
+                if let (Some(from), Some(to)) = (config::content_path(&root, &old.folder, &old.file), config::content_path(&root, &r.folder, &r.file)) {
+                    if from.is_file() && !to.exists() {
+                        std::fs::rename(&from, &to)?;
+                    }
+                }
+            }
             // Retiré sur un autre appareil : retiré ici. Jamais un dossier
             // (pack décompressé), et seulement le fichier qu'on connaît.
             for (key, r) in &local.refs {
@@ -892,6 +911,10 @@ pub struct ReferencedMod {
     pub automatic: bool,
     /// Où le télécharger à la main.
     pub page_url: Option<String>,
+    /// Empreinte du fichier : l'écran des mods d'une instance du cloud y
+    /// retrouve le projet Modrinth (nom, icône, mises à jour), comme pour un
+    /// mod sur le disque.
+    pub sha1: String,
 }
 
 fn view_of(r: &ContentRef) -> ReferencedMod {
@@ -910,6 +933,7 @@ fn view_of(r: &ContentRef) -> ReferencedMod {
         source: source.into(),
         automatic: r.origin.automatic(),
         page_url,
+        sha1: r.sha1.clone(),
     }
 }
 
@@ -1168,6 +1192,9 @@ pub async fn sync_remote_add_mod(
     app: tauri::AppHandle,
     sync_id: i64,
     version_id: String,
+    // Le fichier voulu quand la version en publie plusieurs (l'écran des mods
+    // choisit le sien) ; absent = le fichier principal.
+    filename: Option<String>,
 ) -> Result<String, String> {
     if version_id.is_empty() || !version_id.chars().all(|c| c.is_ascii_alphanumeric()) {
         return Err("Version Modrinth invalide".into());
@@ -1180,7 +1207,11 @@ pub async fn sync_remote_add_mod(
     let project: MrProject = modrinth_json(&format!("project/{}", version.project_id)).await?;
     let folder = folder_for(&project.project_type).ok_or("Seuls les mods, packs de ressources et shaders s'ajoutent à une instance.")?;
     remote_mod_fits(&entry, folder, &version)?;
-    let file = version.files.iter().find(|f| f.primary).or_else(|| version.files.first()).ok_or("Cette version n'a pas de fichier.")?;
+    let file = match filename.as_deref() {
+        Some(name) => version.files.iter().find(|f| f.filename == name),
+        None => version.files.iter().find(|f| f.primary).or_else(|| version.files.first()),
+    }
+    .ok_or("Cette version n'a pas de fichier.")?;
     // Même contrôle que le PC fera au téléchargement : adresse du CDN de
     // Modrinth, nom de fichier simple, empreinte présente.
     if !file.url.starts_with(refs::MODRINTH_CDN) || !crate::sync::doc::plain_name(&file.filename) {
@@ -1234,6 +1265,33 @@ pub async fn sync_remote_remove_mod(state: tauri::State<'_, SharedState>, app: t
             Sent::Done(_) => {
                 let _ = app.emit("sync_status", ());
                 return Ok(());
+            }
+            Sent::Conflict => continue,
+        }
+    }
+    Err("Un autre appareil envoie en même temps : réessaie dans un instant".into())
+}
+
+/// Active ou désactive un mod, un pack ou un shader dans la liste du cloud
+/// (`dossier/fichier`) : son nom gagne ou perd `.disabled`, comme sur le
+/// disque (`mods_toggle`). L'appareil qui a l'instance renomme le sien à sa
+/// prochaine synchronisation — la fusion y voit un retrait et un ajout du même
+/// fichier, qu'il a déjà. Rend la référence sous son nouveau nom.
+#[tauri::command]
+pub async fn sync_remote_toggle(state: tauri::State<'_, SharedState>, app: tauri::AppHandle, sync_id: i64, key: String) -> Result<ReferencedMod, String> {
+    for _ in 0..ATTEMPTS {
+        let (remote, revision) = fetch_remote(&state, sync_id).await?;
+        let mut doc = remote.ok_or("Cette instance n'a encore rien de synchronisé.")?;
+        let mut r = doc.refs.remove(&key).ok_or("Cet élément n'est plus dans le cloud.")?;
+        let lower = r.file.to_ascii_lowercase();
+        r.file = if lower.ends_with(".disabled") { r.file[..r.file.len() - ".disabled".len()].to_string() } else { format!("{}.disabled", r.file) };
+        let view = view_of(&r);
+        doc.refs.insert(r.key(), r);
+        let bytes = doc.encode()?;
+        match send(&state, sync_id, revision, &doc, bytes).await? {
+            Sent::Done(_) => {
+                let _ = app.emit("sync_status", ());
+                return Ok(view);
             }
             Sent::Conflict => continue,
         }

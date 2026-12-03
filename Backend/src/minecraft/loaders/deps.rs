@@ -8,7 +8,7 @@ use tokio::task::JoinSet;
 
 use crate::minecraft::launcher::progress::{set_progress_monotonic, ProgressFloor};
 
-use crate::minecraft::mod_files::is_enabled_jar;
+use crate::minecraft::mod_files::{is_disabled_jar, is_enabled_jar};
 use crate::minecraft::versions::predicate::{
     normalize_version, parse_predicate_groups, read_fabric_mod_json,
     read_fabric_mod_json_with_nested, version_allowed,
@@ -57,8 +57,16 @@ struct InstalledMod {
     path: PathBuf,
 }
 
-async fn scan_installed(mods_dir: &Path) -> HashMap<String, InstalledMod> {
+/// Ce que contient le dossier des mods : les mods actifs, et les copies
+/// désactivées (`.jar.disabled`) par identifiant.
+struct Scan {
+    installed: HashMap<String, InstalledMod>,
+    disabled: HashMap<String, PathBuf>,
+}
+
+async fn scan_installed(mods_dir: &Path) -> Scan {
     let mut installed = HashMap::new();
+    let mut disabled = HashMap::new();
     // Fabric API est gérée séparément — considérée toujours présente et compatible
     installed.insert(
         "fabric-api".to_string(),
@@ -69,10 +77,26 @@ async fn scan_installed(mods_dir: &Path) -> HashMap<String, InstalledMod> {
         while let Ok(Some(entry)) = entries.next_entry().await {
             let path = entry.path();
             let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+            // Une copie désactivée : notée, pour être remplacée plutôt que
+            // doublée si une dépendance la réclame (voir `collect_missing_deps`).
+            if is_disabled_jar(&name) {
+                if let Some(meta) = read_fabric_mod_json(&path) {
+                    disabled.insert(meta.id, path);
+                }
+                continue;
+            }
             if !is_enabled_jar(&name) {
                 continue;
             }
             if let Some((meta, nested)) = read_fabric_mod_json_with_nested(&path) {
+                // Les identifiants que le mod fournit en plus du sien : une
+                // dépendance déclarée sous l'un d'eux est satisfaite, et non
+                // retéléchargée à côté (le même mod en double).
+                for alias in &meta.provides {
+                    installed
+                        .entry(alias.clone())
+                        .or_insert_with(|| InstalledMod { version: meta.version.clone(), path: path.clone() });
+                }
                 // Jars imbriqués (jar-in-jar) : enregistrés avec leur vraie
                 // version, pour qu'une contrainte portée sur un module de
                 // Fabric API puisse être évaluée au lieu d'être supposée.
@@ -86,7 +110,7 @@ async fn scan_installed(mods_dir: &Path) -> HashMap<String, InstalledMod> {
         }
     }
 
-    installed
+    Scan { installed, disabled }
 }
 
 /// Une contrainte de version déclarée par un mod dépendant, gardée avec son nom
@@ -103,13 +127,14 @@ struct MissingDep {
     /// candidate doit satisfaire chacune d'entre elles, pas seulement la première
     /// trouvée (sinon on peut réinstaller une version qui casse un autre mod).
     constraints: Vec<DepConstraint>,
-    /// Jar existant mais incompatible, à supprimer avant réinstallation.
+    /// Jar existant mais incompatible (ou copie désactivée), à supprimer avant
+    /// réinstallation.
     replace_path: Option<PathBuf>,
 }
 
 async fn collect_missing_deps(
     mods_dir: &Path,
-    installed: &HashMap<String, InstalledMod>,
+    scan: &Scan,
     already_tried: &HashSet<String>,
     mc_version: &str,
     loader: &str,
@@ -145,6 +170,7 @@ async fn collect_missing_deps(
     }
 
     // 2) Pour chaque dep_id, vérifie si la version installée satisfait TOUTES les contraintes.
+    let installed = &scan.installed;
     let mut missing: Vec<MissingDep> = Vec::new();
     for (dep_id, constraints) in constraints_by_id {
         match installed.get(&dep_id) {
@@ -163,7 +189,11 @@ async fn collect_missing_deps(
                 missing.push(MissingDep { id: dep_id, constraints, replace_path: Some(found.path.clone()) });
             }
             None => {
-                missing.push(MissingDep { id: dep_id, constraints, replace_path: None });
+                // Une copie désactivée de la dépendance est remplacée par
+                // celle qu'on installe : la laisser donnait le même mod deux
+                // fois dans la liste, l'ancien désactivé à côté du nouveau.
+                let replace_path = scan.disabled.get(&dep_id).cloned();
+                missing.push(MissingDep { id: dep_id, constraints, replace_path });
             }
         }
     }
@@ -208,6 +238,7 @@ async fn install_dep(
     loader: &str,
     mods_dir: &Path,
     avoid_beta: bool,
+    taken: &std::sync::Mutex<HashSet<String>>,
 ) -> Result<String> {
     let dep_id = &dep.id;
 
@@ -282,14 +313,55 @@ async fn install_dep(
         .find(|f| f.primary)
         .ok_or_else(|| anyhow!("Pas de fichier principal pour «{}»", dep_id))?;
 
-    if let Some(old_path) = &dep.replace_path {
-        let _ = tokio::fs::remove_file(old_path).await;
+    let bytes = client.get(&file.url).send().await?.bytes().await?;
+
+    // Le même mod sous un autre identifiant : déjà là (installé avant cette
+    // passe), ou posé à l'instant par une autre tâche de la passe (deux
+    // dépendances qui mènent au même projet Modrinth, la recherche textuelle
+    // qui retombe sur un mod présent). L'écrire en ferait deux copies.
+    let jar_id = read_mod_id(&bytes);
+    {
+        let mut taken = taken.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(id) = &jar_id {
+            // Sauf la version qu'on vient justement remplacer (incompatible).
+            let replacing = dep.replace_path.is_some() && id == dep_id;
+            if taken.contains(id) && !replacing {
+                return Err(anyhow!("«{}» est déjà installé sous l'identifiant «{}»", dep_id, id));
+            }
+            taken.insert(id.clone());
+        }
+    }
+    let dest = mods_dir.join(&file.filename);
+    if dest.exists() {
+        return Ok(file.filename);
     }
 
-    let bytes = client.get(&file.url).send().await?.bytes().await?;
-    tokio::fs::write(mods_dir.join(&file.filename), &bytes).await?;
+    // L'ancienne copie part AVANT que la nouvelle soit posée, et son échec
+    // arrête tout : une partie en cours sur l'instance garde ses jars ouverts,
+    // Windows refuse alors de les supprimer, et la nouvelle version
+    // s'ajoutait à côté de l'ancienne (`remove_file` dont l'erreur était
+    // ignorée).
+    if let Some(old_path) = &dep.replace_path {
+        match tokio::fs::remove_file(old_path).await {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(anyhow!("Ancienne version de «{}» impossible à retirer (le jeu tourne ?) : {}", dep_id, e)),
+        }
+    }
+    tokio::fs::write(&dest, &bytes).await?;
 
     Ok(file.filename)
+}
+
+/// L'identifiant déclaré dans `fabric.mod.json` d'un jar téléchargé.
+fn read_mod_id(bytes: &[u8]) -> Option<String> {
+    use std::io::Read;
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).ok()?;
+    let mut entry = archive.by_name("fabric.mod.json").ok()?;
+    let mut content = String::new();
+    entry.read_to_string(&mut content).ok()?;
+    let meta: crate::minecraft::versions::predicate::FabricModJson = serde_json::from_str(&content).ok()?;
+    Some(meta.id)
 }
 
 /// Fenêtre pendant laquelle une dépendance ayant échoué n'est PAS retentée.
@@ -362,8 +434,11 @@ pub async fn resolve_and_install_deps(
     let mut failed: Vec<String> = already_tried.iter().cloned().collect();
 
     for _ in 0..10 {
-        let installed = scan_installed(mods_dir).await;
-        let missing = collect_missing_deps(mods_dir, &installed, &already_tried, mc_version, loader).await;
+        let scan = scan_installed(mods_dir).await;
+        let missing = collect_missing_deps(mods_dir, &scan, &already_tried, mc_version, loader).await;
+        // Les identifiants déjà présents, partagés par les tâches de la passe :
+        // un jar téléchargé dont l'identifiant y est n'est pas écrit.
+        let taken = Arc::new(std::sync::Mutex::new(scan.installed.keys().cloned().collect::<HashSet<String>>()));
 
         if missing.is_empty() {
             break;
@@ -385,6 +460,7 @@ pub async fn resolve_and_install_deps(
         for dep in missing {
             let sem = sem.clone();
             let client = client.clone();
+            let taken = taken.clone();
             let mc_version = mc_version.to_string();
             let loader = loader.to_string();
             let mods_dir = mods_dir.to_path_buf();
@@ -394,7 +470,7 @@ pub async fn resolve_and_install_deps(
 
             tasks.spawn(async move {
                 let _permit = sem.acquire().await.unwrap();
-                let result = install_dep(&client, &dep, &mc_version, &loader, &mods_dir, avoid_beta).await;
+                let result = install_dep(&client, &dep, &mc_version, &loader, &mods_dir, avoid_beta, &taken).await;
                 (dep_id, result)
             });
         }

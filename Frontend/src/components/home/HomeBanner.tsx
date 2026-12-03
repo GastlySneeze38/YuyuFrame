@@ -60,7 +60,14 @@ const SEEN = new Set<string>()
 /** Courbe de sortie franche, la même que le retour à l'appui (`.press`). */
 const EASE_OUT = [0.23, 1, 0.32, 1] as const
 
-export function HomeBanner({ banner, visible }: { banner: FleetAnnouncement | null; visible: boolean }) {
+export function HomeBanner({ banner, visible, from = 'left' }: {
+  banner: FleetAnnouncement | null
+  visible: boolean
+  /** Côté d'où elle arrive : sous le titre, la gauche ; sous les raccourcis
+   *  (pendant le calendrier de l'avent), la droite. */
+  from?: 'left' | 'right'
+}) {
+  const dx = from === 'right' ? 8 : -8
   const look = banner ? CARD_STYLES[banner.theme] ?? CARD_STYLES.none : CARD_STYLES.none
   const id = banner ? String(banner.id) : null
   // Lu au rendu, noté après : `initial` ne compte qu'au montage, donc
@@ -75,14 +82,23 @@ export function HomeBanner({ banner, visible }: { banner: FleetAnnouncement | nu
         <motion.div
           key={banner.id}
           // Première fois : un court glissement, sans rebond ni attente.
-          initial={firstTime ? { opacity: 0, x: -8 } : false}
-          animate={{ opacity: 1, x: 0, transition: { duration: 0.2, ease: EASE_OUT } }}
-          exit={{ opacity: 0, x: -8, transition: { duration: 0.15, ease: EASE_OUT } }}
+          initial={firstTime ? { opacity: 0, x: dx * 3, scale: 0.96 } : false}
+          // Un léger rebond, juste après les blocs qui l'entourent.
+          animate={{
+            opacity: 1,
+            x: 0,
+            scale: 1,
+            transition: {
+              default: { type: 'spring', stiffness: 260, damping: 16, delay: 0.3 },
+              opacity: { duration: 0.3, ease: EASE_OUT, delay: 0.3 },
+            },
+          }}
+          exit={{ opacity: 0, x: dx, transition: { duration: 0.15, ease: EASE_OUT } }}
           // Posée sous le titre, dans son bloc (`Home.tsx`) : le coin en haut
           // à droite est au bouton Amis. La largeur est bornée pour qu'elle
           // ne vienne pas chercher le personnage, au centre, sur une fenêtre
           // étroite.
-          style={{ ...look.card, transformOrigin: 'left center' }}
+          style={{ ...look.card, transformOrigin: `${from} center` }}
           className="pointer-events-none flex w-fit max-w-[min(34vw,420px)] items-center gap-3 rounded-xl border px-4 py-2.5 backdrop-blur-[8px]"
         >
           {banner.kicker && (
@@ -111,7 +127,8 @@ export function HomeBanner({ banner, visible }: { banner: FleetAnnouncement | nu
  * support). Un clic rouvre la fenêtre qui le fait changer, même remise à plus
  * tard. Rien tant que le compte n'a pas ce drapeau.
  */
-export function AccountNotice() {
+export function AccountNotice({ from = 'left' }: { from?: 'left' | 'right' } = {}) {
+  const dx = from === 'right' ? 8 : -8
   const t = useT()
   const provisional = useStore((s) => s.yuyuSignedIn && s.yuyuPasswordResetRequired)
   const reopen = useStore((s) => s.setYuyuPasswordLater)
@@ -120,9 +137,9 @@ export function AccountNotice() {
       {provisional && (
         <motion.button
           type="button"
-          initial={{ opacity: 0, x: -8 }}
+          initial={{ opacity: 0, x: dx }}
           animate={{ opacity: 1, x: 0, transition: { duration: 0.2, ease: EASE_OUT } }}
-          exit={{ opacity: 0, x: -8, transition: { duration: 0.15, ease: EASE_OUT } }}
+          exit={{ opacity: 0, x: dx, transition: { duration: 0.15, ease: EASE_OUT } }}
           onClick={() => reopen(false)}
           className="press flex w-fit max-w-[min(34vw,420px)] items-center gap-3 rounded-xl border border-[rgba(250,204,21,0.45)] bg-[rgba(24,18,4,0.8)] px-4 py-2.5 text-left shadow-[0_12px_34px_rgba(0,0,0,0.45)] backdrop-blur-[8px] transition-colors duration-150 hover:border-[rgba(250,204,21,0.7)] max-sm:max-w-full"
         >

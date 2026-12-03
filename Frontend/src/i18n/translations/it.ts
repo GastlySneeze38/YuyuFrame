@@ -97,6 +97,7 @@ export const it: TranslationSchema = {
   },
 
   mods: {
+    closeGameFirst: 'Chiudi il gioco di questa istanza prima di modificarne le mod: tiene aperti i loro file e un aggiornamento lascerebbe entrambe le versioni.',
     mobile: {
       installed: 'Installati',
       browse: 'Sfoglia',
@@ -495,6 +496,11 @@ export const it: TranslationSchema = {
       linked: 'Impostazioni condivise',
       unlinked: 'Impostazioni non più condivise',
       remoteHint: 'Salvato nel cloud: il dispositivo che ha questa istanza applica queste impostazioni prima del prossimo avvio.',
+      notOnPhone: 'Nel cloud · non su questo telefono',
+      cloudUnsupported: 'Non possibile su un’istanza nel cloud: fallo sul dispositivo che la possiede.',
+      cloudBanner: 'Ciò che cambi va nel cloud, qui non viene scaricato nulla.',
+      deleteCloudHint: 'Sparisce dal cloud; l’istanza resta sul dispositivo che la possiede e torna su alla sua prossima sincronizzazione se la sync è attiva.',
+      cloudPageHint: 'Questa istanza non è su questo telefono. Ciò che cambi qui va nel cloud senza scaricare nulla: il dispositivo che la possiede lo applica alla prossima sincronizzazione. Puoi quindi aggiungere mod che non funzionano sul telefono.',
       noOptions: 'Questa istanza non ha ancora impostazioni sincronizzate. Avviala una volta sul suo dispositivo.',
       saveRemote: 'Salva ({{count}})',
       savedRemote: 'Impostazioni salvate, applicate al prossimo avvio',

@@ -97,6 +97,7 @@ export const pl: TranslationSchema = {
   },
 
   mods: {
+    closeGameFirst: 'Zamknij grę tej instancji, zanim zmienisz jej mody: trzyma ich pliki otwarte, a aktualizacja zostawiłaby obie wersje.',
     mobile: {
       installed: 'Zainstalowane',
       browse: 'Przeglądaj',
@@ -495,6 +496,11 @@ export const pl: TranslationSchema = {
       linked: 'Ustawienia udostępnione',
       unlinked: 'Ustawienia już nieudostępniane',
       remoteHint: 'Zapisane w chmurze: urządzenie z tą instancją zastosuje te ustawienia przed następnym uruchomieniem.',
+      notOnPhone: 'W chmurze · nie na tym telefonie',
+      cloudUnsupported: 'Niemożliwe dla instancji w chmurze: zrób to na urządzeniu, które ją ma.',
+      cloudBanner: 'Zmiany trafiają do chmury, nic nie jest tu pobierane.',
+      deleteCloudHint: 'Znika z chmury; instancja zostaje na urządzeniu, które ją ma, i wraca do chmury przy jego następnej synchronizacji, jeśli synchronizacja jest włączona.',
+      cloudPageHint: 'Tej instancji nie ma na tym telefonie. Zmiany wprowadzone tutaj trafiają do chmury bez pobierania czegokolwiek: urządzenie, które ją ma, przejmie je przy następnej synchronizacji. Możesz więc dodać mody, które nie działają na telefonie.',
       noOptions: 'Ta instancja nie ma jeszcze zsynchronizowanych ustawień. Uruchom ją raz na jej urządzeniu.',
       saveRemote: 'Zapisz ({{count}})',
       savedRemote: 'Ustawienia zapisane, zostaną zastosowane przy następnym uruchomieniu',

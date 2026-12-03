@@ -49,6 +49,23 @@ export function isDesktopOnly(entry: SyncInstance): boolean {
   return p.length > 0 && p.every((os) => !isPhonePlatform(os))
 }
 
+/**
+ * Peut-on l'installer sur ce PC ? Jamais une instance de téléphone. Ses
+ * réglages, eux, se modifient toujours à distance, installée ou non.
+ */
+export function installableOnPc(entry: SyncInstance): boolean {
+  return !isPhoneOnly(entry)
+}
+
+/**
+ * Peut-on l'installer sur ce téléphone ? Seul Horizon y tourne, et jamais une
+ * instance que seuls des PC synchronisent. Une instance Java du PC se règle à
+ * distance, sans rien installer.
+ */
+export function installableOnPhone(entry: SyncInstance): boolean {
+  return entry.loader === 'horizon' && !isDesktopOnly(entry)
+}
+
 const PLATFORM_NAMES: Record<string, string> = {
   windows: 'Windows',
   android: 'Android',

@@ -276,13 +276,28 @@ export default function Home() {
   // La bannière attend la fin de la séquence — sauf quand il n'y a plus de
   // séquence à attendre, auquel cas elle est là tout de suite.
   const [bannerReady, setBannerReady] = useState(false)
+  // Temps de la séquence d'accueil (`WelcomeSequence`) : le titre s'efface
+  // tant que le salut occupe la bannière en grand, et revient quand il se range.
+  const [introPhase, setIntroPhase] = useState(0)
+  const titleHidden = welcome.playIntro && introPhase < 2
+  // Arrivée des éléments de la bannière : un ressort qui dépasse un peu sa
+  // place et revient, pour la position ; l'opacité et le flou en simple fondu,
+  // un ressort les ferait clignoter en dépassant.
+  const arrive = (delay: number) => ({
+    default: { type: 'spring' as const, stiffness: 210, damping: 15, mass: 0.9, delay },
+    opacity: { duration: 0.35, ease: EASE_OUT, delay },
+    filter: { duration: 0.45, ease: EASE_OUT, delay },
+  })
   useEffect(() => {
     if (!welcome.playIntro) {
       setBannerReady(true)
       return
     }
     setBannerReady(false)
-    const timer = setTimeout(() => setBannerReady(true), 3350)
+    // Pendant que le salut se range (il part à 2 350 ms, pour 1,1 s) et non
+    // après : les entrées se chevauchent, l'écran ne s'arrête jamais entre
+    // deux mouvements.
+    const timer = setTimeout(() => setBannerReady(true), 2650)
     return () => clearTimeout(timer)
   }, [welcome])
 
@@ -804,7 +819,13 @@ export default function Home() {
               bannière, il ne coûte rien : cette place était vide. */}
           {/* La carte des annonces (Halloween…) passe sous le titre : le coin
               en haut à droite est au bouton Amis. */}
-          <div className="absolute left-[clamp(12px,2vw,22px)] top-[clamp(12px,2vw,22px)] z-10 flex items-center gap-2">
+          <motion.div
+            initial={false}
+            animate={titleHidden ? { opacity: 0, y: -14, scale: 0.94, filter: 'blur(8px)' } : { opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+            transition={titleHidden ? { duration: 0.25, ease: EASE_OUT } : arrive(0.1)}
+            style={{ transformOrigin: 'left center' }}
+            className={`absolute left-[clamp(12px,2vw,22px)] top-[clamp(12px,2vw,22px)] z-10 flex items-center gap-2 ${titleHidden ? 'pointer-events-none' : ''}`}
+          >
             {/* Le titre respire : sa lueur enfle et retombe lentement. */}
             <motion.h1
               animate={{
@@ -838,7 +859,7 @@ export default function Home() {
             >
               <svg viewBox="0 0 24 24" fill="currentColor" className="h-[70%] w-[70%]"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z" /></svg>
             </motion.button>
-          </div>
+          </motion.div>
 
           {/* La carte d'annonce (Halloween…), centrée en hauteur sur la
               bannière — mais jamais plus haut que juste sous le titre, quand
@@ -851,8 +872,25 @@ export default function Home() {
           {/* Pendant le calendrier de l'avent, sa grande carte se pose juste
               sous le titre, et le bloc part de là au lieu d'être centré : centré,
               une carte de cette taille remonterait sur le titre. */}
-          <div
-            className={`absolute left-[clamp(12px,2vw,22px)] z-10 ${adventOn ? '' : '-translate-y-1/2'}`}
+          {/* Chorégraphie d'entrée : le salut d'abord (`WelcomeSequence`),
+              seul au milieu de la bannière ; une fois rangé sous le pseudo
+              (`bannerReady`), ce qui l'entoure arrive chacun de son côté — la
+              carte du calendrier de la gauche, les raccourcis de la droite,
+              puis les annonces. Sans séquence (déjà vue), la même entrée,
+              tout de suite. */}
+          {/* Le centrage en hauteur passe par `y` et non par une classe
+              `-translate-y-1/2` : Motion écrit tout le `transform` de
+              l'élément, une translation posée en CSS serait effacée. */}
+          <motion.div
+            initial={{ opacity: 0, x: -36, y: adventOn ? 0 : '-50%', filter: 'blur(6px)' }}
+            animate={{
+              opacity: bannerReady ? 1 : 0,
+              x: bannerReady ? 0 : -36,
+              y: adventOn ? 0 : '-50%',
+              filter: bannerReady ? 'blur(0px)' : 'blur(6px)',
+            }}
+            transition={arrive(bannerReady ? 0.05 : 0)}
+            className={`absolute left-[clamp(12px,2vw,22px)] z-10 ${bannerReady ? '' : 'pointer-events-none'}`}
             style={{
               top: adventOn
                 ? 'calc(clamp(12px, 2vw, 22px) + clamp(26px, 6vh, 58px) + 14px)'
@@ -860,20 +898,29 @@ export default function Home() {
             }}
           >
             {/* L'annonce du compte (mot de passe provisoire) passe au-dessus
-                de celle de la flotte : c'est un geste à faire. */}
+                de celle de la flotte : c'est un geste à faire. Pendant le
+                calendrier, sa carte prend la place sous le titre et les
+                annonces passent sous les raccourcis, à droite. */}
             <div className="flex flex-col gap-2">
               <AdventCard />
-              <AccountNotice />
-              <HomeBanner banner={banner} visible={bannerReady} />
+              {!adventOn && <AccountNotice />}
+              {!adventOn && <HomeBanner banner={banner} visible={bannerReady} />}
             </div>
-          </div>
+          </motion.div>
 
           {/* Les raccourcis en carré : missions, amis, passe, saison. Même
               écart avec le haut et avec la droite : le carré est calé dans le
               coin. */}
-          <div className="absolute right-[clamp(12px,2vw,22px)] top-[clamp(12px,2vw,22px)] z-10">
+          <motion.div
+            initial={{ opacity: 0, x: 36, filter: 'blur(6px)' }}
+            animate={bannerReady ? { opacity: 1, x: 0, filter: 'blur(0px)' } : { opacity: 0, x: 36, filter: 'blur(6px)' }}
+            transition={arrive(bannerReady ? 0.16 : 0)}
+            className={`absolute right-[clamp(12px,2vw,22px)] top-[clamp(12px,2vw,22px)] z-10 flex flex-col items-end gap-2 ${bannerReady ? '' : 'pointer-events-none'}`}
+          >
             <HomeShortcuts />
-          </div>
+            {adventOn && <AccountNotice from="right" />}
+            {adventOn && <HomeBanner banner={banner} visible={bannerReady} from="right" />}
+          </motion.div>
 
           <WelcomeSequence
             username={username}
@@ -884,6 +931,7 @@ export default function Home() {
             localSkin={customSkinUri}
             greeting={username && welcome.phrase ? welcome.phrase : t('home.welcomeNew')}
             playIntro={welcome.playIntro}
+            onPhase={setIntroPhase}
             onAvatarClick={() => navigate('/login')}
           />
 

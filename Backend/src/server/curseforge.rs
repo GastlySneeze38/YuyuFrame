@@ -182,6 +182,7 @@ pub async fn curseforge_mod_install(
 ) -> Result<crate::instances::mods::ModInfo, String> {
     use futures::StreamExt;
     use tauri::Emitter;
+    crate::instances::mods::ensure_not_running(&app, &instance_id).await?;
 
     use crate::instances::crud::instance_mods_dir;
     use crate::instances::mods::{sha1_cached, ModInfo};

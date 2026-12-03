@@ -5,7 +5,10 @@ import { useNavigate } from 'react-router-dom'
 import { open as openFileDialog, save as saveFileDialog } from '@tauri-apps/plugin-dialog'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { api } from '@/api/client'
-import type { HealthCheck, Instance, JavaReport, JavaStatus, Loader, LoaderVersion, OptionsSummary, SharedOptionsStatus } from '@/types'
+import type { HealthCheck, Instance, JavaReport, JavaStatus, Loader, LoaderVersion, OptionsSummary, SharedOptionsStatus, SyncInstance } from '@/types'
+import { RemoteSettingsEditor } from '@/mobile/tools/MobileSync'
+import { isDesktopOnly, isPhoneOnly, platformLabel } from '@/lib/syncShared'
+import { formatBytes } from '@/lib/format'
 import { updateModsForNewVersion } from '@/pages/Mods'
 import { ModalShell } from '@/components/ui/ModalShell'
 import { Button } from '@/components/ui/Button'
@@ -64,6 +67,8 @@ type Tab = (typeof TABS)[number]
 const ENGINE_TABS: Tab[] = ['engine', 'files']
 /** Onglets sans objet pour une instance Horizon — voir `tabs` plus bas. */
 const HORIZON_HIDDEN_TABS: Tab[] = ['java', 'compat', 'repair', 'share']
+/** Ce qui se règle sur une instance du cloud (voir `cloudEntry`). */
+const CLOUD_TABS: Tab[] = ['general', 'game']
 
 export function InstanceSettingsModal({
   instance,
@@ -75,8 +80,15 @@ export function InstanceSettingsModal({
   onDuplicateAs,
   onDelete,
   initialTab,
+  cloudEntry,
 }: {
   instance: Instance
+  /** Une instance qui n'est que dans le cloud (`lib/cloudInstance.ts`) : la
+   *  même fenêtre, avec ce qui se règle à distance — l'instance (supprimée du
+   *  cloud par `onDelete`) et ses réglages du jeu. Le reste (fenêtre, Java,
+   *  icône, favori…) vit dans la base de l'appareil qui l'a, pas dans le
+   *  cloud : rien à régler d'ici. */
+  cloudEntry?: SyncInstance
   versions: string[]
   /** Onglet ouvert d'emblée. Posé par un écran qui sait où il envoie — la
    *  modale de plantage pour un problème de Java, par exemple. */
@@ -175,8 +187,9 @@ export function InstanceSettingsModal({
       // Le moteur de l'APK : ses réglages et ses fichiers, pour Horizon dans
       // l'appli Android seulement. Là, la fenêtre n'a pas de sens (le jeu
       // prend l'écran).
-      .filter((item) => (phoneEngine ? item.id !== 'window' : !ENGINE_TABS.includes(item.id))),
-    [t, isHorizon, phoneEngine],
+      .filter((item) => (phoneEngine ? item.id !== 'window' : !ENGINE_TABS.includes(item.id)))
+      .filter((item) => !cloudEntry || CLOUD_TABS.includes(item.id)),
+    [t, isHorizon, phoneEngine, cloudEntry],
   )
 
   // Un onglet retiré (instance passée sur Horizon pendant que la fenêtre est
@@ -311,7 +324,13 @@ export function InstanceSettingsModal({
           )}
 
           <div className={`min-h-0 flex-1 overflow-y-auto overscroll-contain ${mobile ? (sectionOpen ? 'px-5 py-5' : 'hidden') : 'px-6 py-5'}`}>
-            {tab === 'general' && (
+            {cloudEntry && tab === 'general' && (
+              <CloudGeneralTab entry={cloudEntry} onDelete={() => onDelete(instance.id)} />
+            )}
+
+            {cloudEntry && tab === 'game' && <RemoteSettingsEditor entry={cloudEntry} />}
+
+            {!cloudEntry && tab === 'general' && (
               <div className="flex flex-col gap-5">
                 {/* Le nom et l'icône côte à côte : ce sont les deux faces de
                     la même chose — comment l'instance se reconnaît dans la
@@ -462,7 +481,7 @@ export function InstanceSettingsModal({
 
             {tab === 'window' && <WindowTab instance={instance} onUpdate={onUpdate} />}
 
-            {tab === 'game' && <GameSettings instance={instance} />}
+            {!cloudEntry && tab === 'game' && <GameSettings instance={instance} />}
 
             {tab === 'engine' && <HorizonGameTab instance={instance} />}
 
@@ -1984,6 +2003,39 @@ function DeleteButton({ onConfirm }: { onConfirm: () => void }) {
       >
         {t('common.delete')}
       </button>
+    </div>
+  )
+}
+
+/**
+ * L'onglet Général d'une instance du cloud : ce qu'elle est (nom, version,
+ * plateforme, où elle vit, sa place dans le cloud) et le seul geste qui se
+ * fait d'ici sur l'instance elle-même, la retirer du cloud. Le nom et la
+ * version se changent sur l'appareil qui l'a : le cloud les reprend de lui.
+ */
+function CloudGeneralTab({ entry, onDelete }: { entry: SyncInstance; onDelete: () => void }) {
+  const t = useT()
+  const where = isPhoneOnly(entry) ? t('sync.remote.onPhone') : isDesktopOnly(entry) ? t('sync.remote.onPc') : t('sync.detailOnlyElsewhere')
+  const platforms = (entry.platforms ?? []).filter(Boolean).map(platformLabel).join(', ')
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-2.5">
+        <Line label={t('instancesPage.name')}>{entry.instance_name}</Line>
+        <Line label={t('instancesPage.platform')}>{entry.loader}</Line>
+        <Line label={t('instancesPage.gameVersion')}>{entry.mc_version}</Line>
+        <Line label={t('sync.mobile.notOnPhone')}>{platforms ? `${where} · ${platforms}` : where}</Line>
+        <Line label={t('sync.mobile.cloudSection')}>
+          {formatBytes(entry.total_bytes)} · {t('sync.fileCount', { count: entry.file_count })}
+        </Line>
+      </div>
+
+      <Separator />
+
+      <Row
+        title={t('sync.deleteCloudBackup')}
+        desc={t('sync.mobile.deleteCloudHint')}
+        action={<DeleteButton onConfirm={onDelete} />}
+      />
     </div>
   )
 }

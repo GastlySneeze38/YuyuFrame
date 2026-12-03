@@ -485,6 +485,9 @@ export interface ReferencedMod {
   automatic: boolean
   /** Où le télécharger à la main. */
   page_url: string | null
+  /** Empreinte du fichier (vide pour un pack en dossier). Absente des
+   *  launchers d'avant le 2026-12-03. */
+  sha1?: string
 }
 
 /** Un fichier de config stocké (`chunks` toujours vide, gardé pour la forme). */

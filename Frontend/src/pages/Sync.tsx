@@ -9,7 +9,7 @@ import { SkinFace } from '@/components/ui/SkinFace'
 import { formatBytes } from '@/lib/format'
 import { loaderColor } from '@/lib/loader'
 import { openExternal } from '@/lib/openExternal'
-import { installCloudInstance, isPhoneOnly, platformLabel, rowState, WARN, type RowState } from '@/lib/syncShared'
+import { installCloudInstance, installableOnPc, isPhoneOnly, platformLabel, rowState, WARN, type RowState } from '@/lib/syncShared'
 import { RemoteSettingsModal } from '@/components/sync/RemoteSettingsModal'
 import { PremiumGate } from '@/components/ui/PremiumGate'
 import { InstanceIcon } from '@/components/instances/InstanceIcon'
@@ -961,16 +961,26 @@ function CloudDetail({ entry, onRestore, onForget }: {
       />
       {phone && <p className="-mt-2 text-[12px] text-txt-secondary">{t('sync.remote.phoneHint')}</p>}
       <div className="flex items-center gap-4">
-        {/* Une instance de téléphone ne se lance pas sur PC : on règle à
-            distance. Celle d'un autre PC s'installe ici. */}
+        {/* Ses réglages se modifient toujours à distance, sans rien
+            installer. Celle d'un autre PC peut en plus s'installer ici ;
+            celle d'un téléphone ne se lance pas sur PC. */}
         <button
-          onClick={() => (phone ? setEditing(true) : run('restore'))}
+          onClick={() => setEditing(true)}
           disabled={busy !== null}
           className="flex h-9 items-center gap-2 rounded-lg bg-[rgb(var(--paid))] px-4 text-[12px] font-bold text-black transition-[transform,filter] duration-150 ease-out hover:brightness-110 active:scale-[0.97] disabled:opacity-60"
         >
-          {busy === 'restore' && <ButtonSpinner size={13} color="black" trackColor="rgba(0,0,0,0.15)" />}
-          {phone ? t('sync.remote.editSettings') : t('sync.remote.install')}
+          {t('sync.remote.editSettings')}
         </button>
+        {installableOnPc(entry) && (
+          <button
+            onClick={() => run('restore')}
+            disabled={busy !== null}
+            className="flex h-9 items-center gap-2 rounded-lg border border-[rgb(var(--paid)/0.5)] px-4 text-[12px] font-bold text-[rgb(var(--paid))] transition-[transform,background-color] duration-150 ease-out hover:bg-[rgb(var(--paid)/0.1)] active:scale-[0.97] disabled:opacity-60"
+          >
+            {busy === 'restore' && <ButtonSpinner size={13} />}
+            {t('sync.remote.install')}
+          </button>
+        )}
         <button
           onClick={() => run('forget')}
           disabled={busy !== null}

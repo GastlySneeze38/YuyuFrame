@@ -3,7 +3,7 @@ import { useT } from '@/i18n'
 import { useStorePick } from '@/stores/useStore'
 import { useSyncState } from '@/stores/useSyncState'
 import { showApiError, showNotice } from '@/stores/useErrorToast'
-import { installCloudInstance, isPhoneOnly } from '@/lib/syncShared'
+import { installCloudInstance, installableOnPc, isPhoneOnly } from '@/lib/syncShared'
 import { loaderColor } from '@/lib/loader'
 import { ButtonSpinner } from '@/components/ui/ButtonSpinner'
 import { useSyncAccess, CloudGlyph } from './SyncMark'
@@ -15,11 +15,11 @@ import type { SyncInstance } from '@/types'
  * instances de ce PC (2026-11-29). Grisées : elles ne sont pas là. Au survol,
  * ce qu'on peut en faire d'ici :
  *
- * - une instance d'un autre PC s'**installe** sur celui-ci (sa config arrive,
- *   les mods se retéléchargent) ;
- * - une instance de **téléphone** ne se lance pas sur PC : on ne peut que
- *   **modifier ses réglages**, que le téléphone prendra à sa prochaine
- *   synchronisation.
+ * - toujours, **modifier ses réglages** sans rien installer : l'appareil qui
+ *   l'a les prend aussitôt (flux temps réel) ou à sa prochaine synchro ;
+ * - une instance d'un autre PC peut en plus s'**installer** ici (sa config
+ *   arrive, les mods se retéléchargent) ; une instance de **téléphone** ne se
+ *   lance pas sur PC, elle ne s'installe pas.
  */
 export function RemoteInstanceCards({ onInstalled, layout = 'list' }: {
   onInstalled?: (id: string) => void
@@ -81,15 +81,16 @@ export function RemoteInstanceCards({ onInstalled, layout = 'list' }: {
               </div>
               {/* Au survol, ce qu'on peut en faire d'ici. */}
               <div className="absolute inset-0 flex items-center justify-center gap-2 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
-                {phone ? (
-                  <button
-                    onClick={() => setEditing(entry)}
-                    title={t('sync.remote.phoneHint')}
-                    className="flex h-8 items-center gap-1.5 rounded-lg bg-white/[0.12] px-3 text-[12px] font-bold text-white transition-[transform,background-color] duration-150 hover:bg-white/[0.18] active:scale-[0.97]"
-                  >
-                    {t('sync.remote.editSettings')}
-                  </button>
-                ) : (
+                {/* Les réglages se modifient toujours, sans rien installer ;
+                    une instance de téléphone ne s'installe pas sur PC. */}
+                <button
+                  onClick={() => setEditing(entry)}
+                  title={phone ? t('sync.remote.phoneHint') : undefined}
+                  className="flex h-8 items-center gap-1.5 rounded-lg bg-white/[0.12] px-3 text-[12px] font-bold text-white transition-[transform,background-color] duration-150 hover:bg-white/[0.18] active:scale-[0.97]"
+                >
+                  {t('sync.remote.editSettings')}
+                </button>
+                {installableOnPc(entry) && (
                   <button
                     onClick={() => install(entry)}
                     disabled={busy !== null}

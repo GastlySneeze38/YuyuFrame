@@ -356,7 +356,18 @@ export async function updateModsForNewVersion(
         }
         const newMod = await api.mods.install(instanceId, file.url, file.filename)
         if (newMod.name !== mod.name) {
-          await api.mods.delete(instanceId, mod.name).catch(() => {})
+          // L'ancienne version qui ne part pas : la nouvelle repart aussi,
+          // plutôt que de laisser les deux (erreur avalée avant).
+          try {
+            await api.mods.delete(instanceId, mod.name)
+          } catch {
+            await api.mods.delete(instanceId, newMod.name).catch(() => {})
+            continue
+          }
+          // Un mod désactivé le reste une fois mis à jour : la nouvelle
+          // version arrive active (`x.jar`) et aurait réveillé un mod que
+          // l'utilisateur avait coupé.
+          if (!mod.enabled) await api.mods.toggle(instanceId, newMod.name).catch(() => {})
         }
       } catch {
         // Erreur inattendue → désactiver par sécurité

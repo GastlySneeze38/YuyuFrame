@@ -733,6 +733,9 @@ pub async fn modpack_install(app: tauri::AppHandle, input: ModpackInstallInput) 
     // Un modpack Modrinth ou CurseForge est fait pour le jeu Java (ceux
     // d'Horizon, `.hpack`, passent par `horizon_content_install`).
     crate::security::phone::desktop_only("Les modpacks Java (Modrinth, CurseForge) ne s'installent que sur PC.")?;
+    // Mettre le pack à jour remplace ses mods : en jeu, les anciens jars sont
+    // tenus ouverts et resteraient à côté des nouveaux.
+    crate::instances::mods::ensure_not_running(&app, &input.instance_id).await?;
     let bytes = download_mrpack(&input.file_url).await?;
     install_pack(
         &app, &input.instance_id, bytes,
@@ -1109,7 +1112,8 @@ async fn install_pack(
 /// côté lors d'un conflit, puis supprime les fichiers de métadonnées.
 /// Le contenu supplémentaire jamais entré en conflit n'est pas touché.
 #[tauri::command]
-pub async fn modpack_remove(instance_id: String) -> Result<(), String> {
+pub async fn modpack_remove(app: tauri::AppHandle, instance_id: String) -> Result<(), String> {
+    crate::instances::mods::ensure_not_running(&app, &instance_id).await?;
     let dir = instance_dir(&instance_id);
     let path = dir.join("modpack.json");
     if path.exists() {

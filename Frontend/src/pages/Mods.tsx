@@ -6,7 +6,7 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { listen } from '@tauri-apps/api/event'
 import { api } from '@/api/client'
 import type { ModConflict } from '@/api/client'
-import { useStorePick } from '@/stores/useStore'
+import { useStore, useStorePick } from '@/stores/useStore'
 import { formatBytes } from '@/lib/format'
 import type { Instance, Mod, ModInstallProgress, ModpackInstallProgress, ModpackMeta } from '@/types'
 import { searchModrinthModpacks, resolveModpackFile, type ModpackHit, type ResolvedModpackFile } from '@/lib/modrinthModpacks'
@@ -101,6 +101,18 @@ export function ModsContent({ instance, initialTab }: {
   const instanceId = instance.id
   const mcVersion = instance.mc_version
   const loader = instance.loader
+  // Une partie tourne sur l'instance : le jeu garde ses jars ouverts, Windows
+  // refuse de les retirer, et une mise à jour laissait l'ancienne version à
+  // côté de la nouvelle. Aucun geste sur les mods tant qu'elle tourne (le
+  // Rust refuse aussi, `instances::mods::ensure_not_running`). Les clés de
+  // partie `<id>~2` comptent (deuxième partie sur la même instance).
+  const running = useStore((s) => s.runningInstances.some((r) => r.split('~')[0] === instance.id))
+  const runningRef = useRef(running)
+  runningRef.current = running
+  /** Lève une erreur lisible si une partie tourne : à appeler dans le `try`. */
+  const assertNotRunning = useCallback(() => {
+    if (runningRef.current) throw new Error(t('mods.closeGameFirst'))
+  }, [t])
   // Vanilla et Horizon : aucun chargeur de mods Java. Les packs de ressources
   // et les shaders restent : Horizon lit aussi les shaders (vérifié en jeu).
   const isPlugin = !isModLoader(loader)
@@ -838,13 +850,15 @@ export function ModsContent({ instance, initialTab }: {
 
   const handleToggle = useCallback(async (mod: Mod) => {
     try {
+      assertNotRunning()
       const updated = await api.mods.toggle(instanceId, mod.name)
       setMods((prev) => prev.map((m) => m.name === mod.name ? updated : m))
     } catch (e) { showError(e) }
-  }, [instanceId])
+  }, [instanceId, assertNotRunning])
 
   const handleDelete = useCallback(async (name: string) => {
     try {
+      assertNotRunning()
       await api.mods.delete(instanceId, name)
       setMods((prev) => prev.filter((m) => m.name !== name))
       delete _modrinthCache[instanceId]
@@ -868,18 +882,34 @@ export function ModsContent({ instance, initialTab }: {
         return rest
       })
     } catch (e) { showError(e) }
+  }, [instanceId, assertNotRunning])
+
+  /** Retire l'ancienne version une fois la nouvelle posée. Si le retrait
+   *  échoue, la nouvelle repart et l'erreur remonte : l'erreur était avalée
+   *  (`.catch(() => {})`), et l'instance gardait les deux versions. */
+  const replaceOld = useCallback(async (newName: string, oldName: string) => {
+    try {
+      await api.mods.delete(instanceId, oldName)
+    } catch (e) {
+      await api.mods.delete(instanceId, newName).catch(() => {})
+      throw e
+    }
   }, [instanceId])
 
   const handleUpdateMod = useCallback(async (update: ModUpdate) => {
     setUpdatingMods((prev) => new Set([...prev, update.mod.sha1]))
     try {
+      assertNotRunning()
       // `mods_install` (Modrinth) et `curseforge_mod_install` n'autorisent chacun que le
       // domaine CDN de leur propre source côté Rust — il faut appeler la bonne commande.
-      const newMod = update.source === 'curseforge'
+      let newMod = update.source === 'curseforge'
         ? await api.mods.installCurseforge(instanceId, update.fileUrl, update.filename)
         : await api.mods.install(instanceId, update.fileUrl, update.filename)
       if (newMod.name !== update.mod.name) {
-        await api.mods.delete(instanceId, update.mod.name).catch(() => {})
+        await replaceOld(newMod.name, update.mod.name)
+        // Un mod désactivé le reste une fois mis à jour : la nouvelle version
+        // arrive active (`x.jar`) et réveillait un mod coupé exprès.
+        if (!update.mod.enabled) newMod = await api.mods.toggle(instanceId, newMod.name)
         setMods((prev) =>
           [...prev.filter((m) => m.name !== update.mod.name), newMod]
             .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()))
@@ -905,7 +935,7 @@ export function ModsContent({ instance, initialTab }: {
     finally {
       setUpdatingMods((prev) => { const s = new Set(prev); s.delete(update.mod.sha1); return s })
     }
-  }, [instanceId, modpackMeta, mergeVersions])
+  }, [instanceId, modpackMeta, mergeVersions, assertNotRunning, replaceOld])
 
   // Mises à jour Modrinth + CurseForge fusionnées dans une seule liste — le
   // mécanisme d'installation (`api.mods.install`) est source-agnostique, donc
@@ -930,6 +960,11 @@ export function ModsContent({ instance, initialTab }: {
 
   const handleUpdateAll = async () => {
     if (updatingAll) return
+    // Une erreur une fois, pas une par mod.
+    if (runningRef.current) {
+      showError(new Error(t('mods.closeGameFirst')))
+      return
+    }
     setUpdatingAll(true)
     const pending = allUpdates.filter((u) => u.blockedBy.length === 0 && !isPackMod(u.mod.name))
     for (const update of pending) await handleUpdateMod(update)
@@ -1069,6 +1104,7 @@ export function ModsContent({ instance, initialTab }: {
       setInstallProgress({ percent, label })
     })
     try {
+      assertNotRunning()
       const version = await fetchLatestVersion(hit.slug, mcVersion, loader)
       if (!version) throw new Error(t('mods.noCompatibleVersion'))
       const file = version.files.find((f) => f.primary) ?? version.files[0]
@@ -1102,6 +1138,7 @@ export function ModsContent({ instance, initialTab }: {
       setCfInstallProgress({ percent, label })
     })
     try {
+      assertNotRunning()
       const files = await fetchCurseforgeFiles(hit.id, mcVersion)
       const file = findFileForLoader(files, loader)
       if (!file?.downloadUrl) throw new Error(t('mods.noFileAvailable'))
@@ -1135,10 +1172,11 @@ export function ModsContent({ instance, initialTab }: {
   /// jar existant du même projet Modrinth s'il y en a un (permet de changer de version,
   /// contrairement à `handleInstall` qui refuse les mods déjà installés).
   const handleInstallVersion = async (hit: ModrinthHit, file: { url: string; filename: string }) => {
+    assertNotRunning()
     const existing = installedByProject[hit.project_id]
     const newMod = await api.mods.install(instanceId, file.url, file.filename)
     if (existing && existing.name !== newMod.name) {
-      await api.mods.delete(instanceId, existing.name).catch(() => {})
+      await replaceOld(newMod.name, existing.name)
     }
     setMods((prev) => {
       const withoutOld = existing ? prev.filter((m) => m.name !== existing.name) : prev
@@ -1153,10 +1191,11 @@ export function ModsContent({ instance, initialTab }: {
   /// CurseForge de `handleInstallVersion` (Modrinth) : remplace le jar existant du même
   /// mod s'il y en a un, ce qui permet de changer de version.
   const handleInstallCfVersion = async (hit: CurseforgeHit, file: { url: string; filename: string }) => {
+    assertNotRunning()
     const existing = mods.find((m) => cfModIdByName[m.name] === hit.id)
     const newMod = await api.mods.installCurseforge(instanceId, file.url, file.filename)
     if (existing && existing.name !== newMod.name) {
-      await api.mods.delete(instanceId, existing.name).catch(() => {})
+      await replaceOld(newMod.name, existing.name)
     }
     const withoutOld = existing ? mods.filter((m) => m.name !== existing.name) : mods
     const updatedMods = [...withoutOld.filter((m) => m.name !== newMod.name), newMod]

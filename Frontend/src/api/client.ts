@@ -1,5 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { thenProfileSync } from '@/lib/profileSyncBus'
+import { cloudSyncId, modrinthVersionOf, packFolder } from '@/lib/cloudInstance'
+import { t } from '@/i18n'
 import type { SupportCategory, TicketDetail, TicketSummary } from '@/types/support'
 import type { ApiReceivedInvite, DiscordLink, FriendEvent, FriendList, FriendSettings, LookupResult, MyProfile, MyStatus, MyStatusKind, ProfileLibrary, PublicProfile, ReportReason, RequestSent } from '@/types/friends'
 import type { AdventOpened, AdventStateResponse } from '@/types/advent'
@@ -425,6 +427,50 @@ function jvmInvokeArgs(jvm?: JvmFormValues) {
     jvmArgsMode: jvm.argsMode,
   }
 }
+
+// ── Instances du cloud (`lib/cloudInstance.ts`) ──────────────────────────────
+// L'écran d'une instance montre aussi une instance qui n'est que dans le
+// cloud (identifiant `cloud:<id>`) : ce qu'il demande au disque part ici vers
+// la liste et les réglages du cloud.
+
+function cloudRefusal(): Error {
+  return new Error(t('sync.mobile.cloudUnsupported'))
+}
+
+function cloudRefs(syncId: number, folders: string[]): Promise<ReferencedMod[]> {
+  return invoke<ReferencedMod[]>('sync_referenced_mods', { syncId }).then((refs) => refs.filter((r) => folders.includes(r.folder)))
+}
+
+function cloudMod(r: ReferencedMod): Mod {
+  return { name: r.file, size: r.size, enabled: r.enabled, sha1: r.sha1 ?? '' }
+}
+
+function cloudPack(r: ReferencedMod, kind: PackKind): PackInfo {
+  return { name: r.file, size: r.size, kind, sha1: r.sha1 ?? '' }
+}
+
+/** Ajoute à la liste du cloud le fichier Modrinth donné par son adresse. */
+async function cloudAdd(syncId: number, url: string, filename: string): Promise<ReferencedMod> {
+  const versionId = modrinthVersionOf(url)
+  if (!versionId) throw cloudRefusal()
+  const file = await invoke<string>('sync_remote_add_mod', { syncId, versionId, filename })
+  const added = (await invoke<ReferencedMod[]>('sync_referenced_mods', { syncId })).find((r) => r.file === file)
+  if (!added) throw cloudRefusal()
+  return added
+}
+
+async function cloudOptions(syncId: number, path: string): Promise<McOption[]> {
+  const settings = await invoke<RemoteSettings>('sync_remote_settings', { syncId })
+  return (settings.files.find((f) => f.path === path)?.entries ?? []).map(([key, value]) => ({ key, value }))
+}
+
+async function cloudWriteOptions(syncId: number, path: string, changes: McOption[]): Promise<McOption[]> {
+  await invoke<void>('sync_remote_settings_set', { syncId, path, changes: Object.fromEntries(changes.map((c) => [c.key, c.value])) })
+  return cloudOptions(syncId, path)
+}
+
+/** Les options du client intégré, rangées à part dans le bloc (`sync::config::CLIENT_OPTIONS`). */
+const CLOUD_CLIENT_OPTIONS = '@client.properties'
 
 export const api = {
   versions: {
@@ -1109,41 +1155,71 @@ export const api = {
     openFolder: (path: string) => invoke<void>('open_folder', { path }),
   },
 
+  // Une instance du cloud (`cloud:<id>`) : la liste et les gestes passent par
+  // le cloud (voir plus haut), rien ne touche au disque.
   mods: {
-    list: (instanceId: string) => invoke<Mod[]>('mods_list', { instanceId }),
-    toggle: (instanceId: string, name: string) =>
-      invoke<Mod>('mods_toggle', { instanceId, name }),
-    delete: (instanceId: string, name: string) =>
-      invoke<void>('mods_delete', { instanceId, name }),
-    install: (instanceId: string, url: string, filename: string) =>
-      invoke<Mod>('mods_install', { instanceId, url, filename }),
-    installCurseforge: (instanceId: string, url: string, filename: string) =>
-      invoke<Mod>('curseforge_mod_install', { instanceId, url, filename }),
+    list: (instanceId: string) => {
+      const syncId = cloudSyncId(instanceId)
+      if (syncId !== null) return cloudRefs(syncId, ['mods']).then((refs) => refs.map(cloudMod))
+      return invoke<Mod[]>('mods_list', { instanceId })
+    },
+    toggle: (instanceId: string, name: string) => {
+      const syncId = cloudSyncId(instanceId)
+      if (syncId !== null) return invoke<ReferencedMod>('sync_remote_toggle', { syncId, key: `mods/${name}` }).then(cloudMod)
+      return invoke<Mod>('mods_toggle', { instanceId, name })
+    },
+    delete: (instanceId: string, name: string) => {
+      const syncId = cloudSyncId(instanceId)
+      if (syncId !== null) return invoke<void>('sync_remote_remove_mod', { syncId, key: `mods/${name}` })
+      return invoke<void>('mods_delete', { instanceId, name })
+    },
+    install: (instanceId: string, url: string, filename: string) => {
+      const syncId = cloudSyncId(instanceId)
+      if (syncId !== null) return cloudAdd(syncId, url, filename).then(cloudMod)
+      return invoke<Mod>('mods_install', { instanceId, url, filename })
+    },
+    installCurseforge: (instanceId: string, url: string, filename: string) => {
+      // Une référence CurseForge du cloud demande l'identifiant du projet,
+      // que l'adresse du fichier ne donne pas.
+      if (cloudSyncId(instanceId) !== null) return Promise.reject(cloudRefusal())
+      return invoke<Mod>('curseforge_mod_install', { instanceId, url, filename })
+    },
 
     upload: async (instanceId: string, file: File): Promise<Mod> => {
+      if (cloudSyncId(instanceId) !== null) throw cloudRefusal()
       const data = Array.from(new Uint8Array(await file.arrayBuffer()))
       return invoke<Mod>('mods_upload', { instanceId, filename: file.name, data })
     },
 
     importPaths: (instanceId: string, paths: string[]) =>
-      invoke<ImportResult>('mods_import_paths', { instanceId, paths }),
+      cloudSyncId(instanceId) !== null
+        ? Promise.reject(cloudRefusal())
+        : invoke<ImportResult>('mods_import_paths', { instanceId, paths }),
 
+    /** L'icône lue dans le jar ; absente pour une instance du cloud (pas de
+     *  jar ici), l'écran prend alors celle de Modrinth. */
     icon: (instanceId: string, name: string) =>
-      invoke<string>('mod_icon', { instanceId, name }),
+      cloudSyncId(instanceId) !== null
+        ? Promise.reject(cloudRefusal())
+        : invoke<string>('mod_icon', { instanceId, name }),
 
     checkUpdateSafety: (
       instanceId: string,
       mcVersion: string,
       loader: string,
       candidates: Array<{ name: string; newVersion: string }>,
-    ) => invoke<Array<{ name: string; safe: boolean; blockedBy: string[] }>>(
-      'mods_check_update_safety', { instanceId, mcVersion, loader, candidates },
-    ),
+    ) => cloudSyncId(instanceId) !== null
+      ? Promise.resolve([] as Array<{ name: string; safe: boolean; blockedBy: string[] }>)
+      : invoke<Array<{ name: string; safe: boolean; blockedBy: string[] }>>(
+        'mods_check_update_safety', { instanceId, mcVersion, loader, candidates },
+      ),
 
     /** Incompatibilités déjà présentes entre les mods installés, dans les
      *  deux sens (`depends` hors plage et `breaks` déclarés). */
     checkConflicts: (instanceId: string, mcVersion: string, loader: string) =>
-      invoke<ModConflict[]>('mods_check_conflicts', { instanceId, mcVersion, loader }),
+      cloudSyncId(instanceId) !== null
+        ? Promise.resolve([] as ModConflict[])
+        : invoke<ModConflict[]>('mods_check_conflicts', { instanceId, mcVersion, loader }),
 
     searchAdvanced: (input: ModrinthAdvancedSearchInput) =>
       invoke<ModrinthSearchResponse>('mods_search_advanced', { input }),
@@ -1154,17 +1230,30 @@ export const api = {
    *  pour les ressources, configuration du mod de shaders pour les shaders),
    *  pas un renommage de fichier. */
   packs: {
-    list: (instanceId: string, kind: PackKind) =>
-      invoke<PackInfo[]>('packs_list', { instanceId, kind }),
+    list: (instanceId: string, kind: PackKind) => {
+      const syncId = cloudSyncId(instanceId)
+      if (syncId !== null) return cloudRefs(syncId, [packFolder(kind)]).then((refs) => refs.map((r) => cloudPack(r, kind)))
+      return invoke<PackInfo[]>('packs_list', { instanceId, kind })
+    },
     /** Vignette `pack.png` en data URI, `null` si le pack n'en a pas. */
     icon: (instanceId: string, kind: PackKind, name: string) =>
-      invoke<string | null>('packs_icon', { instanceId, kind, name }),
-    install: (instanceId: string, kind: PackKind, url: string, filename: string) =>
-      invoke<PackInfo>('packs_install', { instanceId, kind, url, filename }),
-    delete: (instanceId: string, kind: PackKind, name: string) =>
-      invoke<void>('packs_delete', { instanceId, kind, name }),
+      cloudSyncId(instanceId) !== null
+        ? Promise.resolve(null)
+        : invoke<string | null>('packs_icon', { instanceId, kind, name }),
+    install: (instanceId: string, kind: PackKind, url: string, filename: string) => {
+      const syncId = cloudSyncId(instanceId)
+      if (syncId !== null) return cloudAdd(syncId, url, filename).then((r) => cloudPack(r, kind))
+      return invoke<PackInfo>('packs_install', { instanceId, kind, url, filename })
+    },
+    delete: (instanceId: string, kind: PackKind, name: string) => {
+      const syncId = cloudSyncId(instanceId)
+      if (syncId !== null) return invoke<void>('sync_remote_remove_mod', { syncId, key: `${packFolder(kind)}/${name}` })
+      return invoke<void>('packs_delete', { instanceId, kind, name })
+    },
     importPaths: (instanceId: string, kind: PackKind, paths: string[]) =>
-      invoke<PackInfo[]>('packs_import_paths', { instanceId, kind, paths }),
+      cloudSyncId(instanceId) !== null
+        ? Promise.reject(cloudRefusal())
+        : invoke<PackInfo[]>('packs_import_paths', { instanceId, kind, paths }),
   },
 
   /** Horizon : registre `horizon-mods`, contenu installé, mods natifs
@@ -1173,30 +1262,76 @@ export const api = {
   horizon: {
     registry: (loaderVersion: string) =>
       invoke<HorizonRegistry>('horizon_registry', { loaderVersion }),
-    installed: (instanceId: string, loaderVersion: string) =>
-      invoke<HorizonInstalled[]>('horizon_content_list', { instanceId, loaderVersion }),
+    // Une instance Horizon du cloud : ses mods se lisent et se retirent dans
+    // la liste du cloud. Les activer passe par `horizon-mods.txt` et les
+    // ajouter par le registre (empreinte SHA-256, pas SHA-1) : pas à distance.
+    installed: (instanceId: string, loaderVersion: string) => {
+      const syncId = cloudSyncId(instanceId)
+      if (syncId !== null) {
+        return cloudRefs(syncId, ['horizon-mods', 'horizon-native-mods', 'shaderpacks']).then((refs) => refs
+          .filter((r) => r.folder !== 'shaderpacks' || /\.hshader(\.disabled)?$/i.test(r.file))
+          .map((r): HorizonInstalled => ({
+            file: r.file,
+            kind: r.folder === 'horizon-native-mods' ? 'native-mod' : r.folder === 'shaderpacks' ? 'shader' : 'mod',
+            id: r.project_id,
+            name: r.file.replace(/\.(hmod|hshader)(\.disabled)?$/i, ''),
+            version: '',
+            enabled: r.enabled,
+            size: r.size,
+            icon: null,
+            project: r.project_id || null,
+            update: null,
+            revoked: null,
+            made_for: null,
+            changes_game: false,
+          })))
+      }
+      return invoke<HorizonInstalled[]>('horizon_content_list', { instanceId, loaderVersion })
+    },
     /** `world` : le dossier du monde, pour un pack de données. */
     install: (instanceId: string, projectId: string, loaderVersion: string, version?: string, replace?: string, world?: string) =>
-      invoke<string[]>('horizon_content_install', { instanceId, projectId, version, loaderVersion, replace, world }),
-    worlds: (instanceId: string) => invoke<HorizonWorld[]>('horizon_worlds', { instanceId }),
-    datapacks: (instanceId: string) => invoke<HorizonDataPack[]>('horizon_datapacks', { instanceId }),
+      cloudSyncId(instanceId) !== null
+        ? Promise.reject(cloudRefusal())
+        : invoke<string[]>('horizon_content_install', { instanceId, projectId, version, loaderVersion, replace, world }),
+    worlds: (instanceId: string) =>
+      cloudSyncId(instanceId) !== null ? Promise.resolve([] as HorizonWorld[]) : invoke<HorizonWorld[]>('horizon_worlds', { instanceId }),
+    datapacks: (instanceId: string) =>
+      cloudSyncId(instanceId) !== null ? Promise.resolve([] as HorizonDataPack[]) : invoke<HorizonDataPack[]>('horizon_datapacks', { instanceId }),
     datapackToggle: (instanceId: string, world: string, file: string, enabled: boolean) =>
       invoke<void>('horizon_datapack_toggle', { instanceId, world, file, enabled }),
     datapackRemove: (instanceId: string, world: string, file: string) =>
       invoke<void>('horizon_datapack_delete', { instanceId, world, file }),
-    modpacks: (instanceId: string) => invoke<HorizonInstalledPack[]>('horizon_modpack_list', { instanceId }),
+    modpacks: (instanceId: string) =>
+      cloudSyncId(instanceId) !== null
+        ? Promise.resolve([] as HorizonInstalledPack[])
+        : invoke<HorizonInstalledPack[]>('horizon_modpack_list', { instanceId }),
     modpackRemove: (instanceId: string, packId: string) =>
       invoke<void>('horizon_modpack_remove', { instanceId, packId }),
     toggle: (instanceId: string, file: string, enabled: boolean, loaderVersion: string) =>
-      invoke<void>('horizon_content_toggle', { instanceId, file, enabled, loaderVersion }),
-    remove: (instanceId: string, file: string) =>
-      invoke<void>('horizon_content_delete', { instanceId, file }),
+      cloudSyncId(instanceId) !== null
+        ? Promise.reject(cloudRefusal())
+        : invoke<void>('horizon_content_toggle', { instanceId, file, enabled, loaderVersion }),
+    remove: (instanceId: string, file: string) => {
+      const syncId = cloudSyncId(instanceId)
+      if (syncId !== null) {
+        return cloudRefs(syncId, ['horizon-mods', 'horizon-native-mods', 'shaderpacks']).then((refs) => {
+          const r = refs.find((x) => x.file === file)
+          return r ? invoke<void>('sync_remote_remove_mod', { syncId, key: `${r.folder}/${r.file}` }) : undefined
+        })
+      }
+      return invoke<void>('horizon_content_delete', { instanceId, file })
+    },
     pickShader: (instanceId: string, file: string | null) =>
-      invoke<void>('horizon_shader_pick', { instanceId, file }),
+      cloudSyncId(instanceId) !== null
+        ? Promise.reject(cloudRefusal())
+        : invoke<void>('horizon_shader_pick', { instanceId, file }),
     nativeStatus: () => invoke<HorizonNativeStatus>('horizon_native_status'),
     nativeAllow: (allow: boolean) => invoke<void>('horizon_native_allow', { allow }),
     nativePrefetch: (loaderVersion: string) => invoke<void>('horizon_native_prefetch', { loaderVersion }),
-    nativeReport: (instanceId: string) => invoke<HorizonNativeReport | null>('horizon_native_report', { instanceId }),
+    nativeReport: (instanceId: string) =>
+      cloudSyncId(instanceId) !== null
+        ? Promise.resolve(null)
+        : invoke<HorizonNativeReport | null>('horizon_native_report', { instanceId }),
     nativeClear: () => invoke<void>('horizon_native_clear'),
     /** Les fichiers du jeu préparés sur PC et emportés sur iPhone
      *  (`horizon/transfer.rs`) : l'export n'existe que sur ordinateur, l'état
@@ -1247,9 +1382,16 @@ export const api = {
    *  n'a jamais été lancé — c'est Minecraft qui crée le fichier. `write`
    *  n'applique que les clés fournies et rend le fichier relu. */
   mcOptions: {
-    read: (instanceId: string) => invoke<McOption[]>('mc_options_read', { instanceId }),
-    write: (instanceId: string, changes: McOption[]) =>
-      invoke<McOption[]>('mc_options_write', { instanceId, changes }),
+    read: (instanceId: string) => {
+      const syncId = cloudSyncId(instanceId)
+      if (syncId !== null) return cloudOptions(syncId, 'options.txt')
+      return invoke<McOption[]>('mc_options_read', { instanceId })
+    },
+    write: (instanceId: string, changes: McOption[]) => {
+      const syncId = cloudSyncId(instanceId)
+      if (syncId !== null) return cloudWriteOptions(syncId, 'options.txt', changes)
+      return invoke<McOption[]>('mc_options_write', { instanceId, changes })
+    },
   },
 
   // Notes de version — la table du site (Contenu → Patch notes du
@@ -1277,9 +1419,16 @@ export const api = {
   // jamais tourné sur cette instance — l'interface affiche alors les valeurs
   // par défaut des modules.
   agentOptions: {
-    read: (instanceId: string) => invoke<McOption[]>('agent_options_read', { instanceId }),
-    write: (instanceId: string, changes: McOption[]) =>
-      invoke<McOption[]>('agent_options_write', { instanceId, changes }),
+    read: (instanceId: string) => {
+      const syncId = cloudSyncId(instanceId)
+      if (syncId !== null) return cloudOptions(syncId, CLOUD_CLIENT_OPTIONS)
+      return invoke<McOption[]>('agent_options_read', { instanceId })
+    },
+    write: (instanceId: string, changes: McOption[]) => {
+      const syncId = cloudSyncId(instanceId)
+      if (syncId !== null) return cloudWriteOptions(syncId, CLOUD_CLIENT_OPTIONS, changes)
+      return invoke<McOption[]>('agent_options_write', { instanceId, changes })
+    },
   },
 
   // Passe par le proxy LauncherAPI (voir Server/LauncherAPI/src/routes/curseforge.rs)
@@ -1307,7 +1456,9 @@ export const api = {
       invoke<unknown>('curseforge_mod_files', { modId, gameVersion }),
     categories: () => invoke<unknown>('curseforge_categories'),
     localFingerprints: (instanceId: string) =>
-      invoke<Array<{ name: string; fingerprint: number }>>('curseforge_local_fingerprints', { instanceId }),
+      cloudSyncId(instanceId) !== null
+        ? Promise.resolve([] as Array<{ name: string; fingerprint: number }>)
+        : invoke<Array<{ name: string; fingerprint: number }>>('curseforge_local_fingerprints', { instanceId }),
     fingerprintMatches: (fingerprints: number[]) =>
       invoke<unknown>('curseforge_fingerprint_matches', { fingerprints }),
   },
@@ -1330,7 +1481,9 @@ export const api = {
       downloads: number
       dateModified: string | null
       categories: string[]
-    }) => invoke<ModpackMeta>('modpack_install', { input }),
+    }) => cloudSyncId(input.instanceId) !== null
+      ? Promise.reject(cloudRefusal())
+      : invoke<ModpackMeta>('modpack_install', { input }),
     installCurseforge: (input: {
       instanceId: string
       fileUrl: string
@@ -1344,13 +1497,21 @@ export const api = {
       downloads: number
       dateModified: string | null
       categories: string[]
-    }) => invoke<ModpackMeta>('modpack_install_curseforge', { input }),
+    }) => cloudSyncId(input.instanceId) !== null
+      ? Promise.reject(cloudRefusal())
+      : invoke<ModpackMeta>('modpack_install_curseforge', { input }),
     installFromPath: (instanceId: string, filePath: string) =>
-      invoke<ModpackImportResult>('modpack_install_from_path', { instanceId, filePath }),
-    getMeta: (instanceId: string) => invoke<ModpackMeta | null>('modpack_get_meta', { instanceId }),
-    remove: (instanceId: string) => invoke<void>('modpack_remove', { instanceId }),
+      cloudSyncId(instanceId) !== null
+        ? Promise.reject(cloudRefusal())
+        : invoke<ModpackImportResult>('modpack_install_from_path', { instanceId, filePath }),
+    getMeta: (instanceId: string) =>
+      cloudSyncId(instanceId) !== null ? Promise.resolve(null) : invoke<ModpackMeta | null>('modpack_get_meta', { instanceId }),
+    remove: (instanceId: string) =>
+      cloudSyncId(instanceId) !== null ? Promise.reject(cloudRefusal()) : invoke<void>('modpack_remove', { instanceId }),
     renameFile: (instanceId: string, oldName: string, newName: string) =>
-      invoke<ModpackMeta | null>('modpack_rename_file', { instanceId, oldName, newName }),
+      cloudSyncId(instanceId) !== null
+        ? Promise.resolve(null)
+        : invoke<ModpackMeta | null>('modpack_rename_file', { instanceId, oldName, newName }),
   },
 
   importSource: {

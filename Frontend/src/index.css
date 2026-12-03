@@ -710,6 +710,15 @@ body {
   --paid-hot: 255 107 99;
   --paid-ease: cubic-bezier(0.23, 1, 0.32, 1);
 }
+/* Une instance qui n'est que dans le cloud, montrée par l'écran d'une
+ * instance ordinaire (`mobile/instances/CloudInstanceScreen.tsx`) : l'accent
+ * passe à l'or de la sync, tout l'écran le suit sans être réécrit. */
+.cloud-instance {
+  --accent: 196 136 52;
+  --accent-hover: 222 165 70;
+  --accent-text: 255 234 196;
+  --glow: 245 200 115;
+}
 .paid-title {
   background: linear-gradient(100deg, rgb(var(--paid-light)), rgb(var(--paid)) 45%, rgb(var(--paid-deep)));
   -webkit-background-clip: text;

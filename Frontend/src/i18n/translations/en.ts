@@ -97,6 +97,7 @@ export const en: TranslationSchema = {
   },
 
   mods: {
+    closeGameFirst: 'Close this instance’s game before changing its mods: it keeps their files open, and an update would leave both versions behind.',
     mobile: {
       installed: 'Installed',
       browse: 'Browse',
@@ -495,6 +496,11 @@ export const en: TranslationSchema = {
       linked: 'Settings shared',
       unlinked: 'Settings no longer shared',
       remoteHint: 'Saved in the cloud: the device that has this instance applies these settings before its next launch.',
+      notOnPhone: 'In the cloud · not on this phone',
+      cloudUnsupported: 'Not possible on a cloud instance: do it on the device that has it.',
+      cloudBanner: 'What you change goes to the cloud, nothing is downloaded here.',
+      deleteCloudHint: 'It leaves the cloud; the instance stays on the device that has it, and goes back up at its next sync if sync is on.',
+      cloudPageHint: 'This instance isn’t on this phone. What you change here goes to the cloud without downloading anything: the device that has it picks it up at its next sync. So you can add mods here that don’t run on a phone.',
       noOptions: 'This instance has no synced settings yet. Launch it once on its device.',
       saveRemote: 'Save ({{count}})',
       savedRemote: 'Settings saved, applied at the next launch',

@@ -97,6 +97,7 @@ export const de: TranslationSchema = {
   },
 
   mods: {
+    closeGameFirst: 'Schließe das Spiel dieser Instanz, bevor du ihre Mods änderst: Es hält ihre Dateien offen, und ein Update würde beide Versionen zurücklassen.',
     mobile: {
       installed: 'Installiert',
       browse: 'Durchsuchen',
@@ -495,6 +496,11 @@ export const de: TranslationSchema = {
       linked: 'Einstellungen geteilt',
       unlinked: 'Einstellungen nicht mehr geteilt',
       remoteHint: 'In der Cloud gespeichert: Das Gerät mit dieser Instanz übernimmt die Einstellungen vor dem nächsten Start.',
+      notOnPhone: 'In der Cloud · nicht auf diesem Handy',
+      cloudUnsupported: 'Bei einer Cloud-Instanz nicht möglich: Mach es auf dem Gerät, das sie hat.',
+      cloudBanner: 'Was du änderst, geht in die Cloud – hier wird nichts heruntergeladen.',
+      deleteCloudHint: 'Sie verschwindet aus der Cloud; die Instanz bleibt auf dem Gerät, das sie hat, und wird bei dessen nächster Synchronisierung wieder hochgeladen, wenn die Sync aktiv ist.',
+      cloudPageHint: 'Diese Instanz ist nicht auf diesem Handy. Was du hier änderst, geht in die Cloud, ohne dass etwas heruntergeladen wird: Das Gerät, das sie hat, übernimmt es bei der nächsten Synchronisierung. Du kannst hier also auch Mods hinzufügen, die auf dem Handy nicht laufen.',
       noOptions: 'Diese Instanz hat noch keine synchronisierten Einstellungen. Starte sie einmal auf ihrem Gerät.',
       saveRemote: 'Speichern ({{count}})',
       savedRemote: 'Einstellungen gespeichert, beim nächsten Start übernommen',

@@ -17,7 +17,7 @@ import { TouchRange } from '@/mobile/ui/TouchRange'
 import { CheckRow, Note, Segmented } from '@/mobile/ui/kit'
 import { fetchProjectVersions } from '@/components/mods/modUtils'
 import { PROFILE_SYNCED_EVENT } from '@/lib/profileSync'
-import { REMOTE_SLIDERS, installCloudInstance, isDesktopOnly, isPhoneOnly, platformLabel, rowState, WARN, type RowState } from '@/lib/syncShared'
+import { REMOTE_SLIDERS, installCloudInstance, installableOnPhone, isDesktopOnly, isPhoneOnly, platformLabel, rowState, WARN, type RowState } from '@/lib/syncShared'
 import {
   DOT, DetailHead, DeviceIcon, Meter, MiniFigure, ProfileTab, ReferencedMods, SectionLabel, SkeletonLines,
   SourceBreakdown, SpaceBars, useAllRefs, useCloudContent,
@@ -362,7 +362,7 @@ export default function MobileSync() {
                         </span>
                       </span>
                       <span className="shrink-0 text-[13px] font-semibold text-[rgb(var(--paid))]">
-                        {isDesktopOnly(c) ? t('sync.remote.editSettings') : t('sync.remote.install')}
+                        {installableOnPhone(c) ? t('sync.remote.install') : t('sync.remote.editSettings')}
                       </span>
                     </button>
                   ))
@@ -625,11 +625,20 @@ function DetailSheet({ local, entry, state, issue, linked, onClose, onLink, onEd
       label={local?.name ?? entry?.instance_name}
       footer={
         remote ? (
-          <div className="paid-scope">
-            {desktop ? (
-              <GoldButton onClick={() => onEdit(entry)}>{t('sync.remote.editSettings')}</GoldButton>
-            ) : (
-              <GoldButton onClick={install} busy={busy}>{t('sync.remote.install')}</GoldButton>
+          // Les réglages se modifient toujours sans rien installer ; seule
+          // une instance Horizon qui n'est pas que sur PC peut en plus
+          // s'installer ici (`installableOnPhone`).
+          <div className="paid-scope flex flex-col gap-2">
+            <GoldButton onClick={() => onEdit(entry)}>{t('sync.remote.editSettings')}</GoldButton>
+            {installableOnPhone(entry) && (
+              <button
+                onClick={install}
+                disabled={busy}
+                className="press flex h-12 w-full items-center justify-center gap-2 rounded-2xl border border-[rgb(var(--paid)/0.5)] text-[15px] font-bold text-[rgb(var(--paid))] disabled:opacity-60"
+              >
+                {busy && <ButtonSpinner size={14} />}
+                {t('sync.remote.install')}
+              </button>
             )}
           </div>
         ) : undefined
@@ -686,12 +695,12 @@ function DetailSheet({ local, entry, state, issue, linked, onClose, onLink, onEd
           <p className="text-[13px] text-txt-secondary">{t('sync.detailNotSynced')}</p>
         ) : loading ? (
           <SkeletonLines />
-        ) : mods.length > 0 || desktop ? (
+        ) : mods.length > 0 || remote ? (
           <section className="flex flex-col gap-3">
             <SectionLabel>{t('sync.refsTitle')}</SectionLabel>
             {/* Une instance du PC : on ajoute et on retire dans la liste du
                 cloud, sans rien télécharger ici. */}
-            {desktop && (
+            {remote && entry.loader !== 'horizon' && (
               <button
                 onClick={() => onAddMod(entry)}
                 className="press flex h-11 items-center justify-center gap-2 rounded-xl bg-[rgb(var(--paid)/0.14)] text-[14px] font-bold text-[rgb(var(--paid-light))]"
@@ -710,7 +719,7 @@ function DetailSheet({ local, entry, state, issue, linked, onClose, onLink, onEd
                     <div key={key} className="flex min-h-[44px] items-center gap-3 border-b border-white/[0.06]">
                       <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${m.automatic ? 'bg-[rgb(var(--paid))]' : 'bg-[rgb(var(--paid-hot))]'}`} />
                       <span className={`min-w-0 flex-1 truncate text-[13px] ${m.enabled ? 'text-txt-primary' : 'text-txt-secondary line-through'}`}>{m.file}</span>
-                      {desktop ? (
+                      {remote ? (
                         <button
                           onClick={() => void remove(key, m.file)}
                           disabled={removing !== null}
@@ -743,7 +752,7 @@ type AddKind = 'mod' | 'resourcepack' | 'shader'
  * téléphone : le PC le fera à sa prochaine synchronisation
  * (`sync_remote_add_mod`, qui revérifie la compatibilité).
  */
-function AddModSheet({ entry, onClose }: { entry: SyncInstance | null; onClose: () => void }) {
+export function AddModSheet({ entry, onClose }: { entry: SyncInstance | null; onClose: () => void }) {
   const t = useT()
   const [kind, setKind] = useState<AddKind>('mod')
   const [query, setQuery] = useState('')
@@ -854,7 +863,21 @@ function AddModSheet({ entry, onClose }: { entry: SyncInstance | null; onClose: 
 
 type Options = Record<string, string>
 
-function RemoteSettingsSheet({ entry, onClose }: { entry: SyncInstance | null; onClose: () => void }) {
+export function RemoteSettingsSheet({ entry, onClose }: { entry: SyncInstance | null; onClose: () => void }) {
+  return (
+    <Sheet open={entry !== null} onClose={onClose} full header={<SheetTitle>{entry?.instance_name}</SheetTitle>}>
+      {entry && <RemoteSettingsEditor entry={entry} onSaved={onClose} />}
+    </Sheet>
+  )
+}
+
+/**
+ * Les réglages du jeu d'une instance, lus et écrits dans le cloud : les
+ * curseurs courants, puis tous les réglages d'`options.txt`. Dans la feuille
+ * de l'écran Sync, et dans l'onglet « Paramètres du jeu » des paramètres d'une
+ * instance du cloud (`InstanceSettingsModal`).
+ */
+export function RemoteSettingsEditor({ entry, onSaved }: { entry: SyncInstance; onSaved?: () => void }) {
   const t = useT()
   const [settings, setSettings] = useState<RemoteSettings | null>(null)
   const [changes, setChanges] = useState<Options>({})
@@ -867,9 +890,8 @@ function RemoteSettingsSheet({ entry, onClose }: { entry: SyncInstance | null; o
     setChanges({})
     setQuery('')
     setAll(false)
-    if (!entry) return
     api.sync.remoteSettings(entry.id).then(setSettings).catch((e) => showApiError(e, t('common.serverUnreachable')))
-  }, [entry]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [entry.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const options: Options = useMemo(() => {
     const file = settings?.files.find((f) => f.path === 'options.txt')
@@ -880,12 +902,21 @@ function RemoteSettingsSheet({ entry, onClose }: { entry: SyncInstance | null; o
   const count = Object.keys(changes).length
 
   const save = async () => {
-    if (!entry || count === 0) return
+    if (count === 0) return
     setSaving(true)
     try {
       await api.sync.setRemoteSettings(entry.id, 'options.txt', changes)
       showNotice(t('sync.mobile.savedRemote'))
-      onClose()
+      // Les valeurs enregistrées deviennent la référence : le compteur
+      // retombe à zéro si l'éditeur reste ouvert (onglet des paramètres).
+      setSettings((s) => s && {
+        ...s,
+        files: s.files.map((f) => f.path === 'options.txt'
+          ? { ...f, entries: Object.entries({ ...Object.fromEntries(f.entries), ...changes }) as [string, string][] }
+          : f),
+      })
+      setChanges({})
+      onSaved?.()
     } catch (e) {
       showApiError(e, t('common.serverUnreachable'))
     } finally {
@@ -897,24 +928,8 @@ function RemoteSettingsSheet({ entry, onClose }: { entry: SyncInstance | null; o
   const rawKeys = Object.keys(options).filter((k) => !needle || k.toLowerCase().includes(needle))
 
   return (
-    <Sheet
-      open={entry !== null}
-      onClose={onClose}
-      full
-      header={<SheetTitle>{entry?.instance_name}</SheetTitle>}
-      footer={
-        <div className="paid-scope">
-          <button
-            onClick={save}
-            disabled={count === 0 || saving}
-            className="press h-12 w-full rounded-2xl bg-[rgb(var(--paid))] text-[15px] font-bold text-black disabled:opacity-40"
-          >
-            {saving ? t('sync.saving') : t('sync.mobile.saveRemote', { count })}
-          </button>
-        </div>
-      }
-    >
-      <div className="paid-scope">
+    <div className="paid-scope flex flex-col gap-6">
+      <div>
         {!settings ? (
           <SkeletonRows count={6} />
         ) : Object.keys(options).length === 0 ? (
@@ -967,7 +982,16 @@ function RemoteSettingsSheet({ entry, onClose }: { entry: SyncInstance | null; o
           </div>
         )}
       </div>
-    </Sheet>
+      {settings && Object.keys(options).length > 0 && (
+        <button
+          onClick={save}
+          disabled={count === 0 || saving}
+          className="press sticky bottom-0 h-12 w-full rounded-2xl bg-[rgb(var(--paid))] text-[15px] font-bold text-black disabled:opacity-40"
+        >
+          {saving ? t('sync.saving') : t('sync.mobile.saveRemote', { count })}
+        </button>
+      )}
+    </div>
   )
 }
 

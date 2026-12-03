@@ -97,6 +97,7 @@ export const fr = {
   },
 
   mods: {
+    closeGameFirst: 'Ferme le jeu de cette instance avant de modifier ses mods : il garde leurs fichiers ouverts, et une mise à jour laisserait les deux versions.',
     mobile: {
       installed: 'Installés',
       browse: 'Parcourir',
@@ -497,6 +498,11 @@ export const fr = {
       linked: 'Réglages partagés',
       unlinked: 'Réglages plus partagés',
       remoteHint: 'Enregistré dans le cloud : l’appareil qui a cette instance applique ces réglages avant son prochain lancement.',
+      notOnPhone: 'Dans le cloud · pas sur ce téléphone',
+      cloudUnsupported: 'Pas possible sur une instance du cloud : fais-le sur l’appareil qui l’a.',
+      cloudBanner: 'Ce que tu changes part dans le cloud, sans rien télécharger ici.',
+      deleteCloudHint: 'Elle disparaît du cloud ; l’instance reste sur l’appareil qui l’a, et y repart à sa prochaine synchronisation si la sync est active.',
+      cloudPageHint: 'Cette instance n’est pas sur ce téléphone. Ce que tu changes ici part dans le cloud, sans rien télécharger : l’appareil qui l’a le reprend à sa prochaine synchronisation. Tu peux donc y ajouter des mods qui ne tournent pas sur téléphone.',
       noOptions: 'Cette instance n’a pas encore de réglages synchronisés. Lance-la une fois sur son appareil.',
       saveRemote: 'Enregistrer ({{count}})',
       savedRemote: 'Réglages enregistrés, appliqués au prochain lancement',

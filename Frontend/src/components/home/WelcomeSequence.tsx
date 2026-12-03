@@ -21,8 +21,10 @@ const SkinBust = lazy(() => import('./SkinBust').then((m) => ({ default: m.SkinB
  * qu'il tombe centré une fois agrandi. Des valeurs en dur se décaleraient au
  * premier changement de pseudo, de langue ou de taille de fenêtre.
  *
- * Quatre temps : 0 le salut attend en haut, invisible · 1 il descend au
- * centre, en grand · 2 il se range et l'avatar surgit · 3 le pseudo s'affiche.
+ * Quatre temps : 0 le salut attend en grand au centre, ses mots cachés (le
+ * titre de l'accueil s'efface, `onPhase`) · 1 ses mots se révèlent l'un après
+ * l'autre · 2 il se range, l'avatar surgit et le titre revient · 3 le pseudo
+ * s'affiche.
  *
  * `playIntro` à faux monte directement au dernier temps : la séquence a
  * déjà été vue depuis l'ouverture du launcher, la rejouer à chaque retour
@@ -57,6 +59,53 @@ function Lines({ lines }: { lines: string[] }) {
   return <>{lines.map((l, i) => <span key={i} className="block">{l}</span>)}</>
 }
 
+/** Écart entre deux mots qui se révèlent, en secondes. */
+const WORD_STAGGER = 0.085
+
+/**
+ * Le salut mot par mot : chaque mot monte d'un demi-cran en sortant d'un flou,
+ * légèrement penché, puis se redresse — l'un après l'autre, comme une phrase
+ * qu'on prononce. `shown` à vrai d'emblée (séquence déjà vue) : aucun
+ * mouvement.
+ *
+ * Des mots et non des lettres : une phrase de vingt lettres révélées une à
+ * une se lit en dernier ; mot par mot, elle se lit pendant qu'elle arrive.
+ */
+function RevealLines({ lines, shown, animated }: { lines: string[]; shown: boolean; animated: boolean }) {
+  let index = 0
+  return (
+    <>
+      {lines.map((line, li) => (
+        <span key={li} className="block">
+          {line.split(' ').map((word, wi) => {
+            const i = index++
+            return (
+              <span key={wi}>
+                {wi > 0 && ' '}
+                <motion.span
+                  initial={animated ? { opacity: 0, y: '0.7em', rotate: 6, scale: 0.85, filter: 'blur(10px)' } : false}
+                  animate={shown ? { opacity: 1, y: 0, rotate: 0, scale: 1, filter: 'blur(0px)' } : { opacity: 0, y: '0.7em', rotate: 6, scale: 0.85, filter: 'blur(10px)' }}
+                  // Le mot rebondit à sa place (ressort qui dépasse un peu) ;
+                  // l'opacité et le flou suivent en fondu, sans rebond.
+                  transition={{
+                    default: { type: 'spring', stiffness: 320, damping: 14, mass: 0.8, delay: shown && animated ? i * WORD_STAGGER : 0 },
+                    opacity: { duration: 0.4, ease: [0.16, 1, 0.3, 1], delay: shown && animated ? i * WORD_STAGGER : 0 },
+                    filter: { duration: 0.5, ease: [0.16, 1, 0.3, 1], delay: shown && animated ? i * WORD_STAGGER : 0 },
+                  }}
+                  style={{ transformOrigin: 'left bottom' }}
+                  className="inline-block"
+                >
+                  {word}
+                </motion.span>
+              </span>
+            )
+          })}
+        </span>
+      ))}
+    </>
+  )
+}
+
 interface Flight {
   dx: number
   dy: number
@@ -72,7 +121,11 @@ export function WelcomeSequence({
   onAvatarClick,
   restFontPx = REST_FONT_PX,
   twoLines = false,
+  onPhase,
 }: {
+  /** Chaque temps de la séquence (0 à 3) : l'accueil cache son titre tant
+   *  que le salut occupe la bannière en grand. */
+  onPhase?: (phase: number) => void
   username: string | null
   /** UUID du compte actif. `null` = aucun compte connecté. */
   uuid: string | null
@@ -129,6 +182,12 @@ export function WelcomeSequence({
     timers.push(setTimeout(markIntroPlayed, PHASE_MS[PHASE_MS.length - 1]))
     return () => timers.forEach(clearTimeout)
   }, [playIntro, username])
+
+  // Avant la peinture : le titre de l'accueil doit être caché dès la
+  // première image où le salut se prépare, pas à la suivante.
+  useLayoutEffect(() => {
+    onPhase?.(phase)
+  }, [phase, onPhase])
 
   const big = phase === 1
   const parked = phase >= 2
@@ -219,12 +278,16 @@ export function WelcomeSequence({
             //
             // `initial={false}` : le salut doit être hors champ dès la
             // première image, pas à la deuxième.
+            //
+            // Il ne tombe plus du haut : il attend en grand au centre dès le
+            // temps 0, ses mots encore cachés, et ce sont eux qui se révèlent
+            // au temps 1 (`RevealLines`). Puis il se range, comme avant.
             initial={false}
             animate={{
-              x: big ? f.dx : 0,
-              y: big ? f.dy : phase === 0 ? f.dy - 340 : 0,
-              fontSize: big ? `${(restFontPx * f.scale).toFixed(1)}px` : `${restFontPx}px`,
-              opacity: phase === 0 ? 0 : 1,
+              x: phase <= 1 ? f.dx : 0,
+              y: phase <= 1 ? f.dy : 0,
+              fontSize: phase <= 1 ? `${(restFontPx * f.scale).toFixed(1)}px` : `${restFontPx}px`,
+              opacity: 1,
               // Sur téléphone, rangé, il reste un vrai texte (85 %) et non
               // une mention à peine visible.
               color: parked ? (twoLines ? 'rgba(240,238,250,0.85)' : 'rgba(233,231,245,0.6)') : 'rgb(255,255,255)',
@@ -237,10 +300,17 @@ export function WelcomeSequence({
                   ? { duration: 1.05, ease: [0.1, 0.75, 0.12, 1], opacity: { duration: 0.45 } }
                   : { duration: 1.1, ease: [0.16, 1, 0.3, 1], color: { duration: 0.8 } }
             }
-            style={{ transformOrigin: 'left top' }}
+            style={{
+              transformOrigin: 'left top',
+              // Une lueur de l'accent tant qu'il est en grand, éteinte en se
+              // rangeant : posée en CSS, Motion n'interpole pas une couleur
+              // qui passe par une variable.
+              textShadow: big ? '0 0 32px rgb(var(--accent) / 0.65), 0 2px 18px rgba(0,0,0,0.5)' : '0 0 0 transparent',
+              transition: 'text-shadow 0.8s ease-out',
+            }}
             className="absolute left-0 top-0 whitespace-nowrap text-center leading-[1.25] tracking-[-0.01em]"
           >
-            <Lines lines={lines} />
+            <RevealLines lines={lines} shown={phase >= 1} animated={playIntro} />
           </motion.div>
         </div>
       </div>

@@ -281,6 +281,13 @@ const SYNC_CLOUD = [
   { id: 103, instance_name: 'PvP 1.8.9', mc_version: '1.8.9', loader: 'vanilla', ram_mb: 3072, revision: 3, total_bytes: 9_800, file_count: 6, missing_count: 0, platforms: ['windows'] },
   { id: 104, instance_name: 'Modpack du salon', mc_version: '1.20.1', loader: 'forge', ram_mb: 8192, revision: 21, total_bytes: 164_200, file_count: 312, missing_count: 5, platforms: ['windows'] },
   { id: 105, instance_name: 'Survie téléphone', mc_version: '26.3', loader: 'horizon', ram_mb: 2048, revision: 4, total_bytes: 12_300, file_count: 18, missing_count: 0, platforms: ['android'] },
+  // Absentes de cet appareil, pour voir ce que chaque côté en propose
+  // (`lib/syncShared.ts`) : une instance Java d'un PC (installable sur PC,
+  // réglable seulement depuis le téléphone), une Horizon d'un PC (même chose
+  // sur téléphone), une Horizon de téléphone (réglable seulement depuis le PC).
+  { id: 106, instance_name: 'Survie entre amis', mc_version: '1.21.4', loader: 'fabric', ram_mb: 6144, revision: 42, total_bytes: 38_400, file_count: 61, missing_count: 1, platforms: ['windows'] },
+  { id: 107, instance_name: 'Horizon PC fixe', mc_version: '26.3', loader: 'horizon', ram_mb: 4096, revision: 3, total_bytes: 12_800, file_count: 14, missing_count: 0, platforms: ['windows'] },
+  { id: 108, instance_name: 'Horizon dans le bus', mc_version: '26.3', loader: 'horizon', ram_mb: 2048, revision: 9, total_bytes: 9_100, file_count: 11, missing_count: 0, platforms: ['android'] },
 ].map((s, i) => ({ ...s, updated_at: new Date(Date.now() - i * 5 * 3600_000).toISOString() }))
 
 let syncAuto = true
@@ -339,8 +346,45 @@ const SYNC_MODS = [
   { folder: 'shaderpacks', file: 'shader-maison.zip', project_id: '', size: 230_000, enabled: true, source: 'unknown', automatic: false, page_url: 'https://exemple.fr/shader' },
 ]
 
+const HORIZON_SYNC_MODS = [
+  { folder: 'horizon-mods', file: 'appleskin.hmod', project_id: 'appleskin', size: 52_000, enabled: true, source: 'horizon', automatic: true, page_url: null },
+  { folder: 'horizon-mods', file: 'minimap.hmod', project_id: 'minimap', size: 310_000, enabled: true, source: 'horizon', automatic: true, page_url: null },
+  { folder: 'horizon-native-mods', file: 'earshot.hmod', project_id: 'earshot', size: 640_000, enabled: false, source: 'horizon', automatic: true, page_url: null },
+]
+
+type PreviewRef = { folder: string; file: string; project_id: string; size: number; enabled: boolean; source: string; automatic: boolean; page_url: string | null; sha1: string }
+
+/** Liste du cloud de chaque instance, modifiable pour la session (activer,
+ *  retirer, ajouter depuis l'écran d'une instance du cloud). */
+const CLOUD_REFS = new Map<number, PreviewRef[]>()
+function cloudRefs(syncId: number): PreviewRef[] {
+  let refs = CLOUD_REFS.get(syncId)
+  if (!refs) {
+    const loader = SYNC_CLOUD.find((c) => c.id === syncId)?.loader
+    const base = syncId === 103 ? [] : loader === 'horizon' ? HORIZON_SYNC_MODS : SYNC_MODS
+    refs = base.map((r) => ({ ...r, sha1: '' }))
+    CLOUD_REFS.set(syncId, refs)
+  }
+  return refs
+}
+
+/** Réglages de chaque instance du cloud, modifiables à distance pour la session. */
+const REMOTE_OPTIONS = new Map<number, Map<string, string>>()
+function remoteOptions(syncId: number): Map<string, string> {
+  let options = REMOTE_OPTIONS.get(syncId)
+  if (!options) {
+    options = new Map([
+      ['fov', '0.25'], ['renderDistance', syncId === 108 ? '8' : '16'], ['simulationDistance', '10'],
+      ['mouseSensitivity', '0.5'], ['gamma', '0.8'], ['soundCategory_master', '0.7'], ['guiScale', '2'],
+      ['maxFps', syncId === 108 ? '60' : '144'], ['lang', 'fr_fr'], ['autoJump', 'false'],
+    ])
+    REMOTE_OPTIONS.set(syncId, options)
+  }
+  return options
+}
+
 function syncAnswer(cmd: string, payload: unknown): { hit: boolean; value?: unknown } {
-  const p = (payload ?? {}) as { syncId?: number; enabled?: boolean; instanceId?: string }
+  const p = (payload ?? {}) as { syncId?: number; enabled?: boolean; instanceId?: string; changes?: Record<string, string | null> }
   switch (cmd) {
     case 'sync_overview': return { hit: true, value: syncOverview() }
     case 'sync_list_instances': return { hit: true, value: SYNC_CLOUD }
@@ -353,12 +397,43 @@ function syncAnswer(cmd: string, payload: unknown): { hit: boolean; value?: unkn
       void emit('sync_status', { instance_id: '' })
       return { hit: true, value: null }
     case 'sync_manifest': return { hit: true, value: { revision: SYNC_CLOUD.find((c) => c.id === p.syncId)?.revision ?? 1, files: SYNC_FILES } }
-    case 'sync_referenced_mods': return { hit: true, value: p.syncId === 103 || p.syncId === 105 ? [] : SYNC_MODS }
+    case 'sync_referenced_mods': return { hit: true, value: cloudRefs(p.syncId ?? 0) }
     case 'sync_diff': return { hit: true, value: { revision: 7, entries: [{ path: 'options.txt', kind: 'modified', size: 2_400 }], unchanged: 10, upload_bytes: 3_100, local_files: 11, local_bytes: 28_000 } }
-    case 'sync_remote_settings': return { hit: true, value: { revision: 4, files: [{ path: 'options.txt', entries: [['renderDistance', '8'], ['fov', '70'], ['maxFps', '60'], ['guiScale', '2']] }] } }
-    case 'sync_remote_settings_set': return { hit: true, value: null }
-    case 'sync_remote_add_mod': return { hit: true, value: 'mod-ajoute.jar' }
-    case 'sync_remote_remove_mod': return { hit: true, value: null }
+    case 'sync_remote_settings':
+      return { hit: true, value: { revision: 4, files: [{ path: 'options.txt', entries: [...remoteOptions(p.syncId ?? 0)] }] } }
+    case 'sync_remote_settings_set': {
+      const options = remoteOptions(p.syncId ?? 0)
+      for (const [k, v] of Object.entries(p.changes ?? {})) {
+        if (v === null) options.delete(k)
+        else options.set(k, v)
+      }
+      return { hit: true, value: null }
+    }
+    case 'sync_remote_add_mod': {
+      const q = payload as { versionId?: string; filename?: string | null }
+      const file = q.filename || `mod-${(q.versionId ?? 'x').slice(0, 6)}.jar`
+      const refs = cloudRefs(p.syncId ?? 0)
+      const folder = /\.zip$/i.test(file) ? 'resourcepacks' : 'mods'
+      if (!refs.some((r) => r.file === file)) {
+        refs.push({ folder, file, project_id: q.versionId ?? '', size: 250_000, enabled: true, source: 'modrinth', automatic: true, page_url: null, sha1: '' })
+      }
+      return { hit: true, value: file }
+    }
+    case 'sync_remote_remove_mod': {
+      const key = (payload as { key?: string }).key ?? ''
+      const refs = cloudRefs(p.syncId ?? 0)
+      const i = refs.findIndex((r) => `${r.folder}/${r.file}` === key)
+      if (i >= 0) refs.splice(i, 1)
+      return { hit: true, value: null }
+    }
+    case 'sync_remote_toggle': {
+      const key = (payload as { key?: string }).key ?? ''
+      const r = cloudRefs(p.syncId ?? 0).find((x) => `${x.folder}/${x.file}` === key)
+      if (!r) throw new Error('Cet élément n’est plus dans le cloud.')
+      r.enabled = !r.enabled
+      r.file = r.enabled ? r.file.replace(/\.disabled$/i, '') : `${r.file}.disabled`
+      return { hit: true, value: r }
+    }
     case 'sync_link_get': return { hit: true, value: null }
     case 'sync_link_set': return { hit: true, value: null }
     case 'sync_push_instance':

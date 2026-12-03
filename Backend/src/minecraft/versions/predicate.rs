@@ -176,6 +176,11 @@ pub struct FabricModJson {
     pub breaks: std::collections::HashMap<String, serde_json::Value>,
     #[serde(default)]
     pub jars: Vec<NestedJarEntry>,
+    /// Autres identifiants sous lesquels le mod se présente (Cloth Config
+    /// fournit `cloth-config2`, par exemple) : une dépendance déclarée sous
+    /// l'un d'eux est satisfaite par ce mod.
+    #[serde(default)]
+    pub provides: Vec<String>,
 }
 
 #[derive(serde::Deserialize, Default)]
