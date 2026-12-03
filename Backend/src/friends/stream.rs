@@ -117,6 +117,16 @@ async fn listen(state: &SharedState, app: &tauri::AppHandle, client: &reqwest::C
             return Stop::Failed;
         }
         for (event, data) in take_events(&mut buffer) {
+            // Une instance synchronisée envoyée par un autre de mes appareils :
+            // ce n'est pas pour l'écran des amis.
+            if event == "sync" {
+                if let Ok(v) = serde_json::from_str::<Value>(&data) {
+                    if let (Some(instance), Some(revision)) = (v["instance"].as_i64(), v["revision"].as_i64()) {
+                        crate::sync::push_pull::remote_changed(app.clone(), instance, revision);
+                    }
+                }
+                continue;
+            }
             if event == "ready" {
                 // La connexion tient : le prochain échec repartira du délai le plus court.
                 *retry = FIRST_RETRY;

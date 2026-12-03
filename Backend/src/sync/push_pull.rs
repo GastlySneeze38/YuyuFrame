@@ -212,14 +212,34 @@ async fn local_doc(
 
 /// Écrit sur le disque ce qui distingue `merged` de `local`. Rend ce qui n'a
 /// pas pu être posé.
-async fn apply(app: &tauri::AppHandle, root: &Path, instance_id: &str, local: &SyncDoc, merged: &SyncDoc) -> Result<Vec<ContentRef>, String> {
+///
+/// `local` est une photo prise au début de la passe, quelques secondes plus
+/// tôt : entre-temps l'utilisateur a pu désactiver un mod (`x.jar` devenu
+/// `x.jar.disabled`), en mettre un à jour, en retirer un, ou changer un
+/// réglage. On ne touche donc qu'à ce qui arrive d'ailleurs : un mod de la
+/// photo qui n'est plus sur le disque a été retiré ou renommé à l'instant, et
+/// le retélécharger le mettait en double ; un fichier de config qui a bougé
+/// depuis la photo n'est pas écrasé (la passe suivante le fusionnera).
+async fn apply(
+    app: &tauri::AppHandle,
+    root: &Path,
+    instance_id: &str,
+    local: &SyncDoc,
+    merged: &SyncDoc,
+    previously_missing: &[ContentRef],
+) -> Result<Vec<ContentRef>, String> {
     {
         let (root, id, local, merged) = (root.to_path_buf(), instance_id.to_string(), local.clone(), merged.clone());
         tokio::task::spawn_blocking(move || -> std::io::Result<()> {
             let paths: BTreeSet<&String> = local.files.keys().chain(merged.files.keys()).collect();
+            let mut now: Option<BTreeMap<String, Vec<u8>>> = None;
             for path in paths {
                 let wanted = merged.files.get(path);
                 if wanted != local.files.get(path) {
+                    let now = now.get_or_insert_with(|| config::read_config(&root, &id).0);
+                    if now.get(path) != local.files.get(path) {
+                        continue;
+                    }
                     config::write_config(&root, &id, path, wanted.map(Vec::as_slice))?;
                 }
             }
@@ -242,7 +262,14 @@ async fn apply(app: &tauri::AppHandle, root: &Path, instance_id: &str, local: &S
         .map_err(|e| format!("Écriture dans l'instance impossible : {e}"))?;
     }
 
-    let wanted: Vec<ContentRef> = merged.refs.values().cloned().collect();
+    // Ce qui arrive d'un autre appareil, et ce qui manquait déjà ; jamais un
+    // mod que la photo avait (voir plus haut).
+    let wanted: Vec<ContentRef> = merged
+        .refs
+        .values()
+        .filter(|r| local.refs.get(&r.key()) != Some(*r) || previously_missing.iter().any(|m| m.key() == r.key()))
+        .cloned()
+        .collect();
     let app_progress = app.clone();
     let report = move |done: usize, total: usize, file: &str| {
         if total > 0 {
@@ -289,7 +316,7 @@ async fn run(state: &SharedState, app: &tauri::AppHandle, instance_id: &str, syn
         let empty = SyncDoc::default();
         let merged = merge::merge(base.as_ref(), &local, remote.as_ref().unwrap_or(&empty), prefer);
 
-        let missing = apply(app, &root, instance_id, &local, &merged).await?;
+        let missing = apply(app, &root, instance_id, &local, &merged, &local_state.missing).await?;
         // Ce qui vient d'arriver d'un autre appareil : l'interface le dit, en
         // passant (`components/sync/SyncNotice.tsx`). Rien quand c'est cet
         // appareil qui envoie (`merged` = `local`).
@@ -379,6 +406,46 @@ fn classify(error: &str) -> SyncIssue {
 
 /// L'entrée du serveur de cette instance, créée si besoin (par nom : la même
 /// instance sur deux appareils retombe sur la même entrée).
+/// Les entrées du serveur déjà reliées aux AUTRES instances de cet appareil,
+/// avec l'instance qui la tient.
+async fn taken_by_others(state: &SharedState, instance_id: &str) -> HashMap<i64, String> {
+    let ids = {
+        let s = state.read().await;
+        let db = s.db.lock().await;
+        crate::db::instance_all_ids(&db).unwrap_or_default()
+    };
+    ids.into_iter()
+        .filter(|id| id != instance_id)
+        .filter_map(|id| synced_id(&instance_dir(&id)).map(|sync_id| (sync_id, id)))
+        .collect()
+}
+
+/// L'entrée déjà reliée à cette instance, si elle est bien à elle seule.
+///
+/// Deux instances du même nom ont pu être reliées à la même entrée (voir
+/// `ensure_remote`) : la fusion mélangeait alors leurs mods, d'où des mods en
+/// double, souvent dans deux versions. Celle des deux dont l'identifiant vient
+/// en premier garde l'entrée, l'autre est reliée à une entrée neuve.
+async fn own_synced_id(state: &SharedState, instance_id: &str) -> Option<i64> {
+    let id = synced_id(&instance_dir(instance_id))?;
+    match taken_by_others(state, instance_id).await.get(&id) {
+        Some(other) if other.as_str() < instance_id => {
+            tracing::warn!("[Sync] {instance_id} partageait l'entrée {id} avec {other} : reliée à une entrée à elle");
+            None
+        }
+        _ => Some(id),
+    }
+}
+
+/// Relie l'instance à une entrée du serveur.
+///
+/// Le serveur range les entrées par nom (c'est ce qui fait retrouver une
+/// instance d'un appareil à l'autre). Mais deux instances de cet appareil
+/// peuvent porter le même nom, et une instance supprimée puis recréée sous le
+/// même nom retrouvait l'entrée de l'ancienne : sans base commune, la fusion
+/// réunissait les deux listes de mods. Une entrée déjà tenue par une autre
+/// instance d'ici, ou remplie pour une autre version du jeu ou un autre
+/// loader, n'est donc pas reprise : on prend « Nom (2) », « Nom (3) »…
 async fn ensure_remote(state: &SharedState, instance_id: &str) -> Result<SyncInstance, String> {
     let (name, mc_version, loader, ram_mb) = {
         let s = state.read().await;
@@ -387,10 +454,23 @@ async fn ensure_remote(state: &SharedState, instance_id: &str) -> Result<SyncIns
         let row = crate::db::instance_get(&db, instance_id, user_id).map_err(|e| e.to_string())?.ok_or("Instance introuvable")?;
         (row.name, row.mc_version, row.loader, row.ram_mb)
     };
+    let entries: Vec<SyncInstance> = serde_json::from_value(api::get(state, "/sync/instances", &[]).await.map_err(String::from)?)
+        .map_err(|e| e.to_string())?;
+    let taken = taken_by_others(state, instance_id).await;
+    let fits = |e: &SyncInstance| !taken.contains_key(&e.id) && (e.revision == 0 || (e.mc_version == mc_version && e.loader == loader));
+    // Même règle que le serveur : nom sans espaces autour, 100 caractères.
+    let base: String = name.trim().chars().take(90).collect();
+    let mut chosen = base.clone();
+    for n in 2..=entries.len() + 2 {
+        match entries.iter().find(|e| e.instance_name == chosen) {
+            Some(e) if !fits(e) => chosen = format!("{base} ({n})"),
+            _ => break,
+        }
+    }
     let created = api::post(
         state,
         "/sync/instances",
-        json!({ "instance_name": name, "mc_version": mc_version, "loader": loader, "ram_mb": ram_mb }),
+        json!({ "instance_name": chosen, "mc_version": mc_version, "loader": loader, "ram_mb": ram_mb }),
     )
     .await
     .map_err(String::from)?;
@@ -426,7 +506,7 @@ pub async fn auto(state: &SharedState, app: &tauri::AppHandle, instance_id: &str
         }
     };
     let result = async {
-        if let Some(id) = synced_id(&root) {
+        if let Some(id) = own_synced_id(state, instance_id).await {
             match timed(id, prefer).await {
                 // Entrée supprimée du serveur : on relie l'instance de nouveau.
                 Err(e) if error_code(&e).as_deref() == Some("not_found") => {}
@@ -553,6 +633,34 @@ pub fn changed(app: tauri::AppHandle, instance_id: String) {
         // `auto` ne prévient pas s'il ne fait rien (synchro coupée) : l'écran
         // doit quand même quitter « Synchronisation… ».
         let _ = app.emit("sync_status", ());
+    });
+}
+
+/// Un appareil du compte vient d'envoyer une instance (événement `sync` du
+/// flux temps réel, `friends/stream.rs`) : celle d'ici qui y est reliée la
+/// récupère sans attendre sa prochaine passe. Rien si c'est cet appareil qui
+/// l'a envoyée (même révision), si la partie tourne (elle se synchronisera en
+/// finissant), ou si la synchro automatique est coupée (`auto`).
+pub fn remote_changed(app: tauri::AppHandle, sync_id: i64, revision: i64) {
+    use tauri::Manager;
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<SharedState>().inner().clone();
+        let ids = {
+            let s = state.read().await;
+            let db = s.db.lock().await;
+            crate::db::instance_all_ids(&db).unwrap_or_default()
+        };
+        for id in ids {
+            let known: Option<LocalState> = std::fs::read(instance_dir(&id).join(STATE_FILE)).ok().and_then(|d| serde_json::from_slice(&d).ok());
+            let Some(known) = known.filter(|k| k.sync_id == sync_id && k.revision < revision) else { continue };
+            if own_synced_id(&state, &id).await != Some(known.sync_id) || state.read().await.running_instances.contains(&id) {
+                continue;
+            }
+            // Une retouche d'ici attend encore d'être envoyée (`changed`) :
+            // elle est plus récente que celle qui arrive.
+            let pending = queued().lock().unwrap().contains_key(&id);
+            auto(&state, &app, &id, if pending { Prefer::Local } else { Prefer::Remote }).await;
+        }
     });
 }
 
@@ -715,15 +823,16 @@ pub async fn sync_set_auto(state: tauri::State<'_, SharedState>, app: tauri::App
 /// Envoie la config de l'instance (ce PC l'emporte en cas de conflit).
 #[tauri::command]
 pub async fn sync_push_instance(state: tauri::State<'_, SharedState>, app: tauri::AppHandle, instance_id: String) -> Result<SyncOutcome, String> {
-    let (name, mc_version, loader, ram_mb) = instance_meta(&state, &instance_id).await?;
-    let created = api::post(
-        &state,
-        "/sync/instances",
-        json!({ "instance_name": name, "mc_version": mc_version, "loader": loader, "ram_mb": ram_mb }),
-    )
-    .await
-    .map_err(String::from)?;
-    let remote: SyncInstance = serde_json::from_value(created).map_err(|e| e.to_string())?;
+    // L'entrée déjà reliée, et non celle qui porte le même nom : renommée, ou
+    // homonyme d'une autre instance, l'instance enverrait sinon sa config
+    // dans une entrée qui n'est pas la sienne.
+    if let Some(id) = own_synced_id(&state, &instance_id).await {
+        match run(&state, &app, &instance_id, id, Prefer::Local).await {
+            Err(e) if error_code(&e).as_deref() == Some("not_found") => {}
+            other => return other,
+        }
+    }
+    let remote = ensure_remote(&state, &instance_id).await?;
     run(&state, &app, &instance_id, remote.id, Prefer::Local).await
 }
 
@@ -1243,16 +1352,6 @@ pub async fn sync_link_set(state: tauri::State<'_, SharedState>, instance_id: St
     };
     let mut link = Link { sync_id, base: BTreeMap::new() };
     link_exchange(&state, &root, &mut link, Prefer::Remote).await.map(|_| ())
-}
-
-// ── Détails de l'instance locale ─────────────────────────────────────────────
-
-async fn instance_meta(state: &tauri::State<'_, SharedState>, instance_id: &str) -> Result<(String, String, String, u32), String> {
-    let s = state.read().await;
-    let user_id = s.current_yuyu_user_id().unwrap_or(0);
-    let db = s.db.lock().await;
-    let row = crate::db::instance_get(&db, instance_id, user_id).map_err(|e| e.to_string())?.ok_or("Instance introuvable")?;
-    Ok((row.name, row.mc_version, row.loader, row.ram_mb))
 }
 
 #[cfg(test)]

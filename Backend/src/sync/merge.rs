@@ -216,7 +216,63 @@ pub fn merge(base: Option<&SyncDoc>, local: &SyncDoc, remote: &SyncDoc, prefer: 
             out.refs.insert(key.clone(), best.clone());
         }
     }
+    drop_duplicates(&mut out, local, remote, prefer);
     out
+}
+
+/// Ce qui désigne « le même mod » quel que soit le nom du fichier : le projet
+/// d'où il vient, ou son empreinte.
+fn identities(r: &ContentRef) -> Vec<String> {
+    use crate::sync::doc::Origin;
+    let mut out = Vec::new();
+    match &r.origin {
+        Origin::Modrinth { project_id, .. } => out.push(format!("{}|mr:{project_id}", r.folder)),
+        Origin::Curseforge { mod_id, .. } => out.push(format!("{}|cf:{mod_id}", r.folder)),
+        Origin::Horizon { project_id, .. } => out.push(format!("{}|hz:{project_id}", r.folder)),
+        Origin::Unknown => {}
+    }
+    if !r.sha1.is_empty() {
+        out.push(format!("{}|sha1:{}", r.folder, r.sha1));
+    }
+    out
+}
+
+/// Les références étant rangées par nom de fichier, un même mod arrivé sous
+/// deux noms était gardé deux fois : une autre version d'un côté (mise à jour
+/// sur un seul appareil, surtout au premier passage, sans base), le même
+/// fichier nommé autrement, ou `x.jar` d'un côté et `x.jar.disabled` de
+/// l'autre. Le jeu se retrouvait avec deux copies du mod.
+///
+/// Quand deux références désignent le même mod et viennent chacune d'un seul
+/// côté, on n'en garde qu'une : celle du côté préféré, comme pour tout
+/// conflit. Un doublon déjà présent des deux côtés n'est pas touché : on ne
+/// saurait pas lequel garder, et ce n'est pas la fusion qui l'a créé.
+fn drop_duplicates(out: &mut SyncDoc, local: &SyncDoc, remote: &SyncDoc, prefer: Prefer) {
+    let mut groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (key, r) in &out.refs {
+        for id in identities(r) {
+            groups.entry(id).or_default().push(key.clone());
+        }
+    }
+    let (preferred, other) = match prefer {
+        Prefer::Local => (local, remote),
+        Prefer::Remote => (remote, local),
+    };
+    for keys in groups.into_values() {
+        let keys: Vec<String> = keys.into_iter().filter(|k| out.refs.contains_key(k)).collect();
+        if keys.len() < 2 {
+            continue;
+        }
+        let one_sided = |k: &String| local.refs.contains_key(k) != remote.refs.contains_key(k);
+        let from_preferred: Vec<&String> = keys.iter().filter(|k| one_sided(k) && preferred.refs.contains_key(*k)).collect();
+        let from_other: Vec<&String> = keys.iter().filter(|k| one_sided(k) && other.refs.contains_key(*k)).collect();
+        if from_preferred.is_empty() || from_other.is_empty() {
+            continue;
+        }
+        for k in from_other {
+            out.refs.remove(k);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -276,6 +332,51 @@ mod tests {
         phone.refs.insert(c.key(), c);
         let merged = merge(Some(&base), &pc, &phone, Prefer::Local);
         assert_eq!(merged.refs.keys().cloned().collect::<Vec<_>>(), vec!["mods/b.jar".to_string(), "mods/c.jar".to_string()]);
+    }
+
+    fn mr(file: &str, project: &str, sha: char) -> ContentRef {
+        ContentRef {
+            folder: "mods".into(),
+            file: file.into(),
+            size: 1,
+            sha1: sha.to_string().repeat(40),
+            origin: Origin::Modrinth { project_id: project.into(), version_id: file.into(), url: String::new() },
+        }
+    }
+
+    fn with(refs: &[ContentRef]) -> SyncDoc {
+        let mut d = SyncDoc::default();
+        for r in refs {
+            d.refs.insert(r.key(), r.clone());
+        }
+        d
+    }
+
+    #[test]
+    fn two_versions_of_a_mod_without_a_base_keep_one() {
+        let pc = with(&[mr("sodium-0.5.jar", "AANobbMI", 'a')]);
+        let cloud = with(&[mr("sodium-0.6.jar", "AANobbMI", 'b')]);
+        let merged = merge(None, &pc, &cloud, Prefer::Remote);
+        assert_eq!(merged.refs.keys().cloned().collect::<Vec<_>>(), vec!["mods/sodium-0.6.jar".to_string()]);
+        let merged = merge(None, &pc, &cloud, Prefer::Local);
+        assert_eq!(merged.refs.keys().cloned().collect::<Vec<_>>(), vec!["mods/sodium-0.5.jar".to_string()]);
+    }
+
+    #[test]
+    fn a_mod_disabled_on_one_side_is_not_doubled() {
+        let mut off = mr("iris.jar.disabled", "YL57xq9U", 'c');
+        off.origin = Origin::Unknown;
+        let mut on = off.clone();
+        on.file = "iris.jar".into();
+        let merged = merge(None, &with(&[on]), &with(&[off]), Prefer::Remote);
+        assert_eq!(merged.refs.keys().cloned().collect::<Vec<_>>(), vec!["mods/iris.jar.disabled".to_string()]);
+    }
+
+    #[test]
+    fn a_duplicate_on_both_sides_is_left_alone() {
+        let both = with(&[mr("a-1.jar", "p", 'a'), mr("a-2.jar", "p", 'b')]);
+        let merged = merge(None, &both, &both, Prefer::Remote);
+        assert_eq!(merged.refs.len(), 2);
     }
 
     #[test]

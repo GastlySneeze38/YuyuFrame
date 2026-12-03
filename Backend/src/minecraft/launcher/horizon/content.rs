@@ -34,8 +34,18 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::Emitter;
 
-const INDEX_URL: &str = "https://horizon-rust.github.io/horizon-mods/index.json";
-const REGISTRY_RELEASES: &str = "https://github.com/horizon-rust/horizon-mods/releases/download/";
+/// Le registre a quitté GitHub (2026-12-03 : `horizon-rust.github.io/horizon-mods` et ses
+/// publications répondent 404) : son index, inchangé (schéma 1), et ses fichiers sont chez
+/// Horizon. L'index nomme encore les anciennes adresses, qu'on récrit à sa lecture
+/// (`moved_addresses`).
+const INDEX_URL: &str = "https://dl.playhorizon.dev/mods/pages/index.json";
+/// Où l'index place encore les fichiers du registre, et où ils sont : mêmes fichiers, mêmes
+/// tailles et empreintes, sous la même étiquette de publication.
+const OLD_REGISTRY_RELEASES: &str = "https://github.com/horizon-rust/horizon-mods/releases/download/";
+const REGISTRY_RELEASES: &str = "https://dl.playhorizon.dev/mods/releases/";
+/// Icônes et captures : `<ancien>/icons/x.png` est maintenant `<nouveau>/icons/x.png`.
+const OLD_REGISTRY_PAGES: &str = "https://horizon-rust.github.io/horizon-mods/";
+const REGISTRY_PAGES: &str = "https://dl.playhorizon.dev/mods/pages/";
 const MAX_FILE: u64 = 64 * 1024 * 1024;
 const MODS_DIR: &str = "horizon-mods";
 /// Où une instance garde ses mods natifs (`<id>.hmod`), allumés ou éteints
@@ -184,11 +194,33 @@ async fn fetch_index() -> Result<(Index, Vec<u8>)> {
 }
 
 fn parse_index(bytes: &[u8]) -> Result<Index> {
-    let index: Index = serde_json::from_slice(bytes)?;
+    let mut index: Index = serde_json::from_slice(bytes)?;
     if index.schema > 1 {
         return Err(anyhow!("Le registre d'Horizon est d'un format plus récent : mets à jour YuyuFrame"));
     }
+    moved_addresses(&mut index);
     Ok(index)
+}
+
+/// Les adresses du registre là où il est maintenant ; celles des projets (leur propre
+/// publication GitHub, leurs images ailleurs) restent telles quelles.
+fn moved_addresses(index: &mut Index) {
+    let moved = |url: &str, old: &str, new: &str| url.strip_prefix(old).map(|rest| format!("{new}{rest}"));
+    for project in &mut index.projects {
+        if let Some(icon) = project.icon.as_deref().and_then(|u| moved(u, OLD_REGISTRY_PAGES, REGISTRY_PAGES)) {
+            project.icon = Some(icon);
+        }
+        for shot in &mut project.screenshots {
+            if let Some(url) = moved(shot, OLD_REGISTRY_PAGES, REGISTRY_PAGES) {
+                *shot = url;
+            }
+        }
+        for version in &mut project.versions {
+            if let Some(url) = moved(&version.file.url, OLD_REGISTRY_RELEASES, REGISTRY_RELEASES) {
+                version.file.url = url;
+            }
+        }
+    }
 }
 
 // ── Ce que charge un build ───────────────────────────────────────────────────
@@ -436,6 +468,8 @@ struct Manifest {
     version: String,
     api: String,
     native: Option<String>,
+    /// Un mod à code WebAssembly (`[wasm]` du manifeste).
+    wasm: bool,
     changes_game: bool,
     icon: Option<String>,
     depends: Vec<String>,
@@ -481,6 +515,7 @@ fn read_manifest(bytes: &[u8], manifest_name: &str) -> Option<Manifest> {
         version: get("version"),
         api: get("api"),
         native: native_table.and_then(|n| n.get("horizon")).and_then(|h| h.as_str()).map(str::to_string),
+        wasm: table.contains_key("wasm"),
         changes_game: native_table.is_some_and(|n| ["mixin", "module", "bridge", "loop", "state"].iter().any(|k| n.contains_key(*k)))
             || table.contains_key("internals"),
         icon,
@@ -703,6 +738,15 @@ fn check_contents(project: &Project, version: &Version, bytes: &[u8]) -> Result<
                 "mod" if m.native.is_some() || m.api != version.api => return Err(wrong("l'API")),
                 "native-mod" if m.native.as_deref() != native_build(&version.api) => return Err(wrong("le build visé")),
                 _ => {}
+            }
+            // Le moteur de l'iPhone ne fait tourner aucun mod à code : iOS interdit la
+            // compilation à la volée, et le moteur refuse ces mods au démarrage
+            // (`horizon_guest_stack::GUEST_STACK_BYTES`). Installé, il ne ferait rien.
+            if cfg!(target_os = "ios") && m.wasm {
+                return Err(anyhow!(
+                    "{} contient du code que l'iPhone ne peut pas faire tourner : seuls les mods de contenu marchent sur iPhone",
+                    project.name
+                ));
             }
             Ok(Some(m))
         }
@@ -1361,8 +1405,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn adresses_du_registre_deplacees() {
+        let index = parse_index(
+            br#"{"schema":1,"projects":[{"id":"a","kind":"mod","name":"A",
+              "icon":"https://horizon-rust.github.io/horizon-mods/icons/a.png?v=1",
+              "screenshots":["https://horizon-rust.github.io/horizon-mods/screenshots/a/1.png"],
+              "versions":[
+                {"version":"1","file":{"name":"a.hmod","url":"https://github.com/horizon-rust/horizon-mods/releases/download/a-1/a.hmod","size":1,"sha256":"00"}},
+                {"version":"2","file":{"name":"a.hmod","url":"https://github.com/alice/a/releases/download/v2/a.hmod","size":1,"sha256":"00"}}]}]}"#,
+        )
+        .unwrap();
+        let p = &index.projects[0];
+        assert_eq!(p.icon.as_deref(), Some("https://dl.playhorizon.dev/mods/pages/icons/a.png?v=1"));
+        assert_eq!(p.screenshots[0], "https://dl.playhorizon.dev/mods/pages/screenshots/a/1.png");
+        assert_eq!(p.versions[0].file.url, "https://dl.playhorizon.dev/mods/releases/a-1/a.hmod");
+        // La publication du projet lui-même ne bouge pas.
+        assert_eq!(p.versions[1].file.url, "https://github.com/alice/a/releases/download/v2/a.hmod");
+    }
+
+    #[test]
     fn adresses_acceptees() {
         assert!(allowed_url("https://github.com/horizon-rust/horizon-mods/releases/download/x-1.0/x-1.0.hmod", "x-1.0.hmod"));
+        assert!(allowed_url("https://dl.playhorizon.dev/mods/releases/x-1.0/x-1.0.hmod", "x-1.0.hmod"));
+        assert!(!allowed_url("https://dl.playhorizon.dev/mods/releases/x-1.0/other.hmod", "x-1.0.hmod"));
         assert!(allowed_url("https://github.com/alice/mymod/releases/download/v1/mymod.hmod", "mymod.hmod"));
         assert!(!allowed_url("https://evil.example/x.hmod", "x.hmod"));
         assert!(!allowed_url("https://github.com/alice/mymod/raw/main/mymod.hmod", "mymod.hmod"));
