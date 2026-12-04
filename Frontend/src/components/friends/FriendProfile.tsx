@@ -16,7 +16,7 @@ import { isDemo } from '@/stores/useDevFlags'
 import { cachedFriendProfile, friendProfileStale, loadFriendProfile } from '@/lib/friendProfileCache'
 import { Skeleton } from '@/components/ui/Skeleton'
 import type { Friend, FriendPresence, MinecraftAccount, PublicProfile, ReportReason, ShowcaseView } from '@/types/friends'
-import { FriendAvatar, GameTile, activityText } from './FriendBits'
+import { FriendAvatar, GameTile, ProfileBio, activityText } from './FriendBits'
 import { ProfileLayout } from './ProfileLayout'
 import { ProfileShowcase } from './ProfileShowcase'
 import { DiscordMark } from './FriendSettingsView'
@@ -63,7 +63,7 @@ export function FriendProfile({ friend, onDone }: { friend: Friend; onDone: () =
         accent={profile?.accent ?? null}
         color={color}
         corner={<MoreMenu friend={friend} onDone={onDone} />}
-        avatar={<FriendAvatar skin={skinOf(friend)} state={p.state} size={72} />}
+        avatar={<FriendAvatar skin={skinOf(friend)} state={p.state} mobile={p.mobile} size={72} />}
         bubble={custom ? <ThoughtBubble accent={profile?.accent ?? null}>{custom}</ThoughtBubble> : null}
         name={friend.username}
         loading={loading}
@@ -81,7 +81,7 @@ export function FriendProfile({ friend, onDone }: { friend: Friend; onDone: () =
           <Skeleton className="skeleton-strong h-3 w-3/5 rounded-full" />
         </div>
       ) : (
-        profile.bio && <p className="rise-in whitespace-pre-line px-4 pt-1.5 text-[12.5px] leading-relaxed text-txt-secondary [overflow-wrap:anywhere]">{profile.bio}</p>
+        profile.bio && <ProfileBio text={profile.bio} className="rise-in mx-4 mt-2.5" />
       )}
 
       <ProfileDetails

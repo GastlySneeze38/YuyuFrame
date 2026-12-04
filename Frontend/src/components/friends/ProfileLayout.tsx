@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { motion, useScroll, useTransform } from 'framer-motion'
+import { animate, motion, useMotionValue, useMotionValueEvent, useScroll, useTransform } from 'framer-motion'
 import { bannerBackground } from '@/lib/profileBanners'
 
 /** Hauteur de l'en-tête déplié : le bandeau (96) et ce qui dépasse de la tête. */
@@ -7,15 +7,24 @@ const OPEN = 144
 /** Bandeau replié. */
 const BANNER_OPEN = 96
 const BANNER_SHUT = 60
-/** Distance de défilement sur laquelle l'en-tête se replie. */
-const RANGE = 84
+/** Place gardée sous l'en-tête replié : le bandeau et un peu d'air. */
+const SHUT_SPACE = BANNER_SHUT + 10
+/** Défilement au-delà duquel l'en-tête se replie (en entier). */
+const COLLAPSE_AT = 6
+/** …et en deçà duquel il se déplie de nouveau. */
+const COLLAPSE_BACK = 1
+/** Durée du repli ou du dépli. */
+const ANIM_MS = 320
+/** Sans événement de molette ou de doigt depuis ce délai, le suivant est un
+ *  nouveau geste (un cran de souris, ou un glissé qui recommence). */
+const GESTURE_QUIET_MS = 250
 
 /**
  * La mise en page d'une fiche de profil (celle d'un ami, la mienne) : un
  * en-tête qui reste en haut et se replie quand on fait défiler.
  *
  * Déplié : la bannière, la tête à cheval dessus, la bulle de statut à côté,
- * le pseudo en grand dessous. Au défilement, la bannière rapetisse, la tête
+ * le pseudo en grand dessous. Dès qu'on défile, d'un seul mouvement, la bannière rapetisse, la tête
  * rétrécit et remonte dans la bannière, la bulle s'efface dès les premiers
  * pixels, et le pseudo réapparaît à droite de la petite tête — le grand, lui,
  * passe sous l'en-tête avec le reste.
@@ -60,28 +69,167 @@ export function ProfileLayout({ banner, accent, color, corner, avatar, bubble, n
   }, [loading])
   const scroller = useRef<HTMLDivElement>(null)
   const { scrollY } = useScroll({ container: scroller })
-  const bannerHeight = useTransform(scrollY, [0, RANGE], [BANNER_OPEN, BANNER_SHUT])
-  const avatarTop = useTransform(scrollY, [0, RANGE], [56, 9])
-  const avatarLeft = useTransform(scrollY, [0, RANGE], [16, 12])
-  const avatarScale = useTransform(scrollY, [0, RANGE], [1, 0.5])
-  const bubbleOpacity = useTransform(scrollY, [0, 28], [1, 0])
-  const bubbleEvents = useTransform(scrollY, (y) => (y > 20 ? 'none' : 'auto'))
-  const nameOpacity = useTransform(scrollY, [RANGE * 0.55, RANGE], [0, 1])
-  const nameX = useTransform(scrollY, [RANGE * 0.55, RANGE], [-10, 0])
-  const shadow = useTransform(scrollY, [RANGE - 12, RANGE], [0, 1])
+  // L'en-tête n'a que deux états (2026-12-04) : dès qu'on descend de quelques
+  // pixels il se replie en entier, revenu tout en haut il se déplie en entier.
+  // Suivre le défilement pixel par pixel laissait un en-tête à moitié replié
+  // quand la fiche ne défilait pas assez pour aller au bout.
+  // Le seuil de retour est plus bas que celui de départ : sans cet écart,
+  // un défilement qui hésite autour du seuil ferait battre l'en-tête.
+  const progress = useMotionValue(0)
+  const collapsed = useRef(false)
+  const setCollapsed = (next: boolean) => {
+    if (next === collapsed.current) return
+    collapsed.current = next
+    animate(progress, next ? 1 : 0, { duration: ANIM_MS / 1000, ease: [0.23, 1, 0.32, 1] })
+  }
+  // Barre de défilement, clavier : on suit la position. Pas après un geste de
+  // molette ou de doigt : arrivé en haut par lui, c'est le geste SUIVANT qui
+  // redéplie (sinon le contenu redescendrait pendant qu'on le fait remonter,
+  // le même double mouvement qu'à la descente).
+  const lastGesture = useRef(0)
+  /** Le dernier geste était-il une molette ou un doigt (et pas le clavier ou
+   *  la barre de défilement) ? Le défilement doux du navigateur arrive en
+   *  haut bien après le cran : un délai ne suffit pas à le reconnaître. */
+  const byGesture = useRef(false)
+  useMotionValueEvent(scrollY, 'change', (y) => {
+    if (y > COLLAPSE_AT) setCollapsed(true)
+    else if (y <= COLLAPSE_BACK && !byGesture.current) setCollapsed(false)
+  })
+  // Molette et doigt : tout en haut, le premier geste vers le bas ne fait QUE
+  // replier l'en-tête (le contenu remonte déjà avec lui ; défiler en plus
+  // l'emmenait deux fois plus loin), et replié tout en haut, un NOUVEAU geste
+  // vers le haut le redéplie — celui qui vient d'y ramener s'arrête là.
+  // Un geste de pavé tactile ou de doigt est une rafale d'événements : ce qui
+  // en reste pendant l'animation est avalé, sinon il défilerait en même temps.
+  useEffect(() => {
+    const el = scroller.current
+    if (!el) return
+    const atTop = () => el.scrollTop <= COLLAPSE_BACK
+    let swallowUntil = 0
+    const onOther = () => { byGesture.current = false }
+    const onWheel = (e: WheelEvent) => {
+      byGesture.current = true
+      const now = performance.now()
+      const newGesture = now - lastGesture.current > GESTURE_QUIET_MS
+      lastGesture.current = now
+      if (now < swallowUntil) {
+        e.preventDefault()
+        return
+      }
+      if (e.deltaY > 0 && !collapsed.current && atTop()) {
+        e.preventDefault()
+        setCollapsed(true)
+        swallowUntil = now + ANIM_MS
+      } else if (e.deltaY < 0 && collapsed.current && atTop()) {
+        e.preventDefault()
+        if (newGesture) {
+          setCollapsed(false)
+          swallowUntil = now + ANIM_MS
+        }
+      }
+    }
+    let touchY: number | null = null
+    let startedAtTop = false
+    let swallowTouch = false
+    const onTouchStart = (e: TouchEvent) => {
+      touchY = e.touches[0]?.clientY ?? null
+      startedAtTop = atTop()
+      swallowTouch = false
+    }
+    const onTouchMove = (e: TouchEvent) => {
+      byGesture.current = true
+      lastGesture.current = performance.now()
+      if (swallowTouch) {
+        e.preventDefault()
+        return
+      }
+      const y = e.touches[0]?.clientY
+      if (touchY === null || y === undefined || !atTop()) return
+      const dy = touchY - y
+      if (dy > 4 && !collapsed.current) {
+        e.preventDefault()
+        setCollapsed(true)
+        swallowTouch = true
+      } else if (dy < -4 && collapsed.current && startedAtTop) {
+        e.preventDefault()
+        setCollapsed(false)
+        swallowTouch = true
+      }
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    el.addEventListener('touchstart', onTouchStart, { passive: true })
+    el.addEventListener('touchmove', onTouchMove, { passive: false })
+    // Clavier, barre de défilement (souris) : on suit de nouveau la position.
+    el.addEventListener('keydown', onOther)
+    el.addEventListener('mousedown', onOther)
+    return () => {
+      el.removeEventListener('wheel', onWheel)
+      el.removeEventListener('touchstart', onTouchStart)
+      el.removeEventListener('touchmove', onTouchMove)
+      el.removeEventListener('keydown', onOther)
+      el.removeEventListener('mousedown', onOther)
+    }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const bannerHeight = useTransform(progress, [0, 1], [BANNER_OPEN, BANNER_SHUT])
+  const avatarTop = useTransform(progress, [0, 1], [56, 9])
+  const avatarLeft = useTransform(progress, [0, 1], [16, 12])
+  const avatarScale = useTransform(progress, [0, 1], [1, 0.5])
+  const bubbleOpacity = useTransform(progress, [0, 0.35], [1, 0])
+  const bubbleEvents = useTransform(progress, (p) => (p > 0.2 ? 'none' : 'auto'))
+  const nameOpacity = useTransform(progress, [0.55, 1], [0, 1])
+  const nameX = useTransform(progress, [0.55, 1], [-10, 0])
+  // Le grand pseudo part pendant que le petit arrive : un seul à la fois.
+  const bigNameOpacity = useTransform(progress, [0, 0.5], [1, 0])
+  const bigNameEvents = useTransform(progress, (p) => (p > 0.5 ? 'none' : 'auto'))
+  const shadow = useTransform(progress, [0.85, 1], [0, 1])
+  // Le contenu remonte sous l'en-tête replié : la place réservée passe de
+  // l'en-tête déplié au replié, et la ligne du grand pseudo se referme. Sa
+  // hauteur est mesurée (elle dépend de ce qu'on met à côté du pseudo).
+  const bigNameRow = useRef<HTMLDivElement>(null)
+  const bigNameH = useRef(0)
+  useEffect(() => {
+    const row = bigNameRow.current
+    if (!row) return
+    const measure = () => { bigNameH.current = row.offsetHeight }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(row)
+    return () => observer.disconnect()
+  }, [])
+  const topSpace = useTransform(progress, (p) => OPEN - (OPEN - SHUT_SPACE) * p)
+  const bigNameHeight = useTransform(progress, (p) => (p === 0 ? 'auto' : bigNameH.current * (1 - p)))
+  const bottomSpace = useTransform(progress, (p) => (OPEN - SHUT_SPACE + bigNameH.current) * p)
 
   return (
     <div className="relative h-full">
-      <div ref={scroller} className="h-full overflow-y-auto">
+      {/* `overflow-anchor: none` : quand la place du haut rétrécit, le
+          navigateur corrigerait le défilement pour garder le contenu en vue,
+          le ramènerait à 0, et l'en-tête se redéplierait aussitôt. */}
+      <div ref={scroller} className="h-full overflow-y-auto [overflow-anchor:none]">
         <div className="flex min-h-full flex-col">
-          {/* La place de l'en-tête déplié. */}
-          <div className="shrink-0" style={{ height: OPEN }} />
+          {/* La place de l'en-tête : celle du déplié, celle du replié une
+              fois replié — le contenu remonte avec lui. */}
+          <motion.div className="shrink-0" style={{ height: topSpace }} />
           {beforeName}
-          <div className="flex items-center gap-2 px-4 pt-1">
-            <p className="min-w-0 truncate text-[20px] font-black leading-tight">{name}</p>
-            {nameExtra}
-          </div>
+          {/* Replié, le pseudo est dans l'en-tête : le grand s'efface et sa
+              ligne se referme, plutôt que de se répéter juste dessous. */}
+          <motion.div className="shrink-0 overflow-hidden" style={{ height: bigNameHeight }}>
+            <motion.div
+              ref={bigNameRow}
+              className="flex items-center gap-2 px-4 pt-1"
+              style={{ opacity: bigNameOpacity, pointerEvents: bigNameEvents }}
+            >
+              <p className="min-w-0 truncate text-[20px] font-black leading-tight">{name}</p>
+              {nameExtra}
+            </motion.div>
+          </motion.div>
           {children}
+          {/* Ce que le contenu a gagné en remontant, rendu en bas : la hauteur
+              totale ne change pas, donc la position de défilement non plus.
+              Sans ça, une fiche à peine plus haute que l'écran ne défilerait
+              plus une fois repliée, reviendrait en haut, et l'en-tête se
+              redéplierait de lui-même. */}
+          <motion.div className="shrink-0" style={{ height: bottomSpace }} />
         </div>
       </div>
 

@@ -2470,6 +2470,7 @@ export const es: TranslationSchema = {
       verified: 'Cuenta de Microsoft verificada',
       copyName: 'Copiar el nombre',
       copied: '¡Copiado!',
+      about: 'Sobre mí',
       nameMc: 'Ver en NameMC',
       titleLabel: 'Título',
       seasonWins: '{{count}} victorias',

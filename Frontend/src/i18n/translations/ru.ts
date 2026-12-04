@@ -2470,6 +2470,7 @@ export const ru: TranslationSchema = {
       verified: 'Подтверждённый аккаунт Microsoft',
       copyName: 'Скопировать ник',
       copied: 'Скопировано!',
+      about: 'Обо мне',
       nameMc: 'Открыть на NameMC',
       titleLabel: 'Титул',
       seasonWins: 'Побед: {{count}}',

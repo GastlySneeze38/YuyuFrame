@@ -2470,6 +2470,7 @@ export const en: TranslationSchema = {
       verified: 'Verified Microsoft account',
       copyName: 'Copy username',
       copied: 'Copied!',
+      about: 'About me',
       nameMc: 'View on NameMC',
       titleLabel: 'Title',
       seasonWins: '{{count}} wins',

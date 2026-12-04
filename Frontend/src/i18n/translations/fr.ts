@@ -2484,6 +2484,7 @@ export const fr = {
       verified: 'Compte Microsoft vérifié',
       copyName: 'Copier le pseudo',
       copied: 'Copié !',
+      about: 'À propos',
       nameMc: 'Voir sur NameMC',
       titleLabel: 'Titre',
       seasonWins: '{{count}} victoires',

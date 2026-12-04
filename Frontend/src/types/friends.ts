@@ -36,6 +36,10 @@ export interface FriendPresence {
   /** Sur un serveur public qu'il ne me montre pas (`server` est alors vide).
    *  Absent d'une API plus ancienne. */
   server_hidden?: boolean
+  /** Présent sur téléphone ou tablette seulement (le PC l'emporte), jamais
+   *  hors ligne : un téléphone à la place de la pastille, comme Discord.
+   *  Absent d'une API plus ancienne. */
+  mobile?: boolean
 }
 
 /** Un compte Minecraft Microsoft prouvé ; le principal représente le joueur. */

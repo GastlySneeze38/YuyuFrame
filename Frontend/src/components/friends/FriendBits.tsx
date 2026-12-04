@@ -7,18 +7,49 @@ import type { Activity, FriendPresence, PresenceState } from '@/types/friends'
 import { withoutDefaultPort } from '@/lib/serverAddress'
 
 /** La tête d'un joueur et sa pastille de statut, posée sur le coin. */
-export function FriendAvatar({ skin, state, size = 36, ring = 'rgb(var(--bg-card))' }: {
+export function FriendAvatar({ skin, state, mobile = false, size = 36, ring = 'rgb(var(--bg-card))' }: {
   skin: string
   state: PresenceState | 'invisible' | null
+  /** Présent sur téléphone seulement (`FriendPresence.mobile`) : un petit
+   *  téléphone à la couleur du statut remplace la pastille, comme Discord.
+   *  Jamais hors ligne, quoi qu'on passe. */
+  mobile?: boolean
   size?: number
   /** Couleur du fond derrière la pastille : elle la détache de la tête. */
   ring?: string
 }) {
   const dot = Math.round(size * 0.36)
+  const ringWidth = Math.max(2, Math.round(size * 0.07))
+  const phone = mobile && !!state && state !== 'offline' && state !== 'invisible'
   return (
     <div className="relative shrink-0" style={{ width: size, height: size }}>
       <SkinFace dataUri={skin} size={size} className="overflow-hidden rounded-[30%]" />
-      {state && (
+      {phone ? (
+        <span
+          className="absolute flex items-end justify-center"
+          style={{
+            width: Math.round(dot * 0.72),
+            height: Math.round(dot * 1.12),
+            right: -dot * 0.1,
+            bottom: -dot * 0.2,
+            borderRadius: Math.max(2, Math.round(dot * 0.18)),
+            background: STATUS_COLORS[state],
+            boxShadow: `0 0 0 ${ringWidth}px ${ring}`,
+            paddingBottom: Math.max(1, Math.round(dot * 0.1)),
+          }}
+        >
+          {/* L'écran du téléphone, et son bouton en bas. */}
+          <span
+            className="absolute"
+            style={{
+              left: '22%', right: '22%', top: '16%', bottom: '30%',
+              borderRadius: 1,
+              background: ring,
+            }}
+          />
+          <span className="rounded-full" style={{ width: Math.max(1.5, dot * 0.12), height: Math.max(1.5, dot * 0.12), background: ring }} />
+        </span>
+      ) : state && (
         <span
           className="absolute rounded-full"
           style={{
@@ -27,10 +58,25 @@ export function FriendAvatar({ skin, state, size = 36, ring = 'rgb(var(--bg-card
             right: -dot * 0.18,
             bottom: -dot * 0.18,
             background: STATUS_COLORS[state],
-            boxShadow: `0 0 0 ${Math.max(2, Math.round(size * 0.07))}px ${ring}`,
+            boxShadow: `0 0 0 ${ringWidth}px ${ring}`,
           }}
         />
       )}
+    </div>
+  )
+}
+
+/**
+ * La bio d'une fiche, dans un bloc à part avec son titre (2026-12-04) :
+ * posée nue sous le pseudo, en petit gris, elle se lisait comme un
+ * sous-titre. Partagée par la fiche d'un ami, la mienne et l'aperçu.
+ */
+export function ProfileBio({ text, className = '' }: { text: string; className?: string }) {
+  const t = useT()
+  return (
+    <div className={`rounded-xl border border-line-soft bg-white/[0.03] px-3.5 py-3 ${className}`}>
+      <p className="mb-1 text-[10.5px] font-bold uppercase tracking-[0.08em] text-txt-muted">{t('friends.profile.about')}</p>
+      <p className="whitespace-pre-line text-[13.5px] leading-relaxed text-txt-primary [overflow-wrap:anywhere]">{text}</p>
     </div>
   )
 }

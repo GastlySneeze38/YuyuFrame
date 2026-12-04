@@ -339,7 +339,7 @@ function FriendRow({ friend, onOpen, dim = false }: { friend: Friend; onOpen: ()
       onPointerDown={() => prefetchFriendProfile(friend.id)}
       className={`group mx-2 flex items-center gap-3 rounded-xl px-2 py-2 text-left transition-colors hover:bg-white/[0.05] ${dim ? 'opacity-60 hover:opacity-100' : ''}`}
     >
-      <FriendAvatar skin={skinOf(friend)} state={friend.presence.state} />
+      <FriendAvatar skin={skinOf(friend)} state={friend.presence.state} mobile={friend.presence.mobile} />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-[13.5px] font-bold">{friend.username}</span>
         <PresenceLine presence={friend.presence} />

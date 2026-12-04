@@ -3,7 +3,7 @@ import { STATUS_COLORS, liveCustom } from '@/lib/friends'
 import { useFriends } from '@/stores/useFriends'
 import { useStore } from '@/stores/useStore'
 import type { FriendPresence, MinecraftAccount, MyProfile, PublicProfile, ShowcaseView } from '@/types/friends'
-import { FriendAvatar } from './FriendBits'
+import { FriendAvatar, ProfileBio } from './FriendBits'
 import { ProfileDetails, ThoughtBubble, useMyServer } from './FriendProfile'
 import { ProfileLayout } from './ProfileLayout'
 
@@ -77,7 +77,7 @@ export function ProfilePreview({ draft, showcase, username }: { draft: MyProfile
       bubble={custom ? <ThoughtBubble accent={bannerShown ? draft.accent : null}>{custom}</ThoughtBubble> : null}
       name={username}
     >
-      {bio && <p className="whitespace-pre-line px-4 pt-1.5 text-[12.5px] leading-relaxed text-txt-secondary [overflow-wrap:anywhere]">{bio}</p>}
+      {bio && <ProfileBio text={bio} className="mx-4 mt-2.5" />}
       <ProfileDetails
         presence={presence}
         showcase={draft.showcase_visibility !== 'me' ? showcase : []}

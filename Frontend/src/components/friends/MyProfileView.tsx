@@ -9,7 +9,7 @@ import { useFriends } from '@/stores/useFriends'
 import { useStore } from '@/stores/useStore'
 import { useT } from '@/i18n'
 import type { MyProfile, ShowcaseView } from '@/types/friends'
-import { FriendAvatar } from './FriendBits'
+import { FriendAvatar, ProfileBio } from './FriendBits'
 import { ProfileDetails, ThoughtBubble } from './FriendProfile'
 import { myAccounts, useMyDiscord, useMyPresence } from './ProfilePreview'
 import { ProfileEditor, showcasePreview } from './ProfileEditor'
@@ -139,7 +139,7 @@ export function MyProfileView() {
         <div className="flex flex-col gap-2.5 px-4 pb-4 pt-1.5">
           {profile.bio_hidden && <p className="text-[11.5px] text-warning">{t('friends.me.bioHidden')}</p>}
           {profile.bio ? (
-            <p className="whitespace-pre-line text-[12.5px] leading-relaxed text-txt-secondary [overflow-wrap:anywhere]">{profile.bio}</p>
+            <ProfileBio text={profile.bio} />
           ) : (
             <p className="text-[12px] italic text-txt-muted">{t('friends.me.noBio')}</p>
           )}
