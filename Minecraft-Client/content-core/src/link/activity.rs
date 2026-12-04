@@ -1,6 +1,6 @@
 //! Ce que le joueur fait en jeu, pour ses amis : le serveur où il est et le
 //! duel en cours. Le jeu l'annonce au launcher (`activity`), qui le joint à son
-//! signal de présence (`Launcher-Client/Backend/src/friends/`).
+//! signal de présence (`Launcher-Yuyuframe/Backend/src/friends/`).
 //!
 //! Deux sources, chacune sur son fil : l'adresse arrive par le contexte de
 //! présence (`presence::bridge::yf_presence_context`, une fois par seconde),

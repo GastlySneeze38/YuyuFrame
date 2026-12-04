@@ -12,13 +12,13 @@ build/
 .DS_Store
 
 # ── Frontend (Vite/React) ──
-Launcher-Client/Frontend/node_modules/
-Launcher-Client/Frontend/out/
-Launcher-Client/Frontend/dist/
+Launcher-Yuyuframe/Frontend/node_modules/
+Launcher-Yuyuframe/Frontend/out/
+Launcher-Yuyuframe/Frontend/dist/
 *.tsbuildinfo
 
 # ── Backend (Rust) ──
-Launcher-Client/Backend/target/
+Launcher-Yuyuframe/Backend/target/
 target/
 *.db-shm
 *.db-wal
@@ -44,4 +44,4 @@ mappings/
 # ── Secrets ──
 .env
 !.env.example
-Launcher-Client/Backend/updater.key
+Launcher-Yuyuframe/Backend/updater.key

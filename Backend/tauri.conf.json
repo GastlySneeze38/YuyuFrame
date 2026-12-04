@@ -34,18 +34,18 @@
     "icon": ["icons/icon.ico"],
     "createUpdaterArtifacts": true,
     "resources": {
-      "../Launcher-Agent/build/launcher-agent.jar": "agent/launcher-agent.jar",
-      "../Launcher-Agent/content-core/target/release/content_core.dll": "agent/content_core.dll",
-      "../Launcher-Agent/lib/mixin.jar": "agent/libs/mixin.jar",
-      "../Launcher-Agent/lib/asm-9.5.jar": "agent/libs/asm-9.5.jar",
-      "../Launcher-Agent/lib/asm-tree-9.5.jar": "agent/libs/asm-tree-9.5.jar",
-      "../Launcher-Agent/lib/asm-util-9.5.jar": "agent/libs/asm-util-9.5.jar",
-      "../Launcher-Agent/lib/asm-analysis-9.5.jar": "agent/libs/asm-analysis-9.5.jar",
-      "../Launcher-Agent/lib/asm-commons-9.5.jar": "agent/libs/asm-commons-9.5.jar",
-      "../Launcher-Agent/lib/jna.jar": "agent/libs/jna.jar",
-      "../Launcher-Agent/lib/jna-platform.jar": "agent/libs/jna-platform.jar",
-      "../Launcher-Agent/lib/mixinextras.jar": "agent/libs/mixinextras.jar",
-      "../Launcher-Agent/build/lwjgl2-compat.jar": "agent/libs/lwjgl2-compat.jar"
+      "../Minecraft-Client/build/launcher-agent.jar": "agent/launcher-agent.jar",
+      "../Minecraft-Client/content-core/target/release/content_core.dll": "agent/content_core.dll",
+      "../Minecraft-Client/lib/mixin.jar": "agent/libs/mixin.jar",
+      "../Minecraft-Client/lib/asm-9.5.jar": "agent/libs/asm-9.5.jar",
+      "../Minecraft-Client/lib/asm-tree-9.5.jar": "agent/libs/asm-tree-9.5.jar",
+      "../Minecraft-Client/lib/asm-util-9.5.jar": "agent/libs/asm-util-9.5.jar",
+      "../Minecraft-Client/lib/asm-analysis-9.5.jar": "agent/libs/asm-analysis-9.5.jar",
+      "../Minecraft-Client/lib/asm-commons-9.5.jar": "agent/libs/asm-commons-9.5.jar",
+      "../Minecraft-Client/lib/jna.jar": "agent/libs/jna.jar",
+      "../Minecraft-Client/lib/jna-platform.jar": "agent/libs/jna-platform.jar",
+      "../Minecraft-Client/lib/mixinextras.jar": "agent/libs/mixinextras.jar",
+      "../Minecraft-Client/build/lwjgl2-compat.jar": "agent/libs/lwjgl2-compat.jar"
     }
   },
   "plugins": {

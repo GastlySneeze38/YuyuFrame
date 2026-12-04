@@ -1,6 +1,6 @@
 //! Le canal entre le launcher et le jeu qu'il vient de lancer : un tube nommé,
 //! à double sens, que le jeu ouvre depuis `content_core.dll`
-//! (`Launcher-Agent/content-core/src/link/`).
+//! (`Minecraft-Client/content-core/src/link/`).
 //!
 //! Il remplace trois bricolages à sens unique : l'événement Windows « jeu
 //! prêt », le jeton du compte YuyuFrame écrit sur l'entrée standard du jeu, et

@@ -1,0 +1,4 @@
+# Propre à ce PC (exclu de git par .git/info/exclude) : D: manque de place,
+# la compilation du launcher se fait sur E:.
+[build]
+target-dir = "E:/cargo-target/yuyuframe-launcher"

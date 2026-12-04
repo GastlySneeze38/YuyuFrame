@@ -1,0 +1,22 @@
+# Le client YuyuFrame pour Horizon : un mod natif, compilé par le launcher sur la machine du joueur
+# contre le build d'Horizon que [native] épingle (docs/client-horizon/architecture.md).
+id = "yuyuframe"
+name = "YuyuFrame"
+version = "0.1.0"
+description = "Le client YuyuFrame en jeu"
+authors = ["YuyuFrame"]
+api = "0.2"
+# Côté client seulement : un serveur n'a pas besoin de l'avoir pour qu'on le rejoigne.
+side = "client"
+# Le client n'ajoute rien aux registres du jeu (ni bloc, ni objet). À confirmer au premier build :
+# si le paquet refuse une liste vide, reprendre la forme du modèle d'Horizon.
+capabilities = []
+
+[native]
+game = "26.3"
+# Le build de départ : nightly du 2026-11-21, dont le SDK et le source sont déjà sur la machine de
+# développement (%APPDATA%\YuyuFrame\horizon\native\sdk\ et source\). Le changer = changer aussi le
+# SDK de .horizon/sdk/ (README.md § Préparer le SDK).
+horizon = "f037744a79f9982c47876f49c5a3067279f88706"
+# La révision de horizon-mixins que donne le sdk.json de ce build.
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

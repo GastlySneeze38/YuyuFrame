@@ -1,0 +1,9 @@
+[package]
+name = "yuyu-platform"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+description = "Ce qui dépend du système pour le client YuyuFrame : canal avec le launcher, fichiers, liens"
+
+[dependencies]

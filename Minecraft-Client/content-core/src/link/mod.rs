@@ -1,6 +1,6 @@
 //! Le canal entre le jeu et le launcher qui l'a lancé : un tube nommé, à
 //! double sens. Le launcher le crée avant de lancer le jeu et lui en donne le
-//! nom (`Launcher-Client/Backend/src/play/game_link.rs`, où le protocole est
+//! nom (`Launcher-Yuyuframe/Backend/src/play/game_link.rs`, où le protocole est
 //! décrit) ; le jeu l'ouvre ici.
 //!
 //! Le jeu pose une question, le launcher répond : une ligne dans chaque sens,

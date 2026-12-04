@@ -1,5 +1,5 @@
 //! Inviter un ami depuis le jeu : la liste des amis et l'invitation passent
-//! par le launcher (`Launcher-Client/Backend/src/play/game_link.rs`, questions
+//! par le launcher (`Launcher-Yuyuframe/Backend/src/play/game_link.rs`, questions
 //! `friends` et `invite`), qui parle au serveur avec le compte YuyuFrame — le
 //! jeu n'a jamais besoin du jeton pour ça.
 //!

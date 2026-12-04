@@ -1,0 +1,3 @@
+target/
+# Le SDK du build épinglé, extrait sur chaque machine (README.md § Préparer le SDK).
+/.horizon

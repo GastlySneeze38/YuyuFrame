@@ -10,7 +10,7 @@ pub(super) fn launcher_agent_dir() -> PathBuf {
 
 /// Sous-dossier libs/ de launcher_agent_dir() — mixin.jar + asm-*.jar, séparés
 /// du jar principal pour laisser la racine ouverte au chargement dynamique de
-/// mods (voir build.bat de Launcher-Agent).
+/// mods (voir build.bat de Minecraft-Client).
 pub(super) fn launcher_agent_libs_dir() -> PathBuf {
     launcher_agent_dir().join("libs")
 }

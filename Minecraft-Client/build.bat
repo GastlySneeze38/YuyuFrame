@@ -109,7 +109,7 @@ echo.
 
 :: --- Telecharger les dependances manquantes ----------------------------------
 :: Memes dependances que p2p-agent (Mixin standalone + ASM) mais copie
-:: independante dans Launcher-Agent\lib\ — aucun partage de jar entre agents.
+:: independante dans Minecraft-Client\lib\ — aucun partage de jar entre agents.
 
 if not exist "%LIB%" mkdir "%LIB%"
 

@@ -36,7 +36,7 @@ jobs:
       # Côte à côte, comme dans le monorepo et le job Android de release.yml.
       - uses: actions/checkout@v4
         with:
-          path: Launcher-Client
+          path: Launcher-Yuyuframe
 
       - uses: actions/checkout@v4
         with:
@@ -57,13 +57,13 @@ jobs:
           shared-key: ios
           workspaces: |
             horizon-android
-            Launcher-Client/Backend
+            Launcher-Yuyuframe/Backend
 
       - name: Install the iOS project generator
         run: brew install xcodegen
 
       - name: Install frontend deps
-        working-directory: Launcher-Client/Frontend
+        working-directory: Launcher-Yuyuframe/Frontend
         run: npm ci
 
       # La phase « Build Rust Code » du projet Xcode lance
@@ -74,9 +74,9 @@ jobs:
       # CLI du Frontend, comme la commande qu'on tape.
       # Ce package.json fait aussi de Backend/ le dossier d'où Tauri lance
       # `beforeBuildCommand` (`npm --prefix Frontend run build`, écrit pour
-      # Launcher-Client/) : un lien Backend/Frontend → ../Frontend le garde juste.
+      # Launcher-Yuyuframe/) : un lien Backend/Frontend → ../Frontend le garde juste.
       - name: Point npm at the Tauri CLI
-        working-directory: Launcher-Client/Backend
+        working-directory: Launcher-Yuyuframe/Backend
         run: |
           cat > package.json <<'EOF'
           { "private": true, "scripts": { "tauri": "npx --prefix ../Frontend tauri" } }
@@ -85,14 +85,14 @@ jobs:
           test -f Frontend/package.json
 
       - name: Generate the iOS project
-        working-directory: Launcher-Client/Backend
+        working-directory: Launcher-Yuyuframe/Backend
         run: npx --prefix ../Frontend tauri ios init --ci
 
       # `tauri ios init` pose les icônes par défaut de Tauri : les nôtres
       # (icons/ios, mêmes noms que son Contents.json) ne sont recopiées que par
       # `tauri icon`. On les met à leur place.
       - name: Use the YuyuFrame icons
-        working-directory: Launcher-Client/Backend
+        working-directory: Launcher-Yuyuframe/Backend
         run: |
           set -euo pipefail
           dest=$(find gen/apple -type d -name 'AppIcon.appiconset' | head -1)
@@ -114,7 +114,7 @@ jobs:
       # (-exportArchive) passe tel quel : il échoue sans signature, seule la
       # .app compte. Le moteur est compilé ici, par la phase « Build Rust Code ».
       - name: Build the app without signing it
-        working-directory: Launcher-Client/Backend
+        working-directory: Launcher-Yuyuframe/Backend
         run: |
           mkdir -p "$RUNNER_TEMP/bin"
           cat > "$RUNNER_TEMP/bin/xcodebuild" <<'EOF'

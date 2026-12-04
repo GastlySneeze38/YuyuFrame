@@ -44,7 +44,7 @@ Supported versions for the agent: **1.8.9** (vanilla, on Java 25 and LWJGL 3), *
 ```
 Backend/         Tauri 2 + Rust — launching, Microsoft auth, instances, local SQLite database
 Frontend/        React + TypeScript — interface (Vite, Tailwind, Zustand)
-Launcher-Agent/  In-game Java agent (Sponge Mixin), one mixin folder per Minecraft version
+Minecraft-Client/  In-game Java agent (Sponge Mixin), one mixin folder per Minecraft version
   content-core/  Rust JNI library — Modrinth search and downloads from the game
 ```
 
@@ -62,7 +62,7 @@ Requirements (Windows):
 The agent and the JNI library must be built **before** the launcher, since the Tauri build embeds them. Always build them through their `build.bat`, never with `javac` or `cargo build` by hand:
 
 ```bat
-cd Launcher-Agent\content-core
+cd Minecraft-Client\content-core
 build.bat
 
 cd ..

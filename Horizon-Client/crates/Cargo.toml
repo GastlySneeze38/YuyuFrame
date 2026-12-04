@@ -1,0 +1,10 @@
+# Les crates pures du client Horizon : aucune ne dépend de l'API d'Horizon, donc elles se
+# vérifient et se testent sans SDK (`cargo test --manifest-path crates/Cargo.toml`).
+[workspace]
+resolver = "3"
+members = [
+    "yuyu-hook-points",
+    "yuyu-client",
+    "yuyu-graphics",
+    "yuyu-platform",
+]

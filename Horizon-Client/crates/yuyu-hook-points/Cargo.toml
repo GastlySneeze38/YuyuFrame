@@ -1,0 +1,9 @@
+[package]
+name = "yuyu-hook-points"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+description = "Les points d'accroche du client YuyuFrame : ce qu'on veut faire dans le jeu, jamais le nom qui le porte chez Horizon"
+
+[dependencies]

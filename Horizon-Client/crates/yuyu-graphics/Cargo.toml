@@ -1,0 +1,14 @@
+[package]
+name = "yuyu-graphics"
+version = "0.1.0"
+edition = "2024"
+# Faite pour être publiée (docs/client-horizon/bibliotheque-graphique.md § Publier) ; pas avant
+# qu'elle soit stable.
+publish = false
+license = "MIT OR Apache-2.0"
+description = "Bibliothèque graphique pour dessiner une interface dans les mods Horizon : rectangles arrondis, ombres, dégradés, texte, images, verre dépoli"
+
+[dependencies]
+# Pas encore de wgpu : la bibliothèque doit utiliser le wgpu du jeu (`mod_render::wgpu`), pas une
+# copie à elle. Comment le lui donner est la première question de la phase 2
+# (README.md du client § Questions ouvertes).

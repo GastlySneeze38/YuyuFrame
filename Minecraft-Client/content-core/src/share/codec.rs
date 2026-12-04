@@ -1,7 +1,7 @@
 //! Le codec des liens `yuyuframe://<sorte>/<données>` : zstd au niveau maximal
 //! avec le dictionnaire figé du launcher, puis base 32 768.
 //!
-//! **Copie du launcher** (`Launcher-Client/Backend/src/share_link/mod.rs`, où
+//! **Copie du launcher** (`Launcher-Yuyuframe/Backend/src/share_link/mod.rs`, où
 //! tout est expliqué) : même dictionnaire — le fichier du launcher lui-même,
 //! inclus d'ici —, mêmes paramètres zstd, même découpage en parties. Un lien
 //! fait dans le jeu se lit dans le launcher et inversement ; corriger l'un,

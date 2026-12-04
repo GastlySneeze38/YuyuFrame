@@ -1,0 +1,11 @@
+[package]
+name = "yuyu-client"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+description = "Le client YuyuFrame lui-même (modules, interface, réglages), sans rien d'Horizon"
+
+[dependencies]
+yuyu-hook-points = { path = "../yuyu-hook-points" }
+yuyu-graphics = { path = "../yuyu-graphics" }

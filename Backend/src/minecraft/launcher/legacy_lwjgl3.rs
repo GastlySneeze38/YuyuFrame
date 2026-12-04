@@ -5,7 +5,7 @@
 //! `Mouse`, `GL11.glGetFloat`…). Le launcher la remplace ici par LWJGL 3.4.1 —
 //! la même que Minecraft 26.1.2 — et ajoute `lwjgl2-compat.jar`, la couche de
 //! compatibilité reprise de legacy-lwjgl3 (LGPL-2.1) que construit
-//! `Launcher-Agent/build.bat`. Les méthodes LWJGL 2 manquantes sur les classes
+//! `Minecraft-Client/build.bat`. Les méthodes LWJGL 2 manquantes sur les classes
 //! LWJGL 3 sont recréées par les mixins `apimixin/v1_8_9/lwjgl` de l'agent :
 //! sans agent, le jeu ne démarre pas sur cette plateforme.
 
@@ -22,7 +22,7 @@ use super::agent_deploy::launcher_agent_libs_dir;
 ///
 /// S'y ajoutent, depuis le 2026-10-06, les deux bibliothèques dont le
 /// renderer de terrain de l'agent a besoin et que la 1.8.9 n'a pas : JOML
-/// 1.10.5 et fastutil 7.1.0 (`Launcher-Agent/…/celeritas/PROVENANCE.md`).
+/// 1.10.5 et fastutil 7.1.0 (`Minecraft-Client/…/celeritas/PROVENANCE.md`).
 /// Mêmes dépôt et forme que les autres ; empreintes relevées sur les jars
 /// servis par `libraries.minecraft.net`. Sans elles l'agent démarre quand
 /// même et garde le rendu d'origine.

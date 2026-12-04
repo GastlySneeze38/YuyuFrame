@@ -1,0 +1,24 @@
+# La crate du mod : la seule que le jeu charge. Elle relie les points d'accroche
+# (crates/yuyu-hook-points) à l'API d'Horizon par les brackets (src/brackets/), et enregistre le
+# client auprès du jeu. L'identité du mod (id, version) est dans horizon-mod.toml, pas ici.
+[package]
+name = "yuyu-horizon-mod"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[dependencies]
+# L'API du build épinglé, extraite dans .horizon/sdk/ (README.md § Préparer le SDK). Le launcher,
+# lui, compile contre sa propre copie du même build.
+horizon-mod-api = { path = ".horizon/sdk/api/crates/horizon-mod-api" }
+
+yuyu-hook-points = { path = "crates/yuyu-hook-points" }
+yuyu-client = { path = "crates/yuyu-client" }
+yuyu-graphics = { path = "crates/yuyu-graphics" }
+yuyu-platform = { path = "crates/yuyu-platform" }
+
+# Les crates pures ont leur propre workspace (crates/Cargo.toml) : elles se vérifient et se testent
+# sans le SDK d'Horizon.
+[workspace]
+exclude = ["crates"]

@@ -16,7 +16,7 @@ use serde::Serialize;
 use super::legacy_lwjgl3::uses_legacy_lwjgl3;
 
 /// Version de Java minimale de `launcher-agent.jar` — celle de son
-/// `--release` dans `Launcher-Agent/build.bat`. Les deux doivent bouger
+/// `--release` dans `Minecraft-Client/build.bat`. Les deux doivent bouger
 /// ensemble.
 pub const MIN_JAVA: u32 = 25;
 

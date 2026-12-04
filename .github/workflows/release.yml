@@ -47,12 +47,12 @@ jobs:
       # (voir CLAUDE.md) — même procédure qu'en local, juste non-interactive
       # ici (CI=true, déjà positionné par le runner, désactive les `pause`).
       - name: Build content-core (DLL JNI)
-        working-directory: Launcher-Agent/content-core
+        working-directory: Minecraft-Client/content-core
         shell: cmd
         run: build.bat
 
       - name: Build LauncherAgent (jar Mixin)
-        working-directory: Launcher-Agent
+        working-directory: Minecraft-Client
         shell: cmd
         run: build.bat
 
@@ -100,7 +100,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          path: Launcher-Client
+          path: Launcher-Yuyuframe
 
       - uses: actions/checkout@v4
         with:
@@ -147,7 +147,7 @@ jobs:
           shared-key: android
           workspaces: |
             horizon-android
-            Launcher-Client/Backend
+            Launcher-Yuyuframe/Backend
 
       - name: Make room for the build
         run: |
@@ -172,7 +172,7 @@ jobs:
           java-version: '21'
 
       - name: Install frontend deps
-        working-directory: Launcher-Client/Frontend
+        working-directory: Launcher-Yuyuframe/Frontend
         run: npm ci
 
       - name: Unpack the signing key
@@ -184,7 +184,7 @@ jobs:
           echo "YUYU_ANDROID_KEYSTORE=$RUNNER_TEMP/yuyuframe-release.jks" >> "$GITHUB_ENV"
 
       - name: Build the APK
-        working-directory: Launcher-Client/Backend
+        working-directory: Launcher-Yuyuframe/Backend
         env:
           YUYU_ANDROID_KEY_ALIAS: ${{ secrets.YUYU_ANDROID_KEY_ALIAS }}
           YUYU_ANDROID_KEY_PASSWORD: ${{ secrets.YUYU_ANDROID_KEY_PASSWORD }}
@@ -195,8 +195,8 @@ jobs:
       # un *-unsigned.apk voudrait dire que la clé n'a pas été prise.
       - name: Find the APK
         run: |
-          find Launcher-Client/Backend/gen/android/app/build/outputs -name '*.apk' -print
-          apk=$(find Launcher-Client/Backend/gen/android/app/build/outputs -name '*.apk' ! -name '*unsigned*' | grep -i release | head -1)
+          find Launcher-Yuyuframe/Backend/gen/android/app/build/outputs -name '*.apk' -print
+          apk=$(find Launcher-Yuyuframe/Backend/gen/android/app/build/outputs -name '*.apk' ! -name '*unsigned*' | grep -i release | head -1)
           test -n "$apk" || { echo "aucun APK signé produit"; exit 1; }
           echo "APK=$apk" >> "$GITHUB_ENV"
 
