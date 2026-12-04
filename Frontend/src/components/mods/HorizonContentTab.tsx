@@ -21,6 +21,8 @@ import { SkeletonRows } from '@/components/ui/Skeleton'
 import { SearchIcon } from '@/components/ui/icons/SearchIcon'
 import { PlugIcon } from '@/components/ui/icons/PlugIcon'
 import { PacksTab } from './PacksTab'
+import { Sheet } from '@/mobile/ui/Sheet'
+import { useIsMobile } from '@/mobile/useIsMobile'
 import type { Instance } from '@/types'
 import type {
   HorizonDataPack, HorizonInstalled, HorizonInstalledPack, HorizonKind, HorizonLeftOut, HorizonNativeReport,
@@ -457,17 +459,13 @@ function Browse({ instance, kinds, chips, query: externalQuery, installed, packs
       )}
       <Pagination page={page} pageCount={pageCount} onChange={setPage} />
 
-      <AnimatePresence>
-        {detail && (
-          <ProjectDetail
-            project={detail}
-            mine={byProject.get(detail.id)}
-            busy={busy === detail.id}
-            onClose={() => setDetail(null)}
-            onInstall={(version) => install(detail, version)}
-          />
-        )}
-      </AnimatePresence>
+      <ProjectDetailHost
+        project={detail}
+        mine={detail ? byProject.get(detail.id) : undefined}
+        busy={!!detail && busy === detail.id}
+        onClose={() => setDetail(null)}
+        onInstall={(version) => { if (detail) void install(detail, version) }}
+      />
       <AnimatePresence>
         {toWorld && (
           <WorldPicker
@@ -577,6 +575,37 @@ function ProjectCard({ project, mine, busy, onOpen, onInstall }: {
   )
 }
 
+/** La fiche d'un projet : fenêtre au centre sur PC, feuille qui monte du bas
+ *  sur un écran de téléphone (`Sheet`, rendue dans `document.body` : posée dans l'écran
+ *  Mods, la fenêtre se refermait au premier toucher). `project` nul = fermée. */
+function ProjectDetailHost({ project, mine, busy, onClose, onInstall }: {
+  project: HorizonProject | null
+  mine?: Mine
+  busy: boolean
+  onClose: () => void
+  onInstall: (version?: string) => void
+}) {
+  // Le dernier projet ouvert reste affiché le temps que la feuille redescende.
+  const last = useRef<HorizonProject | null>(null)
+  if (project) last.current = project
+  const shown = project ?? last.current
+  // La disposition du téléphone (largeur d'écran), comme tous ses écrans :
+  // l'appli téléphone, et l'aperçu navigateur en mode appareil.
+  const phone = useIsMobile()
+  if (phone) {
+    return (
+      <Sheet open={!!project} onClose={onClose} label={shown?.name} full bodyClassName="">
+        {shown && <DetailBody phone project={shown} mine={mine} busy={busy} onClose={onClose} onInstall={onInstall} />}
+      </Sheet>
+    )
+  }
+  return (
+    <AnimatePresence>
+      {project && <ProjectDetail project={project} mine={mine} busy={busy} onClose={onClose} onInstall={onInstall} />}
+    </AnimatePresence>
+  )
+}
+
 function ProjectDetail({ project, mine, busy, onClose, onInstall }: {
   project: HorizonProject
   mine?: Mine
@@ -584,145 +613,169 @@ function ProjectDetail({ project, mine, busy, onClose, onInstall }: {
   onClose: () => void
   onInstall: (version?: string) => void
 }) {
-  const t = useT()
-  // Même fiche que celle d'un mod Modrinth (`ModDetailModal`) : en-tête,
-  // onglets Versions puis Description, lignes de version identiques.
-  const [tab, setTab] = useState<'versions' | 'description'>('versions')
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
-  const hint = project.kind === 'native-mod' ? t('mods.horizon.nativeHint')
-    : project.kind === 'datapack' ? t('mods.horizon.datapackHint')
-      : project.kind === 'modpack' ? t('mods.horizon.modpackHint')
-        : null
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(0,0,0,0.6)] p-6 backdrop-blur-[4px]"
       onClick={(e) => { if (e.target === e.currentTarget) onClose() }}
     >
       <div className="flex h-[min(85vh,820px)] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[rgba(255,255,255,0.08)] bg-[rgb(var(--bg-card))] shadow-[0_24px_80px_rgba(0,0,0,0.6)]">
-        <div className="flex flex-shrink-0 items-start gap-4 px-6 pb-4 pt-6">
-          <div className="flex h-[60px] w-[60px] flex-shrink-0 items-center justify-center overflow-hidden rounded-[16px] bg-[rgba(255,255,255,0.06)]">
-            {project.icon ? <RemoteImage src={project.icon} eager className="h-full w-full object-cover" /> : <PlugIcon size={26} color="rgba(255,255,255,0.2)" />}
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5">
-              <p className="truncate text-[18px] font-black text-white">{project.name}</p>
-              <KindBadge kind={project.kind} />
-            </div>
-            <p className="mt-0.5 line-clamp-2 text-[12.5px] text-[rgba(255,255,255,0.5)]">{project.summary}</p>
-            <div className="mt-2 flex flex-wrap items-center gap-1.5">
-              <span className="flex items-center gap-1 text-[11px] text-[rgba(255,255,255,0.35)]">
-                <svg viewBox="0 0 24 24" fill="currentColor" width={11} height={11}><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z" /></svg>
-                {formatDownloadCount(project.downloads)}
-              </span>
-              {project.categories.slice(0, 4).map((c) => (
-                <span key={c} className="rounded-full bg-[rgba(255,255,255,0.06)] px-2 py-0.5 text-[10px] text-[rgba(255,255,255,0.45)]">{c}</span>
-              ))}
-              <span className="rounded-full bg-[rgba(255,255,255,0.06)] px-2 py-0.5 text-[10px] text-[rgba(255,255,255,0.45)]">
-                {project.signed ? t('mods.horizon.signed') : t('mods.horizon.unsigned')}
-              </span>
-              {mine && (
-                <span className="rounded-full bg-[rgb(var(--accent)/0.2)] px-2 py-0.5 text-[10px] font-semibold text-[rgb(var(--accent-text))]">
-                  {t('mods.installedVersion', { version: mine.version })}
-                </span>
-              )}
-              {project.source.startsWith('https://') && (
-                <button onClick={() => openExternal(project.source)} className="rounded-full px-2 py-0.5 text-[10px] font-semibold text-[rgba(255,255,255,0.5)] hover:bg-[rgba(255,255,255,0.06)] hover:text-white">
-                  {t('mods.horizon.source')} ↗
-                </button>
-              )}
-            </div>
-          </div>
-          <CloseButton onClick={onClose} />
-        </div>
-
-        {hint && (
-          <p className={`mx-6 mb-3 flex-shrink-0 rounded-xl px-3.5 py-2 text-[11.5px] ${
-            project.kind === 'native-mod'
-              ? 'border border-[rgba(250,204,21,0.22)] bg-[rgba(250,204,21,0.06)] text-[rgba(253,230,138,0.9)]'
-              : 'border border-[rgba(255,255,255,0.06)] bg-[rgba(255,255,255,0.03)] text-[rgba(255,255,255,0.6)]'
-          }`}>{hint}</p>
-        )}
-
-        <nav className="flex flex-shrink-0 gap-1 border-b border-[rgba(255,255,255,0.07)] px-6">
-          {(['versions', 'description'] as const).map((k) => (
-            <button
-              key={k}
-              onClick={() => setTab(k)}
-              className={`relative px-4 pb-3 pt-1 text-[13px] font-bold transition-colors ${tab === k ? 'text-white' : 'text-[rgba(255,255,255,0.4)] hover:text-[rgba(255,255,255,0.7)]'}`}
-            >
-              {t(k === 'versions' ? 'mods.tabs.versions' : 'mods.tabs.description')}
-              {tab === k && <motion.span layoutId="horizon-detail-tab" transition={SNAP} className="absolute inset-x-2 -bottom-px h-[2px] rounded-full bg-accent" />}
-            </button>
-          ))}
-        </nav>
-
-        {tab === 'description' ? (
-          <div className="min-h-0 flex-1 overflow-y-auto px-7 py-6">
-            {project.screenshots.length > 0 && (
-              <div className="mb-4 flex gap-2 overflow-x-auto pb-1">
-                {project.screenshots.map((s) => (
-                  <div key={s} className="h-36 flex-shrink-0 overflow-hidden rounded-lg bg-[rgba(255,255,255,0.04)]">
-                    <RemoteImage src={s} className="h-full w-auto" />
-                  </div>
-                ))}
-              </div>
-            )}
-            {project.description.trim()
-              ? <RichDescription source={project.description} />
-              : <p className="text-[13px] text-[rgba(255,255,255,0.6)]">{project.summary}</p>}
-          </div>
-        ) : (
-          <div className="flex min-h-0 flex-1 flex-col gap-3 px-6 py-4">
-            <p className="flex-shrink-0 text-[11px] font-bold uppercase tracking-[0.06em] text-[rgba(255,255,255,0.4)]">
-              {t('mods.availableVersions')}
-            </p>
-            <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto pr-1">
-              {project.versions.map((v, i) => {
-                const isInstalled = mine?.version === v.version
-                return (
-                  <div
-                    key={v.version}
-                    className={`flex items-center gap-3 rounded-xl border border-[rgba(255,255,255,0.06)] px-3 py-2 ${
-                      isInstalled ? 'bg-[rgb(var(--accent)/0.1)]' : 'bg-[rgba(255,255,255,0.03)]'
-                    }`}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="text-[12.5px] font-semibold text-white">{v.version}</span>
-                        {i === 0 && <span className="text-[9.5px] font-bold uppercase text-[rgba(74,222,128,0.85)]">{t('mods.horizon.latest')}</span>}
-                      </div>
-                      <p className="mt-0.5 text-[10.5px] text-[rgba(255,255,255,0.3)]">
-                        {v.published} · {formatBytes(v.size)}
-                        {v.made_for && ` · ${t('mods.horizon.madeForCommit', { commit: v.made_for.slice(0, 7) })}`}
-                      </p>
-                      {v.changelog && <p className="mt-1 line-clamp-3 whitespace-pre-line text-[11px] text-[rgba(255,255,255,0.5)]">{v.changelog}</p>}
-                    </div>
-                    <motion.button {...pressIf(!(isInstalled || busy))}
-                      onClick={() => onInstall(v.version)}
-                      disabled={isInstalled || busy}
-                      className={`flex h-7 flex-shrink-0 items-center gap-1.5 rounded-lg border px-3 text-[11px] font-semibold transition-all duration-150 active:scale-95 ${
-                        isInstalled
-                          ? 'cursor-not-allowed border-[rgba(255,255,255,0.08)] bg-[rgba(255,255,255,0.05)] text-[rgba(255,255,255,0.3)]'
-                          : busy
-                            ? 'cursor-not-allowed border-[rgb(var(--accent)/0.5)] bg-[rgba(40,38,65,0.7)] text-[rgba(255,255,255,0.85)]'
-                            : 'cursor-pointer border-[rgb(var(--accent)/0.5)] bg-[rgb(var(--accent)/0.3)] text-[rgba(255,255,255,0.85)]'
-                      }`}
-                    >
-                      {busy ? <ButtonSpinner size={12} trackColor="rgba(255,255,255,0.15)" />
-                        : isInstalled ? t('mods.installedBadge') : mine ? t('mods.switchButton') : t('mods.installButton')}
-                    </motion.button>
-                  </div>
-                )
-              })}
-            </div>
-          </div>
-        )}
+        <DetailBody project={project} mine={mine} busy={busy} onClose={onClose} onInstall={onInstall} />
       </div>
     </div>
+  )
+}
+
+/** Le contenu de la fiche, commun aux deux formes. Sur téléphone tout suit le
+ *  défilement de la feuille ; sur PC l'en-tête reste et chaque onglet défile. */
+function DetailBody({ project, mine, busy, onClose, onInstall, phone = false }: {
+  project: HorizonProject
+  mine?: Mine
+  busy: boolean
+  onClose: () => void
+  onInstall: (version?: string) => void
+  phone?: boolean
+}) {
+  const t = useT()
+  // Même fiche que celle d'un mod Modrinth (`ModDetailModal`) : en-tête,
+  // onglets Versions puis Description, lignes de version identiques. Sur
+  // téléphone la description d'abord : c'est elle qu'on vient lire.
+  const [tab, setTab] = useState<'versions' | 'description'>(phone ? 'description' : 'versions')
+  useEffect(() => { setTab(phone ? 'description' : 'versions') }, [project.id, phone])
+  const hint = project.kind === 'native-mod' ? t('mods.horizon.nativeHint')
+    : project.kind === 'datapack' ? t('mods.horizon.datapackHint')
+      : project.kind === 'modpack' ? t('mods.horizon.modpackHint')
+        : null
+  const pad = phone ? 'px-5' : 'px-6'
+  const tabs = phone ? (['description', 'versions'] as const) : (['versions', 'description'] as const)
+  return (
+    <>
+      <div className={`flex flex-shrink-0 items-start gap-4 ${pad} ${phone ? 'pb-3 pt-1' : 'pb-4 pt-6'}`}>
+        <div className={`flex flex-shrink-0 items-center justify-center overflow-hidden rounded-[16px] bg-[rgba(255,255,255,0.06)] ${phone ? 'h-[52px] w-[52px]' : 'h-[60px] w-[60px]'}`}>
+          {project.icon ? <RemoteImage src={project.icon} eager className="h-full w-full object-cover" /> : <PlugIcon size={26} color="rgba(255,255,255,0.2)" />}
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <p className={`truncate font-black text-white ${phone ? 'text-[17px]' : 'text-[18px]'}`}>{project.name}</p>
+            <KindBadge kind={project.kind} />
+          </div>
+          <p className="mt-0.5 line-clamp-2 text-[12.5px] text-[rgba(255,255,255,0.5)]">{project.summary}</p>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <span className="flex items-center gap-1 text-[11px] text-[rgba(255,255,255,0.35)]">
+              <svg viewBox="0 0 24 24" fill="currentColor" width={11} height={11}><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z" /></svg>
+              {formatDownloadCount(project.downloads)}
+            </span>
+            {project.categories.slice(0, 4).map((c) => (
+              <span key={c} className="rounded-full bg-[rgba(255,255,255,0.06)] px-2 py-0.5 text-[10px] text-[rgba(255,255,255,0.45)]">{c}</span>
+            ))}
+            <span className="rounded-full bg-[rgba(255,255,255,0.06)] px-2 py-0.5 text-[10px] text-[rgba(255,255,255,0.45)]">
+              {project.signed ? t('mods.horizon.signed') : t('mods.horizon.unsigned')}
+            </span>
+            {mine && (
+              <span className="rounded-full bg-[rgb(var(--accent)/0.2)] px-2 py-0.5 text-[10px] font-semibold text-[rgb(var(--accent-text))]">
+                {t('mods.installedVersion', { version: mine.version })}
+              </span>
+            )}
+            {project.source.startsWith('https://') && (
+              <button onClick={() => openExternal(project.source)} className="rounded-full px-2 py-0.5 text-[10px] font-semibold text-[rgba(255,255,255,0.5)] hover:bg-[rgba(255,255,255,0.06)] hover:text-white">
+                {t('mods.horizon.source')} ↗
+              </button>
+            )}
+          </div>
+        </div>
+        {/* Sur téléphone la feuille se ferme d'un glissé ou par le fond. */}
+        {!phone && <CloseButton onClick={onClose} />}
+      </div>
+
+      {hint && (
+        <p className={`${phone ? 'mx-5' : 'mx-6'} mb-3 flex-shrink-0 rounded-xl px-3.5 py-2 text-[11.5px] ${
+          project.kind === 'native-mod'
+            ? 'border border-[rgba(250,204,21,0.22)] bg-[rgba(250,204,21,0.06)] text-[rgba(253,230,138,0.9)]'
+            : 'border border-[rgba(255,255,255,0.06)] bg-[rgba(255,255,255,0.03)] text-[rgba(255,255,255,0.6)]'
+        }`}>{hint}</p>
+      )}
+
+      <nav className={`flex flex-shrink-0 gap-1 border-b border-[rgba(255,255,255,0.07)] ${pad}`}>
+        {tabs.map((k) => (
+          <button
+            key={k}
+            onClick={() => setTab(k)}
+            className={`relative px-4 pb-3 pt-1 text-[13px] font-bold transition-colors ${tab === k ? 'text-white' : 'text-[rgba(255,255,255,0.4)] hover:text-[rgba(255,255,255,0.7)]'}`}
+          >
+            {t(k === 'versions' ? 'mods.tabs.versions' : 'mods.tabs.description')}
+            {tab === k && (phone
+              ? <span className="absolute inset-x-2 -bottom-px h-[2px] rounded-full bg-accent" />
+              : <motion.span layoutId="horizon-detail-tab" transition={SNAP} className="absolute inset-x-2 -bottom-px h-[2px] rounded-full bg-accent" />)}
+          </button>
+        ))}
+      </nav>
+
+      {tab === 'description' ? (
+        <div className={phone ? 'px-5 pb-[max(20px,env(safe-area-inset-bottom))] pt-5' : 'min-h-0 flex-1 overflow-y-auto px-7 py-6'}>
+          {project.screenshots.length > 0 && (
+            <div className="mb-4 flex gap-2 overflow-x-auto pb-1">
+              {project.screenshots.map((s) => (
+                <div key={s} className={`flex-shrink-0 overflow-hidden rounded-lg bg-[rgba(255,255,255,0.04)] ${phone ? 'h-32' : 'h-36'}`}>
+                  <RemoteImage src={s} className="h-full w-auto" />
+                </div>
+              ))}
+            </div>
+          )}
+          {project.description.trim()
+            ? <RichDescription source={project.description} />
+            : <p className="text-[13px] text-[rgba(255,255,255,0.6)]">{project.summary}</p>}
+        </div>
+      ) : (
+        <div className={phone ? 'flex flex-col gap-3 px-5 pb-[max(20px,env(safe-area-inset-bottom))] pt-4' : `flex min-h-0 flex-1 flex-col gap-3 ${pad} py-4`}>
+          <p className="flex-shrink-0 text-[11px] font-bold uppercase tracking-[0.06em] text-[rgba(255,255,255,0.4)]">
+            {t('mods.availableVersions')}
+          </p>
+          <div className={phone ? 'flex flex-col gap-1.5' : 'flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto pr-1'}>
+            {project.versions.map((v, i) => {
+              const isInstalled = mine?.version === v.version
+              return (
+                <div
+                  key={v.version}
+                  className={`flex items-center gap-3 rounded-xl border border-[rgba(255,255,255,0.06)] px-3 py-2 ${
+                    isInstalled ? 'bg-[rgb(var(--accent)/0.1)]' : 'bg-[rgba(255,255,255,0.03)]'
+                  }`}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[12.5px] font-semibold text-white">{v.version}</span>
+                      {i === 0 && <span className="text-[9.5px] font-bold uppercase text-[rgba(74,222,128,0.85)]">{t('mods.horizon.latest')}</span>}
+                    </div>
+                    <p className="mt-0.5 text-[10.5px] text-[rgba(255,255,255,0.3)]">
+                      {v.published} · {formatBytes(v.size)}
+                      {v.made_for && ` · ${t('mods.horizon.madeForCommit', { commit: v.made_for.slice(0, 7) })}`}
+                    </p>
+                    {v.changelog && <p className="mt-1 line-clamp-3 whitespace-pre-line text-[11px] text-[rgba(255,255,255,0.5)]">{v.changelog}</p>}
+                  </div>
+                  <motion.button {...pressIf(!(isInstalled || busy))}
+                    onClick={() => onInstall(v.version)}
+                    disabled={isInstalled || busy}
+                    className={`flex h-7 flex-shrink-0 items-center gap-1.5 rounded-lg border px-3 text-[11px] font-semibold transition-all duration-150 active:scale-95 ${
+                      isInstalled
+                        ? 'cursor-not-allowed border-[rgba(255,255,255,0.08)] bg-[rgba(255,255,255,0.05)] text-[rgba(255,255,255,0.3)]'
+                        : busy
+                          ? 'cursor-not-allowed border-[rgb(var(--accent)/0.5)] bg-[rgba(40,38,65,0.7)] text-[rgba(255,255,255,0.85)]'
+                          : 'cursor-pointer border-[rgb(var(--accent)/0.5)] bg-[rgb(var(--accent)/0.3)] text-[rgba(255,255,255,0.85)]'
+                    }`}
+                  >
+                    {busy ? <ButtonSpinner size={12} trackColor="rgba(255,255,255,0.15)" />
+                      : isInstalled ? t('mods.installedBadge') : mine ? t('mods.switchButton') : t('mods.installButton')}
+                  </motion.button>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
+    </>
   )
 }
 
@@ -766,6 +819,20 @@ function Installed({ instance, sections, items: allItems, packs: allPacks, datap
       setBusy(null)
     }
   }
+
+  // La fiche d'un mod installé, comme dans la recherche : le registre est
+  // gardé pour la session (`loadRegistry`), l'ouvrir ne coûte rien de plus.
+  const [projects, setProjects] = useState<HorizonProject[] | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    loadRegistry(loaderVersion)
+      .then((p) => { if (!cancelled) setProjects(p) })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [loaderVersion])
+  const projectOf = (id?: string | null) => (id && projects?.find((p) => p.id === id)) || null
+  const [opened, setOpened] = useState<HorizonInstalled | null>(null)
+  const openedProject = opened ? projectOf(opened.project) : null
 
   const groups: { key: 'mods' | 'native' | 'shaders'; list: HorizonInstalled[] }[] = [
     { key: 'mods', list: items.filter((i) => i.kind === 'mod') },
@@ -832,6 +899,7 @@ function Installed({ instance, sections, items: allItems, packs: allPacks, datap
                 if (item.project) await api.horizon.install(instance.id, item.project, loaderVersion, undefined, item.file)
               })}
               onRemove={() => run(item.file, () => api.horizon.remove(instance.id, item.file))}
+              onOpen={projectOf(item.project) ? () => setOpened(item) : undefined}
             />
           ))}
         </section>
@@ -876,6 +944,20 @@ function Installed({ instance, sections, items: allItems, packs: allPacks, datap
           })}
         </section>
       )}
+
+      <ProjectDetailHost
+        project={openedProject}
+        mine={opened ? { version: opened.version, file: opened.file } : undefined}
+        busy={!!opened && busy === opened.file}
+        onClose={() => setOpened(null)}
+        onInstall={(version) => {
+          const item = opened
+          if (!item?.project) return
+          void run(item.file, async () => {
+            await api.horizon.install(instance.id, item.project!, loaderVersion, version, item.file)
+          })
+        }}
+      />
     </div>
   )
 }
@@ -982,12 +1064,14 @@ function Notice({ tone, children }: { tone: 'warn' | 'info' | 'error'; children:
   return <div className={`flex items-center gap-3 rounded-xl border px-3.5 py-2.5 text-[12px] ${styles}`}>{children}</div>
 }
 
-function Row({ item, busy, onToggle, onUpdate, onRemove }: {
+function Row({ item, busy, onToggle, onUpdate, onRemove, onOpen }: {
   item: HorizonInstalled
   busy: boolean
   onToggle: () => void
   onUpdate: () => void
   onRemove: () => void
+  /** Ouvre la fiche du projet ; absent quand le registre ne le connaît pas. */
+  onOpen?: () => void
 }) {
   const t = useT()
   const [armed, setArmed] = useState(false)
@@ -1000,6 +1084,14 @@ function Row({ item, busy, onToggle, onUpdate, onRemove }: {
   }
   return (
     <div className={`flex items-center gap-3 rounded-xl border border-line-soft bg-bg-card px-3 py-2 transition-opacity duration-150 ${busy ? 'opacity-60' : ''}`}>
+      {/* L'icône et le nom ouvrent la fiche ; les boutons à droite gardent leur geste. */}
+      <div
+        role={onOpen ? 'button' : undefined}
+        tabIndex={onOpen ? 0 : undefined}
+        onClick={onOpen}
+        onKeyDown={(e) => { if (onOpen && e.key === 'Enter') onOpen() }}
+        className={`flex min-w-0 flex-1 items-center gap-3 ${onOpen ? 'cursor-pointer' : ''}`}
+      >
       <div className="h-9 w-9 flex-shrink-0 overflow-hidden rounded-lg bg-[rgba(255,255,255,0.05)]">
         {item.icon && <img src={item.icon} alt="" className="h-full w-full object-cover [image-rendering:pixelated]" />}
       </div>
@@ -1017,6 +1109,7 @@ function Row({ item, busy, onToggle, onUpdate, onRemove }: {
         ) : (
           <p className="truncate text-[11px] text-[rgba(255,255,255,0.4)]">{formatBytes(item.size)}</p>
         )}
+      </div>
       </div>
       {item.update && (
         <motion.button {...pressIf(!busy)} disabled={busy} onClick={onUpdate} className="h-7 rounded-md border border-[rgba(250,204,21,0.28)] bg-[rgba(250,204,21,0.1)] px-2.5 text-[11px] font-bold text-[rgba(250,204,21,0.9)]">

@@ -1,5 +1,7 @@
 package fr.yuyuframe.launcher
 
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.view.View
@@ -98,7 +100,28 @@ class MainActivity : TauriActivity() {
   // fichiers, connexion Microsoft) passe devant puis s'en va.
   override fun onWindowFocusChanged(hasFocus: Boolean) {
     super.onWindowFocusChanged(hasFocus)
-    if (hasFocus) hideSystemBars()
+    if (hasFocus) {
+      hideSystemBars()
+      keepPortrait()
+    }
+  }
+
+  override fun onResume() {
+    super.onResume()
+    keepPortrait()
+  }
+
+  /**
+   * Le launcher est en portrait (manifeste), le jeu en paysage. En quittant le
+   * jeu tenu à l'horizontale, Android rendait parfois le launcher en paysage :
+   * l'orientation demandée n'est pas réévaluée quand l'activité revient devant
+   * sans redémarrer (`configChanges` contient `orientation`). On la redemande,
+   * en passant par « non précisée » pour que le changement soit vu.
+   */
+  private fun keepPortrait() {
+    if (resources.configuration.orientation != Configuration.ORIENTATION_LANDSCAPE) return
+    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
   }
 
   /**

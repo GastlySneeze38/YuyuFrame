@@ -310,7 +310,7 @@ pub async fn launch_game(
         // vaut pour lui aussi.
         // Sur téléphone il n'y a pas de Java : seules les instances Horizon
         // s'y jouent.
-        let launched = if cfg!(target_os = "android") && instance.loader != launcher::horizon::LOADER {
+        let launched = if cfg!(any(target_os = "android", target_os = "ios")) && instance.loader != launcher::horizon::LOADER {
             Err(anyhow::anyhow!(
                 "Sur téléphone, seules les instances Horizon (Minecraft {}) se lancent",
                 launcher::horizon::GAME_VERSION
