@@ -407,9 +407,12 @@ export const de: TranslationSchema = {
       onPhone: 'Handy-Instanz',
       onOtherPc: 'Auf einem anderen PC',
       onPc: 'PC-Instanz',
-      phoneHint: 'Sie läuft nicht auf dem PC: Du kannst ihre Einstellungen ändern, dein Handy übernimmt sie.',
+      phoneHint: 'Sie läuft nicht auf dem PC: Du kannst ihre Mods und Einstellungen ändern, dein Handy übernimmt sie.',
       editSettings: 'Einstellungen ändern',
       install: 'Hier installieren',
+      open: 'Öffnen',
+      notOnPc: 'In der Cloud · nicht auf diesem PC',
+      close: 'Schließen',
     },
     nav: {
       overview: 'Übersicht',

@@ -15,14 +15,22 @@ import type { SyncInstance } from '@/types'
  * instances de ce PC (2026-11-29). Grisées : elles ne sont pas là. Au survol,
  * ce qu'on peut en faire d'ici :
  *
- * - toujours, **modifier ses réglages** sans rien installer : l'appareil qui
- *   l'a les prend aussitôt (flux temps réel) ou à sa prochaine synchro ;
+ * - toujours, l'**ouvrir** (écran Instances : mods, packs, options et
+ *   réglages, `CloudInstancePanel`) ou **modifier ses réglages** (accueil),
+ *   sans rien installer : l'appareil qui l'a les prend aussitôt (flux temps
+ *   réel) ou à sa prochaine synchro ;
  * - une instance d'un autre PC peut en plus s'**installer** ici (sa config
  *   arrive, les mods se retéléchargent) ; une instance de **téléphone** ne se
  *   lance pas sur PC, elle ne s'installe pas.
  */
-export function RemoteInstanceCards({ onInstalled, layout = 'list' }: {
+export function RemoteInstanceCards({ onInstalled, onOpen, openedId = null, layout = 'list' }: {
   onInstalled?: (id: string) => void
+  /** Écran Instances : ouvre l'instance dans le panneau de droite (mods,
+   *  packs, options et réglages, dans le cloud — `CloudInstancePanel`).
+   *  Sans lui (grille de l'accueil), on ne règle que ses réglages. */
+  onOpen?: (entry: SyncInstance) => void
+  /** L'entrée ouverte dans le panneau, mise en avant. */
+  openedId?: number | null
   /** `list` : la colonne de l'écran Instances ; `grid` : la grille de choix de l'accueil. */
   layout?: 'list' | 'grid'
 }) {
@@ -63,10 +71,12 @@ export function RemoteInstanceCards({ onInstalled, layout = 'list' }: {
           return (
             <div
               key={entry.id}
-              className="group relative overflow-hidden rounded-2xl border border-dashed border-white/[0.1] bg-white/[0.015] px-4 py-3.5"
+              className={`group relative overflow-hidden rounded-2xl border border-dashed px-4 py-3.5 ${
+                openedId === entry.id ? 'border-[rgb(245_200_115/0.55)] bg-[rgb(245_200_115/0.06)]' : 'border-white/[0.1] bg-white/[0.015]'
+              }`}
             >
               {/* L'instance, grisée : elle n'est pas sur ce PC. */}
-              <div className="flex items-center gap-3 opacity-45 grayscale transition-opacity duration-150 group-hover:opacity-20">
+              <div className={`flex items-center gap-3 grayscale transition-opacity duration-150 group-hover:opacity-20 ${openedId === entry.id ? 'opacity-80' : 'opacity-45'}`}>
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/[0.05] text-white/70">
                   {phone ? <PhoneGlyph /> : <CloudGlyph state={null} size={16} />}
                 </span>
@@ -84,11 +94,11 @@ export function RemoteInstanceCards({ onInstalled, layout = 'list' }: {
                 {/* Les réglages se modifient toujours, sans rien installer ;
                     une instance de téléphone ne s'installe pas sur PC. */}
                 <button
-                  onClick={() => setEditing(entry)}
+                  onClick={() => (onOpen ? onOpen(entry) : setEditing(entry))}
                   title={phone ? t('sync.remote.phoneHint') : undefined}
                   className="flex h-8 items-center gap-1.5 rounded-lg bg-white/[0.12] px-3 text-[12px] font-bold text-white transition-[transform,background-color] duration-150 hover:bg-white/[0.18] active:scale-[0.97]"
                 >
-                  {t('sync.remote.editSettings')}
+                  {onOpen ? t('sync.remote.open') : t('sync.remote.editSettings')}
                 </button>
                 {installableOnPc(entry) && (
                   <button

@@ -129,25 +129,32 @@ fn synced_id(root: &Path) -> Option<i64> {
 
 // ── Serveur ──────────────────────────────────────────────────────────────────
 
+/// Le bloc d'une entrée, lu **à distance** : par un écran du cloud, une
+/// comparaison ou un échange de réglages liés — jamais par la passe de
+/// l'instance elle-même (`run`). Le serveur ne retient donc pas cet appareil
+/// comme l'un de ceux qui ont l'instance (`?remote=true`, 2026-12-04).
 async fn fetch_remote(state: &SharedState, sync_id: i64) -> Result<(Option<SyncDoc>, i64), String> {
-    fetch_remote_since(state, sync_id, None).await
+    fetch_remote_since(state, sync_id, None, true).await
 }
 
 /// Comme `fetch_remote`, mais sans retélécharger le bloc si le serveur est
 /// toujours à la révision `known` dont on garde la copie (304) — le cas de
 /// presque toutes les synchronisations automatiques.
-async fn fetch_remote_since(state: &SharedState, sync_id: i64, known: Option<(i64, &SyncDoc)>) -> Result<(Option<SyncDoc>, i64), String> {
-    let path = match known {
+async fn fetch_remote_since(state: &SharedState, sync_id: i64, known: Option<(i64, &SyncDoc)>, remote: bool) -> Result<(Option<SyncDoc>, i64), String> {
+    let mut path = match known {
         Some((revision, _)) => format!("/sync/instances/{sync_id}/payload?known={revision}"),
         None => format!("/sync/instances/{sync_id}/payload"),
     };
+    if remote {
+        path.push_str(if known.is_some() { "&remote=true" } else { "?remote=true" });
+    }
     let (bytes, revision) = api::get_bytes(state, &path, "x-sync-revision", TIMEOUT).await.map_err(String::from)?;
     let revision = revision.and_then(|r| r.parse().ok()).unwrap_or(0);
     match bytes {
         None => match known {
             Some((known_revision, doc)) if known_revision == revision => Ok((Some(doc.clone()), revision)),
             // 304 sans qu'on ait rien demandé : on relit en entier.
-            _ => Box::pin(fetch_remote_since(state, sync_id, None)).await,
+            _ => Box::pin(fetch_remote_since(state, sync_id, None, remote)).await,
         },
         Some(bytes) if bytes.is_empty() => Ok((None, revision)),
         Some(bytes) => Ok((Some(SyncDoc::decode(&bytes)?), revision)),
@@ -159,11 +166,19 @@ enum Sent {
     Conflict,
 }
 
+/// Envoie le bloc d'une entrée, **à distance** (voir `fetch_remote`).
 async fn send(state: &SharedState, sync_id: i64, base_revision: i64, doc: &SyncDoc, bytes: Vec<u8>) -> Result<Sent, String> {
+    send_as(state, sync_id, base_revision, doc, bytes, true).await
+}
+
+/// `remote` à faux seulement pour la passe de l'instance (`run`) : c'est
+/// elle qui dit au serveur que cet appareil a l'instance.
+async fn send_as(state: &SharedState, sync_id: i64, base_revision: i64, doc: &SyncDoc, bytes: Vec<u8>, remote: bool) -> Result<Sent, String> {
     let query = [
         ("base_revision", base_revision.to_string()),
         ("items", doc.items().to_string()),
         ("missing", doc.manual().to_string()),
+        ("remote", remote.to_string()),
     ];
     match api::put_bytes(state, &format!("/sync/instances/{sync_id}/payload"), &query, bytes, TIMEOUT).await {
         Ok(v) => Ok(Sent::Done(v)),
@@ -325,7 +340,7 @@ async fn run(state: &SharedState, app: &tauri::AppHandle, instance_id: &str, syn
         // La base est la copie exacte du bloc à `local_state.revision` : si le
         // serveur n'a pas bougé, il ne renvoie rien.
         let known = base.as_ref().filter(|_| local_state.revision > 0).map(|b| (local_state.revision, b));
-        let (remote, revision) = fetch_remote_since(state, sync_id, known).await?;
+        let (remote, revision) = fetch_remote_since(state, sync_id, known, false).await?;
         if remote.is_none() && prefer == Prefer::Remote {
             return Err("Cette instance n'a encore rien de synchronisé.".into());
         }
@@ -365,7 +380,7 @@ async fn run(state: &SharedState, app: &tauri::AppHandle, instance_id: &str, syn
                 return Err(too_big(&merged, bytes.len()));
             }
             progress(app, "uploading", 97, "Envoi de la config…".into());
-            match send(state, sync_id, revision, &merged, bytes.clone()).await? {
+            match send_as(state, sync_id, revision, &merged, bytes.clone(), false).await? {
                 Sent::Done(v) => {
                     let instance: SyncInstance = serde_json::from_value(v).map_err(|e| e.to_string())?;
                     let revision = instance.revision;
@@ -669,9 +684,26 @@ pub fn remote_changed(app: tauri::AppHandle, sync_id: i64, revision: i64) {
             let db = s.db.lock().await;
             crate::db::instance_all_ids(&db).unwrap_or_default()
         };
+        let known_of = |id: &str| -> Option<LocalState> {
+            std::fs::read(instance_dir(id).join(STATE_FILE)).ok().and_then(|d| serde_json::from_slice(&d).ok())
+        };
         for id in ids {
-            let known: Option<LocalState> = std::fs::read(instance_dir(&id).join(STATE_FILE)).ok().and_then(|d| serde_json::from_slice(&d).ok());
-            let Some(known) = known.filter(|k| k.sync_id == sync_id && k.revision < revision) else { continue };
+            if !known_of(&id).is_some_and(|k| k.sync_id == sync_id) {
+                continue;
+            }
+            // Le serveur annonce un envoi avant d'y avoir répondu : quand c'est
+            // cet appareil qui envoie, l'événement arrive pendant sa passe,
+            // avant qu'elle ait noté la nouvelle révision. On attend donc la
+            // fin de la passe en cours, puis on relit : sa propre révision
+            // n'est pas une nouveauté (2026-12-04, une instance repartait en
+            // boucle).
+            for _ in 0..150 {
+                if !busy().lock().unwrap().contains(&id) {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            }
+            let Some(known) = known_of(&id).filter(|k| k.sync_id == sync_id && k.revision < revision) else { continue };
             if own_synced_id(&state, &id).await != Some(known.sync_id) || state.read().await.running_instances.contains(&id) {
                 continue;
             }
@@ -1523,6 +1555,38 @@ pub async fn sync_link_set(state: tauri::State<'_, SharedState>, instance_id: St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Diagnostic : ce qui, sur le disque d'une instance, diffère de sa
+    /// dernière version synchronisée. `YF_DIAG_INSTANCE=<dossier> cargo test
+    /// --lib diag_instance -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn diag_instance() {
+        let root = PathBuf::from(std::env::var("YF_DIAG_INSTANCE").unwrap());
+        let id = root.file_name().unwrap().to_string_lossy().to_string();
+        let base = SyncDoc::decode(&std::fs::read(root.join(BASE_FILE)).unwrap()).unwrap();
+        let (files, _) = config::read_config(&root, &id);
+        for path in base.files.keys().chain(files.keys()).collect::<BTreeSet<_>>() {
+            let (b, l) = (base.files.get(path), files.get(path));
+            if b != l {
+                println!("fichier {path}: base {:?} octets, disque {:?} octets", b.map(Vec::len), l.map(Vec::len));
+                if let (Some(b), Some(l)) = (b, l) {
+                    if b.len() < 4000 {
+                        println!("  base   = {:?}", String::from_utf8_lossy(b));
+                        println!("  disque = {:?}", String::from_utf8_lossy(l));
+                    }
+                }
+            }
+        }
+        let content: BTreeSet<String> = config::list_content(&root).iter().map(|c| format!("{}/{}", c.folder, c.file)).collect();
+        let refs: BTreeSet<String> = base.refs.keys().cloned().collect();
+        for k in refs.difference(&content) {
+            println!("ref absente du disque : {k}");
+        }
+        for k in content.difference(&refs) {
+            println!("sur le disque, absente de la base : {k}");
+        }
+    }
 
     fn entry(mc: &str, loader: &str) -> SyncInstance {
         serde_json::from_value(json!({

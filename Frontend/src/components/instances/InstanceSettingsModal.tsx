@@ -273,7 +273,9 @@ export function InstanceSettingsModal({
             <InstanceIcon instance={instance} size={36} />
             <div className="flex min-w-0 flex-1 items-baseline gap-2">
               <p className="truncate text-[15px] font-bold text-txt-primary">{instance.name}</p>
-              <SyncMark instance={instance} size={14} className="self-center" />
+              {/* Une instance du cloud n'a pas d'état de synchro ici : elle
+                  n'est sur aucun disque de cet appareil. */}
+              {!cloudEntry && <SyncMark instance={instance} size={14} className="self-center" />}
               <span className="shrink-0 text-txt-muted">›</span>
               <p className="shrink-0 text-[15px] font-bold text-txt-primary">{t('instancesPage.settings')}</p>
             </div>
@@ -2015,6 +2017,7 @@ function DeleteButton({ onConfirm }: { onConfirm: () => void }) {
  */
 function CloudGeneralTab({ entry, onDelete }: { entry: SyncInstance; onDelete: () => void }) {
   const t = useT()
+  const mobile = useIsMobile()
   const where = isPhoneOnly(entry) ? t('sync.remote.onPhone') : isDesktopOnly(entry) ? t('sync.remote.onPc') : t('sync.detailOnlyElsewhere')
   const platforms = (entry.platforms ?? []).filter(Boolean).map(platformLabel).join(', ')
   return (
@@ -2023,7 +2026,7 @@ function CloudGeneralTab({ entry, onDelete }: { entry: SyncInstance; onDelete: (
         <Line label={t('instancesPage.name')}>{entry.instance_name}</Line>
         <Line label={t('instancesPage.platform')}>{entry.loader}</Line>
         <Line label={t('instancesPage.gameVersion')}>{entry.mc_version}</Line>
-        <Line label={t('sync.mobile.notOnPhone')}>{platforms ? `${where} · ${platforms}` : where}</Line>
+        <Line label={mobile ? t('sync.mobile.notOnPhone') : t('sync.remote.notOnPc')}>{platforms ? `${where} · ${platforms}` : where}</Line>
         <Line label={t('sync.mobile.cloudSection')}>
           {formatBytes(entry.total_bytes)} · {t('sync.fileCount', { count: entry.file_count })}
         </Line>

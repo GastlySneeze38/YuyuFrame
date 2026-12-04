@@ -409,9 +409,12 @@ export const fr = {
       onPhone: 'Instance de téléphone',
       onOtherPc: 'Sur un autre PC',
       onPc: 'Instance de PC',
-      phoneHint: 'Elle ne se lance pas sur PC : tu peux changer ses réglages, ton téléphone les prendra.',
+      phoneHint: 'Elle ne se lance pas sur PC : tu peux changer ses mods et ses réglages, ton téléphone les prendra.',
       editSettings: 'Modifier les réglages',
       install: 'Installer ici',
+      open: 'Ouvrir',
+      notOnPc: 'Dans le cloud · pas sur ce PC',
+      close: 'Fermer',
     },
     nav: {
       overview: 'Vue d’ensemble',

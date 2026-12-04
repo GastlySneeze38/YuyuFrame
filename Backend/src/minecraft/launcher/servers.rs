@@ -198,7 +198,40 @@ pub fn servers_without_icons(bytes: &[u8]) -> Option<Vec<u8>> {
             }
         }
     }
-    fastnbt::to_bytes(&root).ok()
+    fastnbt::to_bytes(&Sorted(&root)).ok()
+}
+
+/// Une valeur NBT écrite avec les champs de chaque compound dans l'ordre
+/// alphabétique (2026-12-04). `fastnbt` les garde dans une `HashMap`, dont
+/// l'ordre est tiré au hasard à chaque lecture : le même `servers.dat` donnait
+/// des octets différents d'une passe à l'autre, la synchro le croyait modifié,
+/// le renvoyait, et l'événement temps réel relançait une passe — en boucle.
+struct Sorted<'a>(&'a fastnbt::Value);
+
+impl serde::Serialize for Sorted<'_> {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use fastnbt::Value;
+        use serde::ser::{SerializeMap, SerializeSeq};
+        match self.0 {
+            Value::Compound(fields) => {
+                let mut keys: Vec<&String> = fields.keys().collect();
+                keys.sort();
+                let mut map = s.serialize_map(Some(keys.len()))?;
+                for k in keys {
+                    map.serialize_entry(k, &Sorted(&fields[k]))?;
+                }
+                map.end()
+            }
+            Value::List(items) => {
+                let mut seq = s.serialize_seq(Some(items.len()))?;
+                for item in items {
+                    seq.serialize_element(&Sorted(item))?;
+                }
+                seq.end()
+            }
+            other => other.serialize(s),
+        }
+    }
 }
 
 /// L'adresse d'une entrée de `servers.dat`, en minuscules (comparaison).
@@ -278,6 +311,33 @@ pub(super) fn build_server_connect_args(version_id: &str, address: &str) -> Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Le même fichier rend toujours les mêmes octets, quel que soit l'ordre
+    /// tiré par la `HashMap` de `fastnbt` (sinon la synchro boucle).
+    #[test]
+    fn servers_without_icons_is_stable() {
+        use fastnbt::Value;
+        use std::collections::HashMap;
+        let server = |ip: &str| {
+            let mut c = HashMap::new();
+            c.insert("ip".to_string(), Value::String(ip.into()));
+            c.insert("name".to_string(), Value::String("Minecraft Server".into()));
+            c.insert("hidden".to_string(), Value::Byte(0));
+            c.insert("acceptTextures".to_string(), Value::Byte(1));
+            c.insert("icon".to_string(), Value::String("AAAA".into()));
+            Value::Compound(c)
+        };
+        let mut root = HashMap::new();
+        root.insert("servers".to_string(), Value::List((0..12).map(|i| server(&format!("s{i}.example"))).collect()));
+        let bytes = fastnbt::to_bytes(&Value::Compound(root)).unwrap();
+        let first = servers_without_icons(&bytes).unwrap();
+        for _ in 0..20 {
+            assert_eq!(servers_without_icons(&bytes).unwrap(), first);
+            // Relu depuis sa propre sortie : identique aussi.
+            assert_eq!(servers_without_icons(&first).unwrap(), first);
+        }
+        assert!(!String::from_utf8_lossy(&first).contains("icon"));
+    }
 
     fn dir(name: &str) -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("yf-servers-{name}-{}", uuid::Uuid::new_v4()));

@@ -1409,7 +1409,8 @@ export function ModsContent({ instance, initialTab }: {
           {importNotice && (
             <span className="flex-shrink-0 text-[10.5px] text-[rgba(179,163,255,0.9)]">{importNotice}</span>
           )}
-          <motion.button {...press}
+          {/* Une instance du cloud n'est pas ici : rien à lancer. */}
+          {!isCloud && <motion.button {...press}
             onClick={() => navigate('/home')}
             title={`${instance.name} · ${mcVersion} · ${loader}`}
             className="flex h-8 min-w-0 flex-shrink items-center gap-1.5 rounded-lg bg-[rgb(var(--accent))] px-3.5 text-[12px] font-semibold text-white transition-colors duration-150 hover:bg-[rgb(var(--accent-hover))]"
@@ -1418,7 +1419,7 @@ export function ModsContent({ instance, initialTab }: {
               <path d="M8 5v14l11-7z" />
             </svg>
             <span className="truncate">{t('mods.playInstance', { name: instance.name })}</span>
-          </motion.button>
+          </motion.button>}
         </div>
       </div>
       )}

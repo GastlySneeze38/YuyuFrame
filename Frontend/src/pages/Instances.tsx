@@ -8,6 +8,8 @@ import { ModsContent } from '@/pages/Mods'
 import { ImportSourceModal } from '@/components/import/ImportSourceModal'
 import { InstanceCard } from '@/components/instances/InstanceCard'
 import { RemoteInstanceCards } from '@/components/sync/RemoteInstanceCards'
+import { CloudInstancePanel } from '@/components/sync/CloudInstancePanel'
+import { useSyncState } from '@/stores/useSyncState'
 import { CreateInstanceModal } from '@/components/instances/CreateInstanceModal'
 import { InstanceSettingsModal } from '@/components/instances/InstanceSettingsModal'
 import { DuplicateInstanceModal } from '@/components/instances/DuplicateInstanceModal'
@@ -52,6 +54,12 @@ export default function Instances() {
   const [duplicateSource, setDuplicateSource] = useState<Instance | null>(null)
   const [othersExpanded, setOthersExpanded] = useState(true)
   const loaded = useRef(false)
+  // Une instance d'un autre appareil ouverte à droite (`CloudInstancePanel`),
+  // désignée par son entrée du cloud. Elle passe devant l'instance choisie,
+  // que choisir une instance d'ici referme.
+  const [cloudId, setCloudId] = useState<number | null>(null)
+  const cloudEntries = useSyncState((s) => s.cloud)
+  const openedCloud = cloudId === null ? null : cloudEntries?.find((c) => c.id === cloudId) ?? null
 
   const selectedInstance = instances.find((i) => i.id === selectedInstanceId) ?? null
   const settingsTarget = instances.find((i) => i.id === settingsTargetId) ?? null
@@ -171,8 +179,8 @@ export default function Instances() {
       <InstanceCard
         key={inst.id}
         instance={inst}
-        selected={inst.id === selectedInstanceId}
-        onSelect={setSelectedInstanceId}
+        selected={cloudId === null && inst.id === selectedInstanceId}
+        onSelect={(id) => { setCloudId(null); setSelectedInstanceId(id) }}
         onToggleFavorite={handleToggleFavorite}
         onDelete={handleDelete}
         onSettings={handleSettings}
@@ -296,7 +304,7 @@ export default function Instances() {
 
                 {/* Les instances qui ne sont que sur un autre appareil,
                     grisées, à installer ici ou à régler à distance. */}
-                <RemoteInstanceCards onInstalled={setSelectedInstanceId} />
+                <RemoteInstanceCards onInstalled={setSelectedInstanceId} onOpen={(e) => setCloudId(e.id)} openedId={openedCloud?.id ?? null} />
               </>
             )}
           </div>
@@ -347,7 +355,14 @@ export default function Instances() {
 
         {/* Right panel — mods */}
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-          {selectedInstance ? (
+          {openedCloud ? (
+            <CloudInstancePanel
+              key={openedCloud.id}
+              entry={openedCloud}
+              onClose={() => setCloudId(null)}
+              onInstalled={(id) => { setCloudId(null); setSelectedInstanceId(id) }}
+            />
+          ) : selectedInstance ? (
             <ModsContent key={`${selectedInstance.id}-${selectedInstance.mc_version}`} instance={selectedInstance} initialTab={contentTab} />
           ) : (
             <motion.div

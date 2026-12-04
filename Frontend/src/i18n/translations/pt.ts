@@ -408,9 +408,12 @@ export const pt: TranslationSchema = {
       onPhone: 'Instância do celular',
       onOtherPc: 'Em outro PC',
       onPc: 'Instância do PC',
-      phoneHint: 'Ela não roda no PC: você pode mudar as configurações, o celular vai aplicá-las.',
+      phoneHint: 'Ela não roda no PC: você pode mudar os mods e as configurações, o celular vai aplicá-los.',
       editSettings: 'Editar configurações',
       install: 'Instalar aqui',
+      open: 'Abrir',
+      notOnPc: 'Na nuvem · não neste PC',
+      close: 'Fechar',
     },
     nav: {
       overview: 'Visão geral',
