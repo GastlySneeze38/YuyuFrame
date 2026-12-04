@@ -145,9 +145,11 @@ async fn fetch_remote_since(state: &SharedState, sync_id: i64, known: Option<(i6
         Some((revision, _)) => format!("/sync/instances/{sync_id}/payload?known={revision}"),
         None => format!("/sync/instances/{sync_id}/payload"),
     };
-    if remote {
-        path.push_str(if known.is_some() { "&remote=true" } else { "?remote=true" });
-    }
+    // Toujours dit, faux compris : sans le paramètre, le serveur prend ce
+    // launcher pour un ancien et ne retient un appareil que s'il est un
+    // téléphone (`remember_if_holder` de LauncherAPI).
+    path.push_str(if known.is_some() { "&remote=" } else { "?remote=" });
+    path.push_str(if remote { "true" } else { "false" });
     let (bytes, revision) = api::get_bytes(state, &path, "x-sync-revision", TIMEOUT).await.map_err(String::from)?;
     let revision = revision.and_then(|r| r.parse().ok()).unwrap_or(0);
     match bytes {

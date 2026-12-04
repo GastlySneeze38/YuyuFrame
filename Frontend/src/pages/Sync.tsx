@@ -9,7 +9,7 @@ import { SkinFace } from '@/components/ui/SkinFace'
 import { formatBytes } from '@/lib/format'
 import { loaderColor } from '@/lib/loader'
 import { openExternal } from '@/lib/openExternal'
-import { installCloudInstance, installableOnPc, isPhoneOnly, platformLabel, rowState, WARN, type RowState } from '@/lib/syncShared'
+import { elsewhereEntries, entryForLocal, installCloudInstance, installableOnPc, isPhoneOnly, localForEntry, platformLabel, rowState, WARN, type RowState } from '@/lib/syncShared'
 import { RemoteSettingsModal } from '@/components/sync/RemoteSettingsModal'
 import { PremiumGate } from '@/components/ui/PremiumGate'
 import { InstanceIcon } from '@/components/instances/InstanceIcon'
@@ -123,8 +123,10 @@ function SyncContent() {
   }
 
   const byId = useMemo(() => new Map((overview?.instances ?? []).map((s) => [s.instance_id, s])), [overview])
-  const cloudByName = useMemo(() => new Map((cloud ?? []).map((c) => [c.instance_name, c])), [cloud])
-  const orphans = useMemo(() => (cloud ?? []).filter((c) => !instances.some((i) => i.name === c.instance_name)), [cloud, instances])
+  // L'entrée du cloud d'une instance d'ici, par le lien de la synchro (et
+  // non par le nom : une instance renommée reste la même).
+  const cloudOf = useCallback((i: Instance) => entryForLocal(i, cloud, overview?.instances), [cloud, overview])
+  const orphans = useMemo(() => elsewhereEntries(cloud, instances, overview?.instances), [cloud, instances, overview])
   const stateOf = useCallback((i: Instance) => rowState(byId.get(i.id), auto), [byId, auto])
 
   // Ce qu'il faudra remettre à la main dans une instance : les éléments que
@@ -132,11 +134,11 @@ function SyncContent() {
   // (`missing_count`) — les mêmes que le détail affiche en rouge. Le
   // `missing` local, lui, ne compte que ce qui manque sur CET appareil, et
   // valait donc 0 sur celui d'où les fichiers étaient partis.
-  const manualOf = useCallback((i: Instance) => cloudByName.get(i.name)?.missing_count ?? 0, [cloudByName])
+  const manualOf = useCallback((i: Instance) => cloudOf(i)?.missing_count ?? 0, [cloudOf])
 
   const stats = useMemo(() => {
     const rows = instances.map(stateOf)
-    const mine = instances.map((i) => cloudByName.get(i.name)).filter((c): c is SyncInstance => !!c)
+    const mine = instances.map((i) => cloudOf(i)).filter((c): c is SyncInstance => !!c)
     return {
       synced: rows.filter((r) => r === 'ok').length,
       busy: rows.some((r) => r === 'syncing') || !!overview?.sweeping,
@@ -145,7 +147,7 @@ function SyncContent() {
       manual: instances.reduce((n, i) => n + manualOf(i), 0),
       items: mine.reduce((n, c) => n + c.file_count, 0),
     }
-  }, [instances, stateOf, overview, cloudByName, manualOf])
+  }, [instances, stateOf, overview, cloudOf, manualOf])
 
   // La vue d'ensemble ne liste que ce qui demande un regard : une instance
   // en erreur, ou qui a des mods à remettre à la main.
@@ -177,7 +179,7 @@ function SyncContent() {
     const c = Number(params.get('cloud'))
     if (c) {
       const entry = cloud?.find((x) => x.id === c)
-      const local = entry && instances.find((x) => x.name === entry.instance_name)
+      const local = entry && localForEntry(entry, instances, overview?.instances)
       if (local) return { kind: 'local', id: local.id }
       if (entry) return { kind: 'cloud', id: c }
     }
@@ -488,7 +490,7 @@ function SyncContent() {
                 instance={selectedLocal}
                 status={byId.get(selectedLocal.id)}
                 state={stateOf(selectedLocal)}
-                cloud={cloudByName.get(selectedLocal.name)}
+                cloud={cloudOf(selectedLocal)}
               />
             ) : selectedCloud ? (
               <CloudDetail key={selectedCloud.id} entry={selectedCloud} onRestore={handleRestore} onForget={handleForget} />

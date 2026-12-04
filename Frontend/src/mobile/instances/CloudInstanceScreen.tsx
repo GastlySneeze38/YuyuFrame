@@ -120,6 +120,7 @@ export function CloudInstanceScreen({ entry, onClose, onInstalled }: {
         <InstanceSettingsModal
           instance={instance}
           cloudEntry={entry}
+          onCloudDownload={installableOnPhone(entry) ? install : undefined}
           versions={[]}
           onClose={() => setEditing(false)}
           onUpdate={() => {}}

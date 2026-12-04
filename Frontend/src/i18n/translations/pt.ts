@@ -413,6 +413,8 @@ export const pt: TranslationSchema = {
       install: 'Instalar aqui',
       open: 'Abrir',
       notOnPc: 'Na nuvem · não neste PC',
+      download: 'Baixar a instância',
+      downloadHint: 'Ela é instalada neste aparelho: as configurações vêm junto e os mods são baixados de novo.',
       close: 'Fechar',
     },
     nav: {

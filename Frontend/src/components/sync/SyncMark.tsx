@@ -4,7 +4,7 @@ import { useStorePick } from '@/stores/useStore'
 import { useFleet } from '@/stores/useFleet'
 import { useSyncState } from '@/stores/useSyncState'
 import { SYNC_ENABLED, SYNC_FLAG } from '@/config/features'
-import { rowState, WARN, type RowState } from '@/lib/syncShared'
+import { entryForLocal, rowState, WARN, type RowState } from '@/lib/syncShared'
 import { useT } from '@/i18n'
 import type { Instance } from '@/types'
 
@@ -37,7 +37,7 @@ export function useInstanceSync(instance: Pick<Instance, 'id' | 'name'>) {
   const cloud = useSyncState((s) => s.cloud)
   const status = overview?.instances.find((s) => s.instance_id === instance.id)
   const state: RowState | null = overview ? rowState(status, overview.auto) : null
-  return { state, status, entry: cloud?.find((c) => c.instance_name === instance.name) }
+  return { state, status, entry: entryForLocal(instance, cloud, overview?.instances) }
 }
 
 const GOLD = 'rgb(245 200 115)'

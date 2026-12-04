@@ -25,6 +25,49 @@ export function rowState(status: InstanceSyncStatus | undefined, auto: boolean):
 /** Les états qui demandent un regard. */
 export const WARN = new Set<RowState>(['quota', 'too_big', 'other'])
 
+// ── Quelle instance d'ici pour quelle entrée du cloud ───────────────────────
+
+/**
+ * L'instance d'ici qui tient cette entrée du cloud (2026-12-04). D'abord par
+ * le lien de la synchro (`sync_id`, posé par la passe) : une instance
+ * renommée d'un côté (« PVP » ici, « PVP 1.8.9 » dans le cloud) reste la
+ * même. Le nom ne sert plus que pour une instance pas encore reliée — c'est
+ * par lui que la première passe la retrouve.
+ */
+export function localForEntry(
+  entry: SyncInstance,
+  instances: Instance[],
+  statuses: InstanceSyncStatus[] | undefined,
+): Instance | undefined {
+  const linked = statuses?.find((s) => s.sync_id === entry.id)
+  if (linked) {
+    const byLink = instances.find((i) => i.id === linked.instance_id)
+    if (byLink) return byLink
+  }
+  return instances.find((i) => i.name === entry.instance_name && !statuses?.some((s) => s.instance_id === i.id && s.sync_id !== null))
+}
+
+/** L'entrée du cloud que tient cette instance d'ici (même règle). */
+export function entryForLocal(
+  instance: Pick<Instance, 'id' | 'name'>,
+  cloud: SyncInstance[] | null | undefined,
+  statuses: InstanceSyncStatus[] | undefined,
+): SyncInstance | undefined {
+  const syncId = statuses?.find((s) => s.instance_id === instance.id)?.sync_id
+  if (syncId != null) return cloud?.find((c) => c.id === syncId)
+  return cloud?.find((c) => c.instance_name === instance.name)
+}
+
+/** Les entrées du cloud qu'aucune instance d'ici ne tient : elles sont sur
+ *  un autre appareil. */
+export function elsewhereEntries(
+  cloud: SyncInstance[] | null | undefined,
+  instances: Instance[],
+  statuses: InstanceSyncStatus[] | undefined,
+): SyncInstance[] {
+  return (cloud ?? []).filter((c) => !localForEntry(c, instances, statuses))
+}
+
 // ── Plateformes ──────────────────────────────────────────────────────────────
 
 /** `os` d'une session (`std::env::consts::OS`) : un téléphone ? */

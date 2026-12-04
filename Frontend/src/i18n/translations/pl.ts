@@ -412,6 +412,8 @@ export const pl: TranslationSchema = {
       install: 'Zainstaluj tutaj',
       open: 'Otwórz',
       notOnPc: 'W chmurze · nie na tym PC',
+      download: 'Pobierz instancję',
+      downloadHint: 'Zostanie zainstalowana na tym urządzeniu: przyjdą jej ustawienia, a mody zostaną pobrane ponownie.',
       close: 'Zamknij',
     },
     nav: {

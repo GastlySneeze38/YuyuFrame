@@ -412,6 +412,8 @@ export const ru: TranslationSchema = {
       install: 'Установить сюда',
       open: 'Открыть',
       notOnPc: 'В облаке · не на этом ПК',
+      download: 'Скачать сборку',
+      downloadHint: 'Она установится на это устройство: придут её настройки, моды скачаются заново.',
       close: 'Закрыть',
     },
     nav: {

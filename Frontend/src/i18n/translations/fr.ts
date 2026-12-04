@@ -414,6 +414,8 @@ export const fr = {
       install: 'Installer ici',
       open: 'Ouvrir',
       notOnPc: 'Dans le cloud · pas sur ce PC',
+      download: 'Télécharger l’instance',
+      downloadHint: 'Elle s’installe sur cet appareil : ses réglages arrivent, ses mods se retéléchargent.',
       close: 'Fermer',
     },
     nav: {

@@ -116,6 +116,7 @@ export function CloudInstancePanel({ entry, onClose, onInstalled }: {
         <InstanceSettingsModal
           instance={instance}
           cloudEntry={entry}
+          onCloudDownload={installableOnPc(entry) ? install : undefined}
           versions={[]}
           onClose={() => setEditing(false)}
           onUpdate={() => {}}

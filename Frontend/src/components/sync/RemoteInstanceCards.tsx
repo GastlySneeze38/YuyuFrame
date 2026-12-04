@@ -3,11 +3,15 @@ import { useT } from '@/i18n'
 import { useStorePick } from '@/stores/useStore'
 import { useSyncState } from '@/stores/useSyncState'
 import { showApiError, showNotice } from '@/stores/useErrorToast'
-import { installCloudInstance, installableOnPc, isPhoneOnly } from '@/lib/syncShared'
+import { elsewhereEntries, installCloudInstance, installableOnPc, isPhoneOnly } from '@/lib/syncShared'
 import { loaderColor } from '@/lib/loader'
 import { ButtonSpinner } from '@/components/ui/ButtonSpinner'
 import { useSyncAccess, CloudGlyph } from './SyncMark'
 import { RemoteSettingsModal } from './RemoteSettingsModal'
+import { CloudInstanceCard } from './CloudInstanceCard'
+import { InstanceSettingsModal } from '@/components/instances/InstanceSettingsModal'
+import { cloudInstance } from '@/lib/cloudInstance'
+import { api } from '@/api/client'
 import type { SyncInstance } from '@/types'
 
 /**
@@ -37,12 +41,14 @@ export function RemoteInstanceCards({ onInstalled, onOpen, openedId = null, layo
   const t = useT()
   const access = useSyncAccess()
   const cloud = useSyncState((s) => s.cloud)
+  const statuses = useSyncState((s) => s.overview?.instances)
   const { instances, addInstance } = useStorePick('instances', 'addInstance')
   const [busy, setBusy] = useState<number | null>(null)
   const [editing, setEditing] = useState<SyncInstance | null>(null)
+  const [settingsFor, setSettingsFor] = useState<SyncInstance | null>(null)
 
   if (access !== 'on' || !cloud) return null
-  const remote = cloud.filter((c) => !instances.some((i) => i.name === c.instance_name))
+  const remote = elsewhereEntries(cloud, instances, statuses)
   if (remote.length === 0) return null
 
   const install = async (entry: SyncInstance) => {
@@ -51,11 +57,23 @@ export function RemoteInstanceCards({ onInstalled, onOpen, openedId = null, layo
       const { instance, outcome } = await installCloudInstance(entry, addInstance)
       showNotice(outcome.missing.length > 0 ? t('sync.missingAfter', { count: outcome.missing.length }) : t('sync.dataRestored'))
       useSyncState.getState().refresh()
+      setSettingsFor(null)
       onInstalled?.(instance.id)
     } catch (e) {
       showApiError(e, t('common.serverUnreachable'))
     } finally {
       setBusy(null)
+    }
+  }
+
+  /** Retirée du cloud depuis ses paramètres. */
+  const forget = async (entry: SyncInstance) => {
+    try {
+      await api.sync.delete(entry.id)
+      setSettingsFor(null)
+      useSyncState.getState().refresh()
+    } catch (e) {
+      showApiError(e, t('common.serverUnreachable'))
     }
   }
 
@@ -68,6 +86,20 @@ export function RemoteInstanceCards({ onInstalled, onOpen, openedId = null, layo
       <div className={layout === 'grid' ? 'grid grid-cols-3 gap-3' : 'flex flex-col gap-2'}>
         {remote.map((entry) => {
           const phone = isPhoneOnly(entry)
+          // Écran Instances : une carte comme les autres (`CloudInstanceCard`).
+          if (onOpen && layout === 'list') {
+            return (
+              <CloudInstanceCard
+                key={entry.id}
+                entry={entry}
+                selected={openedId === entry.id}
+                downloading={busy === entry.id}
+                onOpen={() => onOpen(entry)}
+                onSettings={() => setSettingsFor(entry)}
+                onDownload={installableOnPc(entry) && busy === null ? () => void install(entry) : undefined}
+              />
+            )
+          }
           return (
             <div
               key={entry.id}
@@ -116,6 +148,22 @@ export function RemoteInstanceCards({ onInstalled, onOpen, openedId = null, layo
         })}
       </div>
       {editing && <RemoteSettingsModal entry={editing} onClose={() => setEditing(null)} />}
+      {/* Les paramètres ouverts depuis le menu « ⋯ » d'une carte : la vraie
+          fenêtre, réduite à ce qui se règle à distance. */}
+      {settingsFor && (
+        <InstanceSettingsModal
+          instance={cloudInstance(settingsFor)}
+          cloudEntry={settingsFor}
+          onCloudDownload={installableOnPc(settingsFor) ? () => install(settingsFor) : undefined}
+          versions={[]}
+          onClose={() => setSettingsFor(null)}
+          onUpdate={() => {}}
+          onToggleFavorite={() => {}}
+          onDuplicate={() => {}}
+          onDuplicateAs={() => {}}
+          onDelete={() => void forget(settingsFor)}
+        />
+      )}
     </div>
   )
 }

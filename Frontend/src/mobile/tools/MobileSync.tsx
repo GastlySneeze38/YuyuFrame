@@ -17,7 +17,7 @@ import { TouchRange } from '@/mobile/ui/TouchRange'
 import { CheckRow, Note, Segmented } from '@/mobile/ui/kit'
 import { fetchProjectVersions } from '@/components/mods/modUtils'
 import { PROFILE_SYNCED_EVENT } from '@/lib/profileSync'
-import { REMOTE_SLIDERS, installCloudInstance, installableOnPhone, isDesktopOnly, isPhoneOnly, platformLabel, rowState, WARN, type RowState } from '@/lib/syncShared'
+import { REMOTE_SLIDERS, elsewhereEntries, entryForLocal, installCloudInstance, installableOnPhone, isDesktopOnly, isPhoneOnly, platformLabel, rowState, WARN, type RowState } from '@/lib/syncShared'
 import {
   DOT, DetailHead, DeviceIcon, Meter, MiniFigure, ProfileTab, ReferencedMods, SectionLabel, SkeletonLines,
   SourceBreakdown, SpaceBars, useAllRefs, useCloudContent,
@@ -103,16 +103,18 @@ export default function MobileSync() {
   }
 
   const byId = useMemo(() => new Map((overview?.instances ?? []).map((s) => [s.instance_id, s])), [overview])
-  const cloudByName = useMemo(() => new Map((cloud ?? []).map((c) => [c.instance_name, c])), [cloud])
+  // L'entrée du cloud d'une instance d'ici, par le lien de la synchro (et
+  // non par le nom : une instance renommée reste la même).
+  const cloudOf = useCallback((i: Instance) => entryForLocal(i, cloud, overview?.instances), [cloud, overview])
   // Le cloud ne montre que ce qui n'est pas sur ce téléphone : les siennes
   // sont dans la section du dessus.
-  const elsewhere = useMemo(() => (cloud ?? []).filter((c) => !instances.some((i) => i.name === c.instance_name)), [cloud, instances])
+  const elsewhere = useMemo(() => elsewhereEntries(cloud, instances, overview?.instances), [cloud, instances, overview])
   const stateOf = useCallback((i: Instance): RowState => rowState(byId.get(i.id), auto), [byId, auto])
-  const manualOf = useCallback((i: Instance) => cloudByName.get(i.name)?.missing_count ?? 0, [cloudByName])
+  const manualOf = useCallback((i: Instance) => cloudOf(i)?.missing_count ?? 0, [cloudOf])
 
   const stats = useMemo(() => {
     const rows = instances.map(stateOf)
-    const mine = instances.map((i) => cloudByName.get(i.name)).filter((c): c is SyncInstance => !!c)
+    const mine = instances.map((i) => cloudOf(i)).filter((c): c is SyncInstance => !!c)
     return {
       synced: rows.filter((r) => r === 'ok').length,
       busy: rows.some((r) => r === 'syncing') || !!overview?.sweeping,
@@ -121,7 +123,7 @@ export default function MobileSync() {
       manual: instances.reduce((n, i) => n + manualOf(i), 0),
       items: mine.reduce((n, c) => n + c.file_count, 0),
     }
-  }, [instances, stateOf, overview, cloudByName, manualOf])
+  }, [instances, stateOf, overview, cloudOf, manualOf])
 
   const attention = useMemo(
     () => instances
@@ -401,7 +403,7 @@ export default function MobileSync() {
 
       <DetailSheet
         local={detailLocal}
-        entry={detailLocal ? cloudByName.get(detailLocal.name) : detailCloud ?? undefined}
+        entry={detailLocal ? cloudOf(detailLocal) : detailCloud ?? undefined}
         state={detailLocal ? stateOf(detailLocal) : null}
         issue={detailLocal ? byId.get(detailLocal.id)?.issue ?? null : null}
         linked={detailLocal && links[detailLocal.id] ? (cloud ?? []).find((c) => c.id === links[detailLocal.id]) : undefined}

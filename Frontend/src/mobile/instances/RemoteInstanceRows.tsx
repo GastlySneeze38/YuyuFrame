@@ -2,7 +2,7 @@ import { useT } from '@/i18n'
 import { useStorePick } from '@/stores/useStore'
 import { useSyncState } from '@/stores/useSyncState'
 import { useSyncAccess, CloudGlyph } from '@/components/sync/SyncMark'
-import { installableOnPhone, isDesktopOnly } from '@/lib/syncShared'
+import { elsewhereEntries, installableOnPhone, isDesktopOnly } from '@/lib/syncShared'
 import { DeviceIcon } from '@/pages/Sync'
 import type { SyncInstance } from '@/types'
 
@@ -17,10 +17,11 @@ export function RemoteInstanceRows({ onOpen }: { onOpen: (entry: SyncInstance) =
   const t = useT()
   const access = useSyncAccess()
   const cloud = useSyncState((s) => s.cloud)
+  const statuses = useSyncState((s) => s.overview?.instances)
   const { instances } = useStorePick('instances')
 
   if (access !== 'on' || !cloud) return null
-  const remote = cloud.filter((c) => !instances.some((i) => i.name === c.instance_name))
+  const remote = elsewhereEntries(cloud, instances, statuses)
   if (remote.length === 0) return null
 
   return (

@@ -412,6 +412,8 @@ export const en: TranslationSchema = {
       install: 'Install here',
       open: 'Open',
       notOnPc: 'In the cloud · not on this PC',
+      download: 'Download the instance',
+      downloadHint: 'It gets installed on this device: its settings come along, its mods are downloaded again.',
       close: 'Close',
     },
     nav: {

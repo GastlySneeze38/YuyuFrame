@@ -13,6 +13,7 @@ import { updateModsForNewVersion } from '@/pages/Mods'
 import { ModalShell } from '@/components/ui/ModalShell'
 import { Button } from '@/components/ui/Button'
 import { CloseButton } from '@/components/ui/CloseButton'
+import { ButtonSpinner } from '@/components/ui/ButtonSpinner'
 import { RamPicker, type RamStatus } from '@/components/ui/RamPicker'
 import { Toggle } from '@/components/ui/Toggle'
 import { showError } from '@/stores/useErrorToast'
@@ -81,8 +82,12 @@ export function InstanceSettingsModal({
   onDelete,
   initialTab,
   cloudEntry,
+  onCloudDownload,
 }: {
   instance: Instance
+  /** Instance du cloud : la télécharger sur cet appareil (onglet Général).
+   *  Absent quand cet appareil ne peut pas la lancer. */
+  onCloudDownload?: () => void | Promise<void>
   /** Une instance qui n'est que dans le cloud (`lib/cloudInstance.ts`) : la
    *  même fenêtre, avec ce qui se règle à distance — l'instance (supprimée du
    *  cloud par `onDelete`) et ses réglages du jeu. Le reste (fenêtre, Java,
@@ -327,7 +332,7 @@ export function InstanceSettingsModal({
 
           <div className={`min-h-0 flex-1 overflow-y-auto overscroll-contain ${mobile ? (sectionOpen ? 'px-5 py-5' : 'hidden') : 'px-6 py-5'}`}>
             {cloudEntry && tab === 'general' && (
-              <CloudGeneralTab entry={cloudEntry} onDelete={() => onDelete(instance.id)} />
+              <CloudGeneralTab entry={cloudEntry} onDelete={() => onDelete(instance.id)} onDownload={onCloudDownload} />
             )}
 
             {cloudEntry && tab === 'game' && <RemoteSettingsEditor entry={cloudEntry} />}
@@ -2015,8 +2020,14 @@ function DeleteButton({ onConfirm }: { onConfirm: () => void }) {
  * fait d'ici sur l'instance elle-même, la retirer du cloud. Le nom et la
  * version se changent sur l'appareil qui l'a : le cloud les reprend de lui.
  */
-function CloudGeneralTab({ entry, onDelete }: { entry: SyncInstance; onDelete: () => void }) {
+function CloudGeneralTab({ entry, onDelete, onDownload }: {
+  entry: SyncInstance
+  onDelete: () => void
+  /** L'installer sur cet appareil — absent quand il ne peut pas la lancer. */
+  onDownload?: () => void | Promise<void>
+}) {
   const t = useT()
+  const [downloading, setDownloading] = useState(false)
   const mobile = useIsMobile()
   const where = isPhoneOnly(entry) ? t('sync.remote.onPhone') : isDesktopOnly(entry) ? t('sync.remote.onPc') : t('sync.detailOnlyElsewhere')
   const platforms = (entry.platforms ?? []).filter(Boolean).map(platformLabel).join(', ')
@@ -2033,6 +2044,30 @@ function CloudGeneralTab({ entry, onDelete }: { entry: SyncInstance; onDelete: (
       </div>
 
       <Separator />
+
+      {onDownload && (
+        <Row
+          title={t('sync.remote.download')}
+          desc={t('sync.remote.downloadHint')}
+          action={
+            <button
+              onClick={() => {
+                setDownloading(true)
+                void Promise.resolve(onDownload()).finally(() => setDownloading(false))
+              }}
+              disabled={downloading}
+              className="flex shrink-0 items-center gap-1.5 rounded-xl bg-[rgb(var(--accent))] px-3.5 py-2 text-[12px] font-bold text-white transition-colors hover:bg-[rgb(var(--accent-hover))] disabled:opacity-60"
+            >
+              {downloading ? (
+                <ButtonSpinner size={12} trackColor="rgba(255,255,255,0.2)" />
+              ) : (
+                <svg viewBox="0 0 24 24" fill="currentColor" width={12} height={12}><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z" /></svg>
+              )}
+              {t('sync.remote.download')}
+            </button>
+          }
+        />
+      )}
 
       <Row
         title={t('sync.deleteCloudBackup')}
