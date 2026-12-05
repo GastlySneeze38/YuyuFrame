@@ -7,33 +7,52 @@
 //!
 //! **L'ordre des calques** (bibliotheque-graphique.md § Le regroupement des dessins, le modèle de
 //! GPUI) : la scène est parcourue dans l'ordre où le client l'a remplie, et découpée en **séries**
-//! de même sorte (quads, lettres) et de même découpe. Chaque série est un seul appel de dessin
-//! instancié. Une liste par-dessus un panneau passe donc par-dessus son texte aussi : rien ne
-//! dessine les lettres dans un lot à part.
+//! de même sorte (quads, lettres, images, verre) et de même découpe. Chaque série est un seul appel
+//! de dessin instancié. Une liste par-dessus un panneau passe donc par-dessus son texte aussi.
+//!
+//! **Le verre** : s'il y en a dans la scène et que la porte donne un fond lisible, l'image du jeu
+//! est copiée et floutée une fois (`blur.rs`), avant la passe de l'interface ; chaque panneau lit ce
+//! flou. Sans fond, chaque panneau est dessiné opaque ([`crate::Glass::opaque`]).
+//!
+//! **Les découpes arrondies** : le rectangle de la découpe est le rectangle de découpe du GPU (il
+//! coupe aussi les séries), ses coins arrondis sont faits dans chaque shader, chaque instance
+//! portant sa découpe.
 //!
 //! Règles de performance (bibliotheque-graphique.md § Les règles de performance) : un pipeline par
 //! sorte et par format de cible, créé une fois ; des tampons d'instances gardés d'une image à
-//! l'autre et seulement agrandis (par deux) ; un envoi par tampon et par image ; une seule passe ;
-//! rien quand la scène est vide. Les lettres sont rendues une fois, à leur taille en pixels, et
-//! gardées dans un atlas (envoi par zone).
+//! l'autre et seulement agrandis (par deux) ; un envoi par tampon et par image ; une seule passe
+//! pour l'interface ; rien quand la scène est vide. Lettres et images sont envoyées une fois dans
+//! leur atlas, par leur seule zone.
 
 mod atlas;
+mod blur;
+mod images;
+mod instanced;
+mod timing;
 
 /// Le wgpu avec lequel dessiner : celui du jeu sur PC (branché par le launcher), sinon celui de la
 /// fonctionnalité `own-wgpu`. Une porte nomme ses types par ce chemin, pour être sûre de parler du
 /// même wgpu que la bibliothèque.
 pub use wgpu;
 
+pub use crate::stats::DrawStats;
+
+use std::time::Instant;
+
 use crate::door::DoorCaps;
-use crate::scene::{Color, Fill, Primitive, Quad, Rect, Scene, MAX_STOPS};
+use crate::scene::{Clip, Color, Fill, Glass, ImageQuad, Primitive, Quad, Rect, Scene, MAX_STOPS};
 use crate::text::TextRun;
 use atlas::{Atlas, Lookup};
+use blur::Blur;
+use images::ImageAtlas;
+use instanced::{Instanced, Texture};
+use timing::Timer;
 
 /// Ce qu'une porte donne à la bibliothèque pour dessiner une image.
 pub struct GpuFrame<'a> {
     pub device: &'a wgpu::Device,
     pub queue: &'a wgpu::Queue,
-    /// L'encodeur de l'image en cours : notre passe y est ajoutée à sa place dans l'image.
+    /// L'encodeur de l'image en cours : nos passes y sont ajoutées à leur place dans l'image.
     pub encoder: &'a mut wgpu::CommandEncoder,
     /// La cible, déjà dessinée : notre passe la charge et dessine par-dessus.
     pub target: &'a wgpu::TextureView,
@@ -42,25 +61,27 @@ pub struct GpuFrame<'a> {
     /// Taille de la cible en pixels.
     pub size: [u32; 2],
     pub caps: DoorCaps,
+    /// L'image déjà dessinée derrière l'interface, à lire pour le verre (en général la texture de
+    /// `target`) : copiable (`COPY_SRC`), du format de la cible au sRGB près. `None` : pas de verre,
+    /// les panneaux sont dessinés opaques.
+    pub backdrop: Option<&'a wgpu::Texture>,
 }
 
-/// Ce qu'une image a coûté.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct DrawStats {
-    pub quads: usize,
-    pub glyphs: usize,
-    pub draw_calls: usize,
-}
-
-/// Les `f32` d'une instance de quad, alignés comme `Quad` dans `quad.wgsl` (256 octets).
-const QUAD_FLOATS: usize = 64;
-/// Les `f32` d'une lettre, alignés comme `Glyph` dans `glyph.wgsl` (48 octets).
-const GLYPH_FLOATS: usize = 12;
+/// Les `f32` d'une instance de quad, alignés comme `Quad` dans `quad.wgsl` (288 octets).
+const QUAD_FLOATS: usize = 72;
+/// … d'une lettre (`Glyph`, glyph.wgsl, 80 octets).
+const GLYPH_FLOATS: usize = 20;
+/// … d'une image (`Img`, image.wgsl, 96 octets).
+const IMAGE_FLOATS: usize = 24;
+/// … d'un panneau de verre (`Glass`, glass.wgsl, 112 octets).
+const GLASS_FLOATS: usize = 28;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Kind {
     Quads,
     Glyphs,
+    Images,
+    Glass,
 }
 
 /// Une série : des instances consécutives d'une sorte, sous une même découpe (en pixels).
@@ -72,139 +93,58 @@ struct Batch {
     scissor: [u32; 4],
 }
 
-/// Un pipeline instancié : son shader, ses pipelines par format, son tampon d'instances.
-struct Instanced {
-    label: &'static str,
-    shader: wgpu::ShaderModule,
-    layout: wgpu::BindGroupLayout,
-    pipeline_layout: wgpu::PipelineLayout,
-    pipelines: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
-    instances: wgpu::Buffer,
-    /// En instances.
-    capacity: u64,
-    floats: usize,
-    group: Option<wgpu::BindGroup>,
+/// Quel atlas a manqué de place.
+#[derive(Clone, Copy, Debug)]
+enum Full {
+    Glyphs,
+    Images,
 }
 
-impl Instanced {
-    fn new(device: &wgpu::Device, label: &'static str, source: &'static str, floats: usize, texture: bool) -> Self {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(label), source: wgpu::ShaderSource::Wgsl(source.into()) });
-        let visibility = wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT;
-        let mut entries = vec![
-            wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility,
-                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 1,
-                visibility,
-                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None },
-                count: None,
-            },
-        ];
-        if texture {
-            entries.push(wgpu::BindGroupLayoutEntry {
-                binding: 2,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            });
-        }
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some(label), entries: &entries });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some(label),
-            bind_group_layouts: &[Some(&layout)],
-            ..Default::default()
-        });
-        let capacity = 64;
-        let instances = instance_buffer(device, label, capacity, floats);
-        Self { label, shader, layout, pipeline_layout, pipelines: Vec::new(), instances, capacity, floats, group: None }
-    }
-
-    /// Agrandit le tampon pour `count` instances ; rend vrai s'il a été refait.
-    fn reserve(&mut self, device: &wgpu::Device, count: u64) -> bool {
-        if count <= self.capacity {
-            return false;
-        }
-        while self.capacity < count {
-            self.capacity *= 2;
-        }
-        self.instances = instance_buffer(device, self.label, self.capacity, self.floats);
-        self.group = None;
-        true
-    }
-
-    fn bind(&mut self, device: &wgpu::Device, globals: &wgpu::Buffer, texture: Option<&wgpu::TextureView>) {
-        if self.group.is_some() {
-            return;
-        }
-        let mut entries = vec![
-            wgpu::BindGroupEntry { binding: 0, resource: globals.as_entire_binding() },
-            wgpu::BindGroupEntry { binding: 1, resource: self.instances.as_entire_binding() },
-        ];
-        if let Some(view) = texture {
-            entries.push(wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(view) });
-        }
-        self.group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(self.label), layout: &self.layout, entries: &entries }));
-    }
-
-    fn pipeline(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) {
-        if self.pipelines.iter().any(|(f, _)| *f == format) {
-            return;
-        }
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some(self.label),
-            layout: Some(&self.pipeline_layout),
-            vertex: wgpu::VertexState { module: &self.shader, entry_point: Some("vs_main"), buffers: &[], compilation_options: Default::default() },
-            fragment: Some(wgpu::FragmentState {
-                module: &self.shader,
-                entry_point: Some("fs_main"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: Default::default(),
-            }),
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
-        self.pipelines.push((format, pipeline));
-    }
-
-    fn get(&self, format: wgpu::TextureFormat) -> &wgpu::RenderPipeline {
-        &self.pipelines.iter().find(|(f, _)| *f == format).expect("pipeline préparé").1
-    }
+/// La découpe en cours pendant l'encodage.
+#[derive(Clone, Copy)]
+struct ClipState {
+    clip: Clip,
+    scissor: [u32; 4],
+    /// Ce que chaque instance porte : rectangle (x0, y0, x1, y1) et rayons, en pixels de la cible.
+    data: [f32; 8],
 }
 
-fn instance_buffer(device: &wgpu::Device, label: &str, capacity: u64, floats: usize) -> wgpu::Buffer {
-    device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some(label),
-        size: capacity * (floats as u64) * 4,
-        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    })
+/// Sans découpe : un rectangle qui couvre tout, sans coins.
+const NO_CLIP: [f32; 8] = [-1.0e9, -1.0e9, 1.0e9, 1.0e9, 0.0, 0.0, 0.0, 0.0];
+
+/// Ce qu'un encodage a compté.
+#[derive(Default)]
+struct Encoded {
+    glass: usize,
+    /// Le flou le plus fort demandé par un panneau de verre, en pixels de la cible.
+    max_blur: f32,
 }
 
-/// Le moteur GPU : ses pipelines, ses tampons et son atlas, gardés d'une image à l'autre.
+/// Le moteur GPU : ses pipelines, ses tampons et ses atlas, gardés d'une image à l'autre.
 pub struct GpuRenderer {
     globals: wgpu::Buffer,
     quads: Instanced,
     glyphs: Instanced,
+    images: Instanced,
+    glass: Instanced,
     atlas: Atlas,
+    image_atlas: ImageAtlas,
+    sampler: wgpu::Sampler,
+    blur: Blur,
+    /// La génération de la chaîne de flou que lie le groupe du verre.
+    glass_generation: u64,
+    timer: Option<Timer>,
+    timer_tried: bool,
     /// Préparés une fois, réutilisés : aucune allocation par image en régime normal.
     quad_staging: Vec<f32>,
     glyph_staging: Vec<f32>,
+    image_staging: Vec<f32>,
+    glass_staging: Vec<f32>,
     batches: Vec<Batch>,
+}
+
+fn shader(source: &str) -> String {
+    format!("{}\n{}", include_str!("common.wgsl"), source)
 }
 
 impl GpuRenderer {
@@ -215,56 +155,108 @@ impl GpuRenderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let sampler = instanced::linear_sampler(device);
         Self {
             globals,
-            quads: Instanced::new(device, "yuyu-graphics quads", include_str!("quad.wgsl"), QUAD_FLOATS, false),
-            glyphs: Instanced::new(device, "yuyu-graphics glyphs", include_str!("glyph.wgsl"), GLYPH_FLOATS, true),
+            quads: Instanced::new(device, "yuyu-graphics quads", shader(include_str!("quad.wgsl")), QUAD_FLOATS, Texture::None),
+            glyphs: Instanced::new(device, "yuyu-graphics glyphs", shader(include_str!("glyph.wgsl")), GLYPH_FLOATS, Texture::Exact),
+            images: Instanced::new(device, "yuyu-graphics images", shader(include_str!("image.wgsl")), IMAGE_FLOATS, Texture::Filtered),
+            glass: Instanced::new(device, "yuyu-graphics verre", shader(include_str!("glass.wgsl")), GLASS_FLOATS, Texture::Filtered),
             atlas: Atlas::new(device),
+            image_atlas: ImageAtlas::new(device),
+            blur: Blur::new(device, sampler.clone()),
+            sampler,
+            glass_generation: u64::MAX,
+            timer: None,
+            timer_tried: false,
             quad_staging: Vec::new(),
             glyph_staging: Vec::new(),
+            image_staging: Vec::new(),
+            glass_staging: Vec::new(),
             batches: Vec::new(),
         }
     }
 
     /// Dessine la scène dans l'image que donne la porte.
     pub fn draw(&mut self, frame: GpuFrame<'_>, scene: &Scene) -> DrawStats {
+        let started = Instant::now();
         if scene.is_empty() || frame.size.contains(&0) {
             return DrawStats::default();
         }
         // Échelle interface → pixels : la scène a été remplie en pixels d'interface.
         let gui = scene.size();
         let scale = if gui[0] > 0.0 { frame.size[0] as f32 / gui[0] } else { 1.0 };
+        if self.timer.is_none() && !self.timer_tried {
+            self.timer_tried = true;
+            self.timer = Timer::new(frame.device, frame.queue);
+        }
+        let timing = self.timer.as_mut().is_some_and(Timer::begin);
+        let backdrop = frame.backdrop.filter(|b| frame.caps.backdrop && Blur::accepts(b, frame.format, frame.size));
 
-        // Un atlas plein est vidé (ou agrandi) et la scène reprise : les lettres déjà placées dans
-        // cette image pointeraient sinon vers des places réattribuées.
-        let mut tries = 0;
-        while !self.encode(frame.queue, scene, scale, frame.size) {
-            tries += 1;
-            if tries > 2 {
-                break;
-            }
-            if self.atlas.grow_or_clear(frame.device) {
-                self.glyphs.group = None;
+        // Un atlas plein est agrandi (ou vidé) et la scène reprise : ce qui est déjà placé dans
+        // cette image pointerait sinon vers des places réattribuées. En dernier recours, les images
+        // qui ne tiennent pas sont dessinées de leur couleur moyenne.
+        self.image_atlas.begin_frame();
+        let mut degrade = false;
+        let mut encoded = Encoded::default();
+        for _ in 0..4 {
+            match self.encode(frame.queue, scene, scale, frame.size, backdrop.is_some(), degrade) {
+                Ok(done) => {
+                    encoded = done;
+                    break;
+                }
+                Err(Full::Glyphs) => {
+                    if self.atlas.grow_or_clear(frame.device) {
+                        self.glyphs.group = None;
+                    }
+                }
+                Err(Full::Images) => {
+                    if self.image_atlas.grow(frame.device) {
+                        self.images.group = None;
+                    } else {
+                        degrade = true;
+                    }
+                }
             }
         }
 
         let quad_count = (self.quad_staging.len() / QUAD_FLOATS) as u64;
         let glyph_count = (self.glyph_staging.len() / GLYPH_FLOATS) as u64;
-        self.quads.reserve(frame.device, quad_count);
-        self.glyphs.reserve(frame.device, glyph_count);
+        let image_count = (self.image_staging.len() / IMAGE_FLOATS) as u64;
+        let glass_count = (self.glass_staging.len() / GLASS_FLOATS) as u64;
         let srgb = if frame.format.is_srgb() { 1.0 } else { 0.0 };
         let globals = [frame.size[0] as f32, frame.size[1] as f32, srgb, scale];
         frame.queue.write_buffer(&self.globals, 0, &floats_to_bytes(&globals));
-        if quad_count > 0 {
-            frame.queue.write_buffer(&self.quads.instances, 0, &floats_to_bytes(&self.quad_staging));
+        for (pipe, staging, count) in [
+            (&mut self.quads, &self.quad_staging, quad_count),
+            (&mut self.glyphs, &self.glyph_staging, glyph_count),
+            (&mut self.images, &self.image_staging, image_count),
+            (&mut self.glass, &self.glass_staging, glass_count),
+        ] {
+            pipe.reserve(frame.device, count);
+            if count > 0 {
+                frame.queue.write_buffer(&pipe.instances, 0, &floats_to_bytes(staging));
+            }
+            pipe.pipeline(frame.device, frame.format);
         }
-        if glyph_count > 0 {
-            frame.queue.write_buffer(&self.glyphs.instances, 0, &floats_to_bytes(&self.glyph_staging));
+        self.quads.bind(frame.device, &self.globals, None, None);
+        self.glyphs.bind(frame.device, &self.globals, Some(self.atlas.view()), None);
+        self.images.bind(frame.device, &self.globals, Some(self.image_atlas.view()), Some(&self.sampler));
+
+        // Le flou partagé du verre, avant la passe de l'interface.
+        let mut blur_passes = 0;
+        if let (Some(backdrop), true) = (backdrop, glass_count > 0) {
+            let levels = blur::levels_for(encoded.max_blur);
+            let stamp = if timing { self.timer.as_ref().and_then(|t| t.writes(true, false)) } else { None };
+            blur_passes = self.blur.run(frame.device, frame.encoder, backdrop, frame.format, frame.size, levels, stamp);
+            if self.blur.generation != self.glass_generation {
+                self.glass.group = None;
+                self.glass_generation = self.blur.generation;
+            }
+            if let Some(view) = self.blur.result() {
+                self.glass.bind(frame.device, &self.globals, Some(view), Some(&self.sampler));
+            }
         }
-        self.quads.bind(frame.device, &self.globals, None);
-        self.glyphs.bind(frame.device, &self.globals, Some(self.atlas.view()));
-        self.quads.pipeline(frame.device, frame.format);
-        self.glyphs.pipeline(frame.device, frame.format);
 
         let attachments = [Some(wgpu::RenderPassColorAttachment {
             view: frame.target,
@@ -272,9 +264,11 @@ impl GpuRenderer {
             depth_slice: None,
             ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
         })];
+        let stamp = if timing { self.timer.as_ref().and_then(|t| t.writes(blur_passes == 0, true)) } else { None };
         let mut pass = frame.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("YuyuFrame"),
             color_attachments: &attachments,
+            timestamp_writes: stamp,
             ..Default::default()
         });
         let mut draw_calls = 0;
@@ -286,10 +280,13 @@ impl GpuRenderer {
             let pipe = match batch.kind {
                 Kind::Quads => &self.quads,
                 Kind::Glyphs => &self.glyphs,
+                Kind::Images => &self.images,
+                Kind::Glass => &self.glass,
             };
+            let Some(group) = pipe.group.as_ref() else { continue };
             if current != Some(batch.kind) {
                 pass.set_pipeline(pipe.get(frame.format));
-                pass.set_bind_group(0, pipe.group.as_ref().expect("groupe préparé"), &[]);
+                pass.set_bind_group(0, group, &[]);
                 current = Some(batch.kind);
             }
             let [x, y, w, h] = batch.scissor;
@@ -297,51 +294,97 @@ impl GpuRenderer {
             pass.draw(0..6, batch.start..batch.end);
             draw_calls += 1;
         }
-        DrawStats { quads: quad_count as usize, glyphs: glyph_count as usize, draw_calls }
+        drop(pass);
+        if let (true, Some(timer)) = (timing, self.timer.as_mut()) {
+            timer.finish(frame.encoder);
+        }
+        DrawStats {
+            quads: quad_count as usize,
+            glyphs: glyph_count as usize,
+            images: image_count as usize,
+            glass: encoded.glass,
+            draw_calls,
+            blur_passes,
+            cpu_ms: started.elapsed().as_secs_f32() * 1000.0,
+            gpu_ms: self.timer.as_ref().and_then(|t| t.last_ms),
+            backdrop: backdrop.is_some(),
+            glyph_atlas: self.atlas.size(),
+            image_atlas: self.image_atlas.size(),
+            image_evictions: self.image_atlas.evictions,
+            target: frame.size,
+            scale,
+        }
     }
 
-    /// Remplit les tampons et les séries. Rend faux si l'atlas est plein (à refaire).
-    fn encode(&mut self, queue: &wgpu::Queue, scene: &Scene, scale: f32, size: [u32; 2]) -> bool {
+    /// Remplit les tampons et les séries. `Err` si un atlas est plein (à refaire).
+    fn encode(&mut self, queue: &wgpu::Queue, scene: &Scene, scale: f32, size: [u32; 2], glass_ready: bool, degrade: bool) -> Result<Encoded, Full> {
         self.quad_staging.clear();
         self.glyph_staging.clear();
+        self.image_staging.clear();
+        self.glass_staging.clear();
         self.batches.clear();
+        let mut encoded = Encoded::default();
         let full = [0, 0, size[0], size[1]];
-        let mut clips: Vec<[u32; 4]> = Vec::new();
-        let mut clip_rects: Vec<Rect> = Vec::new();
+        let mut clips: Vec<ClipState> = Vec::new();
         for item in scene.items() {
-            let scissor = clips.last().copied().unwrap_or(full);
+            let (scissor, clip) = clips.last().map_or((full, NO_CLIP), |c| (c.scissor, c.data));
             match item {
-                Primitive::Quad(quad) => {
-                    let index = (self.quad_staging.len() / QUAD_FLOATS) as u32;
-                    encode_quad(quad, &mut self.quad_staging);
-                    extend(&mut self.batches, Kind::Quads, index, scissor);
-                }
+                Primitive::Quad(quad) => self.push_quad(quad, &clip, scissor),
                 Primitive::Text(run) => {
                     let before = (self.glyph_staging.len() / GLYPH_FLOATS) as u32;
-                    if !self.encode_text(queue, run, scale) {
-                        return false;
-                    }
+                    self.encode_text(queue, run, scale, &clip)?;
                     let after = (self.glyph_staging.len() / GLYPH_FLOATS) as u32;
                     for index in before..after {
                         extend(&mut self.batches, Kind::Glyphs, index, scissor);
                     }
                 }
-                Primitive::ClipPush(rect) => {
-                    let rect = clip_rects.last().map_or(*rect, |outer| outer.intersect(rect));
-                    clip_rects.push(rect);
-                    clips.push(to_scissor(rect, scale, size));
+                Primitive::Image(image) => {
+                    let px = [image.rect.w * scale, image.rect.h * scale];
+                    let raster = image.image.raster_size(px);
+                    match self.image_atlas.get(queue, &image.image, raster) {
+                        images::Lookup::Found(entry) => {
+                            let index = (self.image_staging.len() / IMAGE_FLOATS) as u32;
+                            encode_image(image, entry.origin, entry.size, &clip, &mut self.image_staging);
+                            extend(&mut self.batches, Kind::Images, index, scissor);
+                        }
+                        images::Lookup::Empty => {}
+                        images::Lookup::Full if degrade => self.push_quad(&image.placeholder(), &clip, scissor),
+                        images::Lookup::Full => return Err(Full::Images),
+                    }
+                }
+                Primitive::Glass(glass) => {
+                    encoded.glass += 1;
+                    if glass_ready {
+                        encoded.max_blur = encoded.max_blur.max(glass.blur * scale);
+                        let index = (self.glass_staging.len() / GLASS_FLOATS) as u32;
+                        encode_glass(glass, &clip, &mut self.glass_staging);
+                        extend(&mut self.batches, Kind::Glass, index, scissor);
+                    } else {
+                        self.push_quad(&glass.opaque(), &clip, scissor);
+                    }
+                }
+                Primitive::ClipPush(new) => {
+                    let clip = clips.last().map_or(*new, |outer| outer.clip.within(new));
+                    let r = clip.rect;
+                    let data = [r.x * scale, r.y * scale, (r.x + r.w) * scale, (r.y + r.h) * scale, clip.radii[0] * scale, clip.radii[1] * scale, clip.radii[2] * scale, clip.radii[3] * scale];
+                    clips.push(ClipState { clip, scissor: to_scissor(r, scale, size), data });
                 }
                 Primitive::ClipPop => {
-                    clip_rects.pop();
                     clips.pop();
                 }
             }
         }
-        true
+        Ok(encoded)
     }
 
-    /// Les lettres d'un texte : rendues et rangées dans l'atlas au besoin. Faux si l'atlas est plein.
-    fn encode_text(&mut self, queue: &wgpu::Queue, run: &TextRun, scale: f32) -> bool {
+    fn push_quad(&mut self, quad: &Quad, clip: &[f32; 8], scissor: [u32; 4]) {
+        let index = (self.quad_staging.len() / QUAD_FLOATS) as u32;
+        encode_quad(quad, clip, &mut self.quad_staging);
+        extend(&mut self.batches, Kind::Quads, index, scissor);
+    }
+
+    /// Les lettres d'un texte : rendues et rangées dans l'atlas au besoin.
+    fn encode_text(&mut self, queue: &wgpu::Queue, run: &TextRun, scale: f32, clip: &[f32; 8]) -> Result<(), Full> {
         let color = run.color;
         for placed in &run.layout.glyphs {
             let physical = placed.glyph.physical((run.at[0] * scale, (run.at[1] + placed.baseline) * scale), scale);
@@ -349,7 +392,7 @@ impl GpuRenderer {
                 Lookup::Found(Some(entry)) => entry,
                 // Une espace, ou une lettre que la police ne sait pas rendre en masque.
                 Lookup::Found(None) => continue,
-                Lookup::Full => return false,
+                Lookup::Full => return Err(Full::Glyphs),
             };
             let x = (physical.x + entry.left) as f32;
             let y = (physical.y - entry.top) as f32;
@@ -367,18 +410,21 @@ impl GpuRenderer {
                 color.b,
                 color.a,
             ]);
+            self.glyph_staging.extend_from_slice(clip);
         }
-        true
+        Ok(())
     }
 }
 
 /// Ajoute l'instance `index` à la dernière série si elle la prolonge, sinon ouvre une série.
 fn extend(batches: &mut Vec<Batch>, kind: Kind, index: u32, scissor: [u32; 4]) {
-    if let Some(last) = batches.last_mut() {
-        if last.kind == kind && last.scissor == scissor && last.end == index {
-            last.end = index + 1;
-            return;
-        }
+    if let Some(last) = batches.last_mut()
+        && last.kind == kind
+        && last.scissor == scissor
+        && last.end == index
+    {
+        last.end = index + 1;
+        return;
     }
     batches.push(Batch { kind, start: index, end: index + 1, scissor });
 }
@@ -394,17 +440,20 @@ fn to_scissor(rect: Rect, scale: f32, size: [u32; 2]) -> [u32; 4] {
     [x0, y0, x1.saturating_sub(x0), y1.saturating_sub(y0)]
 }
 
+fn rgba(c: Color) -> [f32; 4] {
+    [c.r, c.g, c.b, c.a]
+}
+
 /// Les `f32` d'un quad, dans l'ordre de `Quad` dans `quad.wgsl`.
-fn encode_quad(quad: &Quad, out: &mut Vec<f32>) {
+fn encode_quad(quad: &Quad, clip: &[f32; 8], out: &mut Vec<f32>) {
     let start = out.len();
     let r = quad.rect;
     out.extend_from_slice(&[r.x, r.y, r.w, r.h]);
     out.extend_from_slice(&quad.clamped_radii());
     let border = quad.border.filter(|b| b.width > 0.0);
-    let color = |c: Color| [c.r, c.g, c.b, c.a];
-    out.extend_from_slice(&border.map_or([0.0; 4], |b| color(b.color)));
+    out.extend_from_slice(&border.map_or([0.0; 4], |b| rgba(b.color)));
     let shadow = quad.shadow.filter(|s| s.color.a > 0.0);
-    out.extend_from_slice(&shadow.map_or([0.0; 4], |s| color(s.color)));
+    out.extend_from_slice(&shadow.map_or([0.0; 4], |s| rgba(s.color)));
     let stops = quad.fill.stops();
     out.extend_from_slice(&[
         border.map_or(0.0, |b| b.width),
@@ -423,13 +472,41 @@ fn encode_quad(quad: &Quad, out: &mut Vec<f32>) {
     let mut colors = [[0.0f32; 4]; MAX_STOPS];
     for (k, (o, c)) in stops.iter().enumerate() {
         offsets[k] = *o;
-        colors[k] = color(*c);
+        colors[k] = rgba(*c);
     }
     out.extend_from_slice(&offsets);
     for c in colors {
         out.extend_from_slice(&c);
     }
+    out.extend_from_slice(clip);
     debug_assert_eq!(out.len() - start, QUAD_FLOATS);
+}
+
+/// Les `f32` d'une image (`Img`, image.wgsl).
+fn encode_image(image: &ImageQuad, origin: [u32; 2], size: [u32; 2], clip: &[f32; 8], out: &mut Vec<f32>) {
+    let start = out.len();
+    let r = image.rect;
+    out.extend_from_slice(&[r.x, r.y, r.w, r.h]);
+    out.extend_from_slice(&[origin[0] as f32, origin[1] as f32, size[0] as f32, size[1] as f32]);
+    out.extend_from_slice(&rgba(image.tint));
+    out.extend_from_slice(&image.clamped_radii());
+    out.extend_from_slice(clip);
+    debug_assert_eq!(out.len() - start, IMAGE_FLOATS);
+}
+
+/// Les `f32` d'un panneau de verre (`Glass`, glass.wgsl).
+fn encode_glass(glass: &Glass, clip: &[f32; 8], out: &mut Vec<f32>) {
+    let start = out.len();
+    let r = glass.rect;
+    out.extend_from_slice(&[r.x, r.y, r.w, r.h]);
+    out.extend_from_slice(&glass.clamped_radii());
+    out.extend_from_slice(&rgba(glass.tint));
+    let border = glass.border.filter(|b| b.width > 0.0);
+    out.extend_from_slice(&border.map_or([0.0; 4], |b| rgba(b.color)));
+    let saturation = if glass.saturation.is_finite() { glass.saturation.clamp(0.0, 3.0) } else { 1.0 };
+    out.extend_from_slice(&[border.map_or(0.0, |b| b.width), saturation, 0.0, 0.0]);
+    out.extend_from_slice(clip);
+    debug_assert_eq!(out.len() - start, GLASS_FLOATS);
 }
 
 fn floats_to_bytes(values: &[f32]) -> Vec<u8> {
@@ -443,7 +520,7 @@ fn floats_to_bytes(values: &[f32]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scene::{Color, Rect, Shadow};
+    use crate::scene::Shadow;
 
     #[test]
     fn un_quad_tient_dans_son_instance() {
@@ -453,11 +530,25 @@ mod tests {
             .radius(1.0)
             .border(1.0, Color::argb(0xFFFFFFFF))
             .shadow(Shadow { offset: [1.0, 2.0], blur: 4.0, spread: 1.0, color: Color::argb(0x80000000) });
-        encode_quad(&quad, &mut out);
+        encode_quad(&quad, &NO_CLIP, &mut out);
         assert_eq!(out.len(), QUAD_FLOATS);
         assert_eq!(&out[0..4], &[1.0, 2.0, 3.0, 4.0]);
         assert_eq!(out[19], MAX_STOPS as f32, "arrêts limités");
         assert_eq!(&out[20..24], &[1.0, 2.0, 0.0, 1.0]);
+        assert_eq!(&out[64..72], &NO_CLIP);
+    }
+
+    #[test]
+    fn image_et_verre_tiennent_dans_leur_instance() {
+        let image = crate::image::Image::from_rgba(2, 2, vec![255; 16]).unwrap();
+        let mut out = Vec::new();
+        encode_image(&ImageQuad::new(Rect::new(0.0, 0.0, 8.0, 8.0), &image).radius(2.0), [3, 4], [2, 2], &NO_CLIP, &mut out);
+        assert_eq!(out.len(), IMAGE_FLOATS);
+        assert_eq!(&out[4..8], &[3.0, 4.0, 2.0, 2.0]);
+        out.clear();
+        encode_glass(&Glass::new(Rect::new(0.0, 0.0, 8.0, 8.0)).border(1.0, Color::argb(0x40FFFFFF)), &NO_CLIP, &mut out);
+        assert_eq!(out.len(), GLASS_FLOATS);
+        assert_eq!(out[16], 1.0);
     }
 
     #[test]

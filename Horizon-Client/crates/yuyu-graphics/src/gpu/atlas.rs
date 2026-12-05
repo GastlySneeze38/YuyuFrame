@@ -53,6 +53,10 @@ impl Atlas {
         &self.view
     }
 
+    pub fn size(&self) -> u32 {
+        self.size
+    }
+
     /// La place de la lettre `key`, rendue et envoyée si elle n'y est pas encore.
     pub fn get(&mut self, queue: &wgpu::Queue, key: CacheKey) -> Lookup {
         if let Some(entry) = self.entries.get(&key) {

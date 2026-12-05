@@ -18,30 +18,25 @@ use winit::event::{ElementState, KeyEvent, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
-use yuyu_graphics::demo::{self, Demo, Page};
+use yuyu_graphics::demo::{self, Demo, FrameInfo, Page};
 use yuyu_graphics::fallback::{self, Canvas};
 use yuyu_graphics::gpu::{wgpu, DrawStats, GpuFrame, GpuRenderer};
 use yuyu_graphics::{Color, DoorCaps, Face, Fill, Layer, Quad, Rect, Scene, TextCache, TextStyle};
 
 fn main() {
-    // `--png <fichier> [repli] [quads|scene|texte]` : une image dessinée hors écran, sans fenêtre
-    // (pour vérifier le rendu sans rien afficher).
+    // `--png <fichier> [repli] [quads|scene|texte|images|verre|echelle]` : une image dessinée hors
+    // écran, sans fenêtre (pour vérifier le rendu sans rien afficher).
     let args: Vec<String> = std::env::args().collect();
     if let Some(at) = args.iter().position(|a| a == "--png") {
         let path = args.get(at + 1).expect("--png <fichier>");
         let use_fallback = args.iter().any(|a| a == "repli");
-        let page = if args.iter().any(|a| a == "scene") {
-            Page::Scene
-        } else if args.iter().any(|a| a == "texte") {
-            Page::Text
-        } else {
-            Page::Quads
-        };
+        let names = [("scene", Page::Scene), ("texte", Page::Text), ("images", Page::Images), ("verre", Page::Glass), ("echelle", Page::Scale)];
+        let page = names.iter().find(|(name, _)| args.iter().any(|a| a == name)).map_or(Page::Quads, |(_, page)| *page);
         pollster::block_on(snapshot(std::path::Path::new(path), use_fallback, page));
         return;
     }
     let event_loop = EventLoop::new().expect("boucle d'événements");
-    let mut app = App { gpu: None, started: Instant::now(), gui_scale: 2.0, fallback: false, frames: 0, last_title: Instant::now(), demo: Demo::new(), stats: DrawStats::default() };
+    let mut app = App { gpu: None, started: Instant::now(), gui_scale: 2.0, fallback: false, frames: 0, last_title: Instant::now(), demo: Demo::new(), stats: None };
     event_loop.run_app(&mut app).expect("aperçu");
 }
 
@@ -54,24 +49,30 @@ struct App {
     frames: u32,
     last_title: Instant,
     demo: Demo,
-    stats: DrawStats,
+    /// Ce qu'a coûté l'image précédente (par le GPU), pour le compteur.
+    stats: Option<DrawStats>,
 }
 
-/// La scène d'une image : le faux monde, puis l'écran de tests, par le GPU ou par le repli simulé.
-fn compose(demo: &mut Demo, gui: [f32; 2], time: f32, use_fallback: bool) -> Scene {
-    let mut scene = world(gui, time);
-    let footer = if use_fallback { "Moteur : repli · porte : aperçu (F)" } else { "Moteur : GPU · porte : aperçu (F)" };
-    if use_fallback {
-        let mut page = Scene::new(gui);
-        demo.draw(&mut page, gui, time, footer);
-        let mut flat = FlatCanvas { scene: Scene::new(gui), texts: TextCache::default() };
-        fallback::paint(&page, &mut flat);
-        flat.texts.end_frame();
-        scene.extend(&flat.scene);
-    } else {
-        demo.draw(&mut scene, gui, time, footer);
+/// L'interface d'une image : l'écran de tests, par le GPU ou par le repli simulé. Le monde est
+/// dessiné à part, avant ([`world`]) : c'est lui que le verre floute.
+fn compose(demo: &mut Demo, gui: [f32; 2], time: f32, use_fallback: bool, stats: Option<DrawStats>) -> Scene {
+    let engine = if use_fallback { "repli (F)" } else { "GPU (F)" };
+    let info = FrameInfo { engine, door: "aperçu", stats: if use_fallback { None } else { stats } };
+    let mut page = Scene::new(gui);
+    demo.draw(&mut page, gui, time, &info);
+    if !use_fallback {
+        return page;
     }
-    scene
+    let mut flat = FlatCanvas { scene: Scene::new(gui), texts: TextCache::default() };
+    fallback::paint(&page, &mut flat);
+    flat.texts.end_frame();
+    flat.scene
+}
+
+/// Le device, avec l'horodatage si la carte le permet (pour le temps GPU du compteur).
+async fn device(adapter: &wgpu::Adapter) -> (wgpu::Device, wgpu::Queue) {
+    let descriptor = wgpu::DeviceDescriptor { required_features: adapter.features() & wgpu::Features::TIMESTAMP_QUERY, ..Default::default() };
+    adapter.request_device(&descriptor).await.expect("device")
 }
 
 struct Gpu {
@@ -80,6 +81,8 @@ struct Gpu {
     device: wgpu::Device,
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
+    /// Deux moteurs, comme dans le jeu : le monde (le jeu) puis l'interface (la porte).
+    world: GpuRenderer,
     renderer: GpuRenderer,
 }
 
@@ -95,14 +98,19 @@ impl Gpu {
             })
             .await
             .expect("carte graphique");
-        let (device, queue) = adapter.request_device(&Default::default()).await.expect("device");
+        let (device, queue) = device(&adapter).await;
         let size = window.inner_size();
         let mut config = surface.get_default_config(&adapter, size.width.max(1), size.height.max(1)).expect("configuration de la surface");
-        // Comme le jeu : on dessine dans une vue non sRGB de l'image.
+        // Comme le jeu : on dessine dans une vue non sRGB de l'image, qui peut être copiée (le
+        // jeu n'appelle le flou des menus que si elle le peut).
         config.view_formats = vec![config.format.remove_srgb_suffix()];
+        if surface.get_capabilities(&adapter).usages.contains(wgpu::TextureUsages::COPY_SRC) {
+            config.usage |= wgpu::TextureUsages::COPY_SRC;
+        }
         surface.configure(&device, &config);
         let renderer = GpuRenderer::new(&device);
-        Self { window, surface, device, queue, config, renderer }
+        let world = GpuRenderer::new(&device);
+        Self { window, surface, device, queue, config, world, renderer }
     }
 
     fn resize(&mut self, size: PhysicalSize<u32>) {
@@ -111,43 +119,62 @@ impl Gpu {
         self.surface.configure(&self.device, &self.config);
     }
 
-    fn render(&mut self, demo: &mut Demo, gui_scale: f32, time: f32, use_fallback: bool) -> DrawStats {
+    fn render(&mut self, demo: &mut Demo, gui_scale: f32, time: f32, use_fallback: bool, stats: Option<DrawStats>) -> Option<DrawStats> {
         let frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame) | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
                 self.surface.configure(&self.device, &self.config);
-                return DrawStats::default();
+                return stats;
             }
-            _ => return DrawStats::default(),
+            _ => return stats,
         };
         let format = self.config.format.remove_srgb_suffix();
         let view = frame.texture.create_view(&wgpu::TextureViewDescriptor { format: Some(format), ..Default::default() });
         let size = [self.config.width, self.config.height];
         let gui = [size[0] as f32 / gui_scale, size[1] as f32 / gui_scale];
-        let scene = compose(demo, gui, time, use_fallback);
-
+        let scene = compose(demo, gui, time, use_fallback, stats);
+        let backdrop = self.config.usage.contains(wgpu::TextureUsages::COPY_SRC).then_some(&frame.texture);
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        {
-            let _clear = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("Aperçu : fond"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    resolve_target: None,
-                    depth_slice: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
-                })],
-                ..Default::default()
-            });
-        }
-        let caps = DoorCaps { layer: Layer::AboveAll, backdrop: false };
-        // Un moteur ne dessine qu'une scène par image (ses tampons sont réécrits à chaque appel) :
-        // le monde et la page passent ensemble.
-        let stats = self.renderer.draw(GpuFrame { device: &self.device, queue: &self.queue, encoder: &mut encoder, target: &view, format, size, caps }, &scene);
+        let drawn = paint_frame(&self.device, &self.queue, &mut encoder, &view, format, size, backdrop, &mut self.world, &mut self.renderer, &world(gui, time), &scene);
         self.queue.submit([encoder.finish()]);
         self.window.pre_present_notify();
         self.queue.present(frame);
-        stats
+        (!use_fallback).then_some(drawn)
     }
+}
+
+/// Une image : le fond effacé, le monde (moteur à part, comme le jeu), puis l'interface par la
+/// « porte », avec le fond lisible pour le verre.
+#[allow(clippy::too_many_arguments)]
+fn paint_frame(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    encoder: &mut wgpu::CommandEncoder,
+    view: &wgpu::TextureView,
+    format: wgpu::TextureFormat,
+    size: [u32; 2],
+    backdrop: Option<&wgpu::Texture>,
+    world_renderer: &mut GpuRenderer,
+    renderer: &mut GpuRenderer,
+    world: &Scene,
+    scene: &Scene,
+) -> DrawStats {
+    {
+        let _clear = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("Aperçu : fond"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view,
+                resolve_target: None,
+                depth_slice: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+            })],
+            ..Default::default()
+        });
+    }
+    let caps = DoorCaps { layer: Layer::AboveAll, backdrop: false };
+    world_renderer.draw(GpuFrame { device, queue, encoder, target: view, format, size, caps, backdrop: None }, world);
+    let caps = DoorCaps { layer: Layer::AboveAll, backdrop: backdrop.is_some() };
+    renderer.draw(GpuFrame { device, queue, encoder, target: view, format, size, caps, backdrop }, scene)
 }
 
 /// Le monde factice derrière la page : un fond et des bandes, pour voir l'ombre et la transparence.
@@ -161,14 +188,26 @@ fn world(gui: [f32; 2], time: f32) -> Scene {
         let x = (i as f32 * 0.13 + time * 0.02).fract() * gui[0];
         world.push(Quad::new(Rect::new(x, 0.0, 6.0, gui[1]), Fill::Solid(Color::argb(0x50FFFFFF))));
     }
+    // Des taches de couleur qui bougent : ce que le verre doit flouter.
+    let blobs = [0xFFF97316u32, 0xFFEC4899, 0xFFFACC15, 0xFF22D3EE, 0xFF8B5CF6];
+    for (i, color) in blobs.iter().enumerate() {
+        let t = time * 0.25 + i as f32 * 1.3;
+        let r = 40.0 + i as f32 * 12.0;
+        let cx = (0.5 + 0.38 * (t * 0.9).sin()) * gui[0];
+        let cy = (0.5 + 0.35 * (t * 0.7 + i as f32).cos()) * gui[1];
+        world.push(Quad::new(Rect::new(cx - r, cy - r, 2.0 * r, 2.0 * r), Fill::Solid(Color::argb(*color))).radius(r));
+    }
     world
 }
 
 /// Une image de 1280×720 à l'échelle 2, dessinée hors écran et écrite en PNG.
+///
+/// Plusieurs images sont dessinées avant celle qui est gardée : le compteur montre alors ce
+/// qu'a coûté la précédente (temps GPU compris), et les images distantes ont le temps d'arriver.
 async fn snapshot(path: &std::path::Path, use_fallback: bool, page: Page) {
     let instance = wgpu::Instance::default();
     let adapter = instance.request_adapter(&Default::default()).await.expect("carte graphique");
-    let (device, queue) = adapter.request_device(&Default::default()).await.expect("device");
+    let (device, queue) = device(&adapter).await;
     let size = [1280u32, 720];
     // Comme la vue non sRGB du jeu.
     let format = wgpu::TextureFormat::Rgba8Unorm;
@@ -186,11 +225,29 @@ async fn snapshot(path: &std::path::Path, use_fallback: bool, page: Page) {
     let gui = [size[0] as f32 / 2.0, size[1] as f32 / 2.0];
     let mut demo = Demo::new();
     demo.set_page(page);
-    let scene = compose(&mut demo, gui, 1.0, use_fallback);
+    let mut world_renderer = GpuRenderer::new(&device);
     let mut renderer = GpuRenderer::new(&device);
+    let mut stats = None;
+    // Jusqu'à 8 secondes pour les images distantes de la page Images.
+    let frames = if page == Page::Images { 80 } else { 6 };
     let mut encoder = device.create_command_encoder(&Default::default());
-    let caps = DoorCaps { layer: Layer::AboveAll, backdrop: false };
-    let stats = renderer.draw(GpuFrame { device: &device, queue: &queue, encoder: &mut encoder, target: &view, format, size, caps }, &scene);
+    for frame in 0..frames {
+        // La page Images défile pendant ce temps (40 secondes de grille : plus d'icônes que l'atlas
+        // n'en garde, il doit en sortir).
+        let time = if page == Page::Images { 1.0 + frame as f32 * 0.5 } else { 1.0 };
+        let scene = compose(&mut demo, gui, time, use_fallback, stats);
+        let drawn = paint_frame(&device, &queue, &mut encoder, &view, format, size, Some(&texture), &mut world_renderer, &mut renderer, &world(gui, 1.0), &scene);
+        stats = (!use_fallback).then_some(drawn);
+        if frame + 1 == frames {
+            break;
+        }
+        queue.submit([std::mem::replace(&mut encoder, device.create_command_encoder(&Default::default())).finish()]);
+        device.poll(wgpu::PollType::wait_indefinitely()).expect("attente du GPU");
+        if page == Page::Images {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
+    let stats = stats.unwrap_or_default();
     let row = size[0] * 4;
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("Aperçu : relecture"),
@@ -208,7 +265,18 @@ async fn snapshot(path: &std::path::Path, use_fallback: bool, page: Page) {
     device.poll(wgpu::PollType::wait_indefinitely()).expect("attente du GPU");
     let pixels = buffer.slice(..).get_mapped_range().expect("tampon relu").to_vec();
     std::fs::write(path, png(size[0], size[1], &pixels)).expect("écriture du PNG");
-    println!("{} : {} quads, {} lettres, {} appel(s) de dessin", path.display(), stats.quads, stats.glyphs, stats.draw_calls);
+    println!(
+        "{} : {} quads, {} lettres, {} images, {} verres, {} appel(s) de dessin, {} passes de flou, CPU {:.2} ms, GPU {}",
+        path.display(),
+        stats.quads,
+        stats.glyphs,
+        stats.images,
+        stats.glass,
+        stats.draw_calls,
+        stats.blur_passes,
+        stats.cpu_ms,
+        stats.gpu_ms.map_or("—".to_string(), |v| format!("{v:.3} ms"))
+    );
 }
 
 /// Un PNG RGBA 8 bits, sans compression (blocs « stored » de deflate) : assez pour un aperçu.
@@ -344,16 +412,12 @@ impl ApplicationHandler for App {
                 _ => {}
             },
             WindowEvent::RedrawRequested => {
-                self.stats = gpu.render(&mut self.demo, self.gui_scale, self.started.elapsed().as_secs_f32(), self.fallback);
+                self.stats = gpu.render(&mut self.demo, self.gui_scale, self.started.elapsed().as_secs_f32(), self.fallback, self.stats);
                 self.frames += 1;
                 if self.last_title.elapsed().as_secs_f32() >= 1.0 {
                     let fps = self.frames as f32 / self.last_title.elapsed().as_secs_f32();
                     let engine = if self.fallback { "repli" } else { "GPU" };
-                    let s = self.stats;
-                    gpu.window.set_title(&format!(
-                        "yuyu-graphics — aperçu ({engine}, échelle {}, {fps:.0} i/s, {} quads, {} lettres, {} appels)",
-                        self.gui_scale, s.quads, s.glyphs, s.draw_calls
-                    ));
+                    gpu.window.set_title(&format!("yuyu-graphics — aperçu ({engine}, échelle {}, {fps:.0} i/s)", self.gui_scale));
                     self.frames = 0;
                     self.last_title = Instant::now();
                 }

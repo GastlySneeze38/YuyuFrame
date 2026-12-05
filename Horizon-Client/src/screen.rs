@@ -1,5 +1,6 @@
 //! L'écran du client, ouvert par sa touche. Pour l'instant l'écran de tests de la bibliothèque
-//! graphique (feuille de route, phase 2.3 : pages Quads, Scène, Texte) : le même que dans l'aperçu
+//! graphique (feuille de route, phase 2.3 : pages Quads, Scène, Texte, Images, Verre, Échelle, et
+//! le compteur de l'image précédente en pied) : le même que dans l'aperçu
 //! hors jeu, dessiné par le GPU quand la porte est ouverte, sinon par le moteur de repli. Les
 //! flèches (et Tab) changent de page.
 //!
@@ -11,7 +12,7 @@ use std::sync::{LazyLock, Mutex, OnceLock};
 use std::time::Instant;
 
 use mod_api::DrawContext;
-use yuyu_graphics::demo::{Demo, Key};
+use yuyu_graphics::demo::{Demo, FrameInfo, Key};
 use yuyu_graphics::{fallback, Color, Fill, Quad, Rect, Scene};
 
 use crate::canvas::DrawCanvas;
@@ -55,15 +56,16 @@ pub fn key(name: &str) {
 /// Dessine l'écran sur toute la fenêtre.
 pub fn draw(draw: &mut dyn DrawContext) {
     let size = draw.size();
-    let engine = if LAST_GPU.load(Ordering::Relaxed) { "GPU" } else { "repli" };
-    let door = gpu::DOOR.unwrap_or("aucune");
-    let footer = format!("Moteur : {engine} · porte : {door} · Échap pour fermer");
+    let on_gpu = LAST_GPU.load(Ordering::Relaxed);
+    let engine = if on_gpu { "GPU" } else { "repli" };
+    let door = format!("{} · Échap pour fermer", gpu::DOOR.unwrap_or("aucune"));
+    let info = FrameInfo { engine, door: &door, stats: if on_gpu { gpu::last_stats() } else { None } };
 
     // Le voile fait partie de la scène : dessiné par le `DrawContext`, il passerait par-dessus le
-    // GPU (la porte dessine sous les écrans du jeu).
+    // GPU (la porte dessine sous les écrans du jeu). Le verre, lui, ne voit que le jeu derrière.
     let mut scene = Scene::new(size);
     scene.push(Quad::new(Rect::new(0.0, 0.0, size[0], size[1]), Fill::Solid(Color::argb(0x8C00_0000))));
-    demo().draw(&mut scene, size, time(), &footer);
+    demo().draw(&mut scene, size, time(), &info);
     match gpu::offer(scene) {
         None => LAST_GPU.store(true, Ordering::Relaxed),
         Some(scene) => {

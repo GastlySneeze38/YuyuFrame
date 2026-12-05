@@ -17,7 +17,7 @@
 
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
-use yuyu_graphics::Scene;
+use yuyu_graphics::{DrawStats, Scene};
 
 use crate::log;
 
@@ -45,6 +45,8 @@ struct State {
     unanswered: u32,
     /// Demandes de flou faites par la porte sans qu'elle se soit jamais ouverte ([`ask`]).
     asked: u32,
+    /// Ce qu'a coûté la dernière image dessinée par la porte (le compteur de l'écran de tests).
+    last: Option<DrawStats>,
     /// Seulement avec une porte : sans elle, le moteur GPU n'est pas compilé.
     #[cfg(yuyu_gpu = "menu_blur")]
     renderer: Option<yuyu_graphics::gpu::GpuRenderer>,
@@ -58,6 +60,7 @@ static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| {
         broken: false,
         unanswered: 0,
         asked: 0,
+        last: None,
         #[cfg(yuyu_gpu = "menu_blur")]
         renderer: None,
     })
@@ -98,6 +101,16 @@ pub fn offer(scene: Scene) -> Option<Scene> {
     None
 }
 
+/// Ce qu'a coûté la dernière image dessinée par la porte, tant qu'elle dessine (`None` quand le
+/// repli a repris la main).
+pub fn last_stats() -> Option<DrawStats> {
+    let state = state();
+    if state.broken || !state.opened || crate::guard::disabled(crate::guard::Hook::GpuDoor) {
+        return None;
+    }
+    state.last
+}
+
 /// Une scène attend-elle la porte pour cette image ? La porte s'en sert pour demander au jeu de
 /// passer par elle, et ne doit demander que si la réponse est oui : chaque demande d'une porte
 /// jamais ouverte est comptée.
@@ -135,14 +148,18 @@ pub fn draw(frame: yuyu_graphics::gpu::GpuFrame<'_>) {
     state.pending = false;
     let State { scene, renderer, .. } = &mut *state;
     let renderer = renderer.get_or_insert_with(|| yuyu_graphics::gpu::GpuRenderer::new(frame.device));
+    let timestamps = frame.device.features().contains(yuyu_graphics::gpu::wgpu::Features::TIMESTAMP_QUERY);
     let stats = renderer.draw(frame, scene);
+    state.last = Some(stats);
     if !state.opened {
         state.opened = true;
         log::info(&format!(
-            "Porte GPU « {} » ouverte : l'interface est dessinée par le GPU ({} rectangles, {} appel de dessin)",
+            "Porte GPU « {} » ouverte : l'interface est dessinée par le GPU ({} rectangles, {} appels de dessin, fond {}, temps GPU {})",
             DOOR.unwrap_or("?"),
             stats.quads,
-            stats.draw_calls
+            stats.draw_calls,
+            if stats.backdrop { "lisible (verre)" } else { "illisible (verre opaque)" },
+            if timestamps { "mesuré" } else { "non mesurable (le jeu n'active pas l'horodatage)" }
         ));
     }
 }

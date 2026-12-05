@@ -8,6 +8,7 @@
 
 use std::sync::Arc;
 
+use crate::image::Image;
 use crate::text::{TextLayout, TextRun};
 
 /// Le nombre maximal d'arrêts d'un dégradé ; au-delà, les suivants sont ignorés.
@@ -184,9 +185,137 @@ impl Quad {
 
     /// Les rayons, bornés à la moitié du petit côté (un rayon plus grand n'a pas de sens).
     pub fn clamped_radii(&self) -> [f32; 4] {
-        let max = (self.rect.w.min(self.rect.h) / 2.0).max(0.0);
-        self.radii.map(|r| if r.is_finite() { r.clamp(0.0, max) } else { 0.0 })
+        clamp_radii(self.radii, self.rect)
     }
+}
+
+/// Une image dans un rectangle, étirée à sa taille, coins arrondis possibles.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ImageQuad {
+    pub rect: Rect,
+    pub image: Image,
+    pub radii: [f32; 4],
+    /// Couleur multipliée à l'image : blanc opaque pour l'image telle quelle, une couleur pour
+    /// teinter une icône d'une seule couleur, un alpha pour l'estomper.
+    pub tint: Color,
+}
+
+impl ImageQuad {
+    pub fn new(rect: Rect, image: &Image) -> Self {
+        Self { rect, image: image.clone(), radii: [0.0; 4], tint: Color::rgba(255, 255, 255, 255) }
+    }
+
+    pub fn radius(mut self, radius: f32) -> Self {
+        self.radii = [radius; 4];
+        self
+    }
+
+    pub fn tint(mut self, tint: Color) -> Self {
+        self.tint = tint;
+        self
+    }
+
+    pub fn clamped_radii(&self) -> [f32; 4] {
+        clamp_radii(self.radii, self.rect)
+    }
+
+    /// Ce qu'un moteur qui ne sait pas dessiner d'image montre à sa place : sa couleur moyenne.
+    pub fn placeholder(&self) -> Quad {
+        let average = self.image.average();
+        let color = Color { r: average.r * self.tint.r, g: average.g * self.tint.g, b: average.b * self.tint.b, a: average.a * self.tint.a };
+        Quad::new(self.rect, Fill::Solid(color)).radii(self.radii)
+    }
+}
+
+/// Un panneau de verre dépoli : l'image du jeu derrière lui, floutée, teintée.
+///
+/// Le flou est **partagé** par tous les panneaux de l'image (une seule chaîne de flou, la plus
+/// forte demandée) et ne voit que **l'image du jeu** : ce que la scène a dessiné avant le panneau
+/// n'est pas flouté dessous (bibliotheque-graphique.md § Le verre). Sans fond lisible (porte qui
+/// ne le permet pas, moteur de repli), le panneau est dessiné opaque ([`Glass::opaque`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Glass {
+    pub rect: Rect,
+    pub radii: [f32; 4],
+    /// Le voile posé sur le flou ; son alpha dit combien il couvre.
+    pub tint: Color,
+    /// Le flou voulu, en pixels d'interface (le plus fort de l'image l'emporte).
+    pub blur: f32,
+    /// Saturation du fond flouté (1 : telle quelle ; un peu plus fait « verre d'Apple »).
+    pub saturation: f32,
+    pub border: Option<Border>,
+}
+
+impl Glass {
+    pub fn new(rect: Rect) -> Self {
+        Self { rect, radii: [0.0; 4], tint: Color::argb(0x66181622), blur: 12.0, saturation: 1.25, border: None }
+    }
+
+    pub fn radius(mut self, radius: f32) -> Self {
+        self.radii = [radius; 4];
+        self
+    }
+
+    pub fn tint(mut self, tint: Color) -> Self {
+        self.tint = tint;
+        self
+    }
+
+    pub fn blur(mut self, blur: f32) -> Self {
+        self.blur = blur;
+        self
+    }
+
+    pub fn border(mut self, width: f32, color: Color) -> Self {
+        self.border = Some(Border { width, color });
+        self
+    }
+
+    pub fn clamped_radii(&self) -> [f32; 4] {
+        clamp_radii(self.radii, self.rect)
+    }
+
+    /// Le panneau quand le fond ne peut pas être lu : la teinte posée sur un fond sombre (ce que le
+    /// flou d'un monde montre en moyenne sous un voile), presque opaque, pour que le texte clair
+    /// posé dessus reste lisible sur n'importe quel monde et avec n'importe quelle teinte (une
+    /// teinte blanche légère rendue opaque donnerait un panneau blanc).
+    pub fn opaque(&self) -> Quad {
+        const BASE: Color = Color::argb(0xFF16141F);
+        let a = self.tint.a.clamp(0.0, 1.0);
+        let over = |t: f32, b: f32| t * a + b * (1.0 - a);
+        let color = Color { r: over(self.tint.r, BASE.r), g: over(self.tint.g, BASE.g), b: over(self.tint.b, BASE.b), a: 0.94 };
+        let quad = Quad::new(self.rect, Fill::Solid(color)).radii(self.radii);
+        match self.border {
+            Some(border) => quad.border(border.width, border.color),
+            None => quad,
+        }
+    }
+}
+
+/// Une découpe : un rectangle, coins arrondis possibles.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Clip {
+    pub rect: Rect,
+    pub radii: [f32; 4],
+}
+
+impl Clip {
+    /// La découpe `inner` posée dans celle-ci : rectangle intersecté ; les coins arrondis sont ceux
+    /// de la découpe intérieure (l'intersection de deux rectangles arrondis n'en est pas un, et
+    /// c'est presque toujours l'intérieure qui compte : une liste dans un panneau).
+    pub fn within(&self, inner: &Clip) -> Clip {
+        let rect = self.rect.intersect(&inner.rect);
+        Clip { rect, radii: clamp_radii(inner.radii, rect) }
+    }
+
+    pub fn is_rounded(&self) -> bool {
+        self.radii.iter().any(|r| *r > 0.0)
+    }
+}
+
+fn clamp_radii(radii: [f32; 4], rect: Rect) -> [f32; 4] {
+    let max = (rect.w.min(rect.h) / 2.0).max(0.0);
+    radii.map(|r| if r.is_finite() { r.clamp(0.0, max) } else { 0.0 })
 }
 
 /// Une primitive de la scène.
@@ -194,9 +323,11 @@ impl Quad {
 pub enum Primitive {
     Quad(Quad),
     Text(TextRun),
-    /// Ce qui suit, jusqu'au [`Primitive::ClipPop`] correspondant, est découpé à ce rectangle
-    /// (intersecté avec la découpe en cours).
-    ClipPush(Rect),
+    Image(ImageQuad),
+    Glass(Glass),
+    /// Ce qui suit, jusqu'au [`Primitive::ClipPop`] correspondant, est découpé à cette découpe
+    /// (posée dans la découpe en cours, [`Clip::within`]).
+    ClipPush(Clip),
     ClipPop,
 }
 
@@ -236,14 +367,36 @@ impl Scene {
         }
     }
 
+    /// Une image ([`ImageQuad`]).
+    pub fn push_image(&mut self, image: ImageQuad) {
+        let r = image.rect;
+        if r.w > 0.0 && r.h > 0.0 && r.x.is_finite() && r.y.is_finite() && image.tint.a > 0.0 {
+            self.items.push(Primitive::Image(image));
+        }
+    }
+
+    /// Un panneau de verre ([`Glass`]).
+    pub fn push_glass(&mut self, glass: Glass) {
+        let r = glass.rect;
+        if r.w > 0.0 && r.h > 0.0 && r.x.is_finite() && r.y.is_finite() {
+            self.items.push(Primitive::Glass(glass));
+        }
+    }
+
     /// Découpe ce qui suit à `rect`, jusqu'au [`Scene::pop_clip`] correspondant.
     pub fn push_clip(&mut self, rect: Rect) {
+        self.push_clip_rounded(rect, 0.0);
+    }
+
+    /// Découpe ce qui suit à `rect` aux coins arrondis de `radius` (le moteur de repli découpe au
+    /// rectangle, sans les coins).
+    pub fn push_clip_rounded(&mut self, rect: Rect, radius: f32) {
         let rect = if rect.x.is_finite() && rect.y.is_finite() && rect.w.is_finite() && rect.h.is_finite() {
             Rect::new(rect.x, rect.y, rect.w.max(0.0), rect.h.max(0.0))
         } else {
             Rect::new(0.0, 0.0, 0.0, 0.0)
         };
-        self.items.push(Primitive::ClipPush(rect));
+        self.items.push(Primitive::ClipPush(Clip { rect, radii: clamp_radii([radius; 4], rect) }));
     }
 
     pub fn pop_clip(&mut self) {
@@ -309,5 +462,23 @@ mod tests {
         scene.push(Quad::new(Rect::new(0.0, 0.0, 0.0, 10.0), Fill::Solid(Color::TRANSPARENT)));
         scene.push(Quad::new(Rect::new(f32::NAN, 0.0, 5.0, 10.0), Fill::Solid(Color::TRANSPARENT)));
         assert!(scene.is_empty());
+    }
+
+    #[test]
+    fn une_decoupe_dans_une_autre() {
+        let outer = Clip { rect: Rect::new(0.0, 0.0, 100.0, 100.0), radii: [10.0; 4] };
+        let inner = Clip { rect: Rect::new(50.0, 50.0, 100.0, 20.0), radii: [30.0; 4] };
+        let both = outer.within(&inner);
+        assert_eq!(both.rect, Rect::new(50.0, 50.0, 50.0, 20.0));
+        assert_eq!(both.radii, [10.0; 4], "coins de l'intérieure, bornés à la nouvelle taille");
+        assert!(!Clip { rect: both.rect, radii: [0.0; 4] }.is_rounded());
+    }
+
+    #[test]
+    fn le_verre_sans_fond_reste_lisible() {
+        let glass = Glass::new(Rect::new(0.0, 0.0, 10.0, 10.0)).tint(Color::argb(0x20FFFFFF));
+        let Fill::Solid(color) = glass.opaque().fill else { panic!() };
+        assert!(color.a >= 0.9);
+        assert!(color.r < 0.3 && color.g < 0.3, "un voile blanc léger reste un panneau sombre : {color:?}");
     }
 }

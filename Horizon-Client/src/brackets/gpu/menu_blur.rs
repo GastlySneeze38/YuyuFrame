@@ -13,6 +13,9 @@
 //! - `AFTER_CALL` sur `self.blur` dans `apply` : après un vrai flou, il dessine la scène par-dessus
 //!   le monde flouté ([`after_blur`]).
 //!
+//! L'image que reçoit `apply` est aussi le **fond** du verre (`GpuFrame::backdrop`) : le jeu ne passe
+//! par là que si elle accepte la copie.
+//!
 //! Limites (docs/client-horizon/bibliotheque-graphique.md § La porte menu_blur) : on dessine
 //! **sous** les écrans du jeu ; en sortie HDR le jeu floute par un autre chemin, non remplaçable,
 //! qui ne passe pas par `apply` : la porte ne s'ouvre pas, et `gpu.rs` la tient pour cassée après
@@ -32,8 +35,10 @@ use crate::guard::{self, Hook};
 /// pas (63 + 7/16, exact en `f32`).
 pub const SENTINEL: f32 = 63.4375;
 
-/// Ce que permet cette porte.
-const CAPS: DoorCaps = DoorCaps { layer: Layer::AboveHudBelowScreens, backdrop: false };
+/// Ce que permet cette porte. Le fond est lisible : le jeu n'appelle `menu_blur` que si son image
+/// accepte la copie (`COPY_SRC`), et c'est elle que `apply` reçoit (le monde et le HUD, flouté si
+/// le jeu a vraiment flouté).
+const CAPS: DoorCaps = DoorCaps { layer: Layer::AboveHudBelowScreens, backdrop: true };
 
 /// Accroche `menu_background` : le rayon de flou que le jeu s'apprête à demander pour l'image.
 pub fn menu_background(radius: &mut Option<f32>) {
@@ -78,6 +83,6 @@ fn draw(device: &wgpu::Device, queue: &wgpu::Queue, encoder: &mut wgpu::CommandE
     guard::run(Hook::GpuDoor, (), || {
         // `apply` dessine dans la vue non sRGB de l'image (celle que le flou du jeu écrit).
         let format = frame.format().remove_srgb_suffix();
-        crate::gpu::draw(GpuFrame { device, queue, encoder, target, format, size, caps: CAPS });
+        crate::gpu::draw(GpuFrame { device, queue, encoder, target, format, size, caps: CAPS, backdrop: Some(frame) });
     })
 }

@@ -5,8 +5,9 @@
 //!
 //! - le client place ses boîtes avec [`Layout`] (Taffy), met son texte en forme avec [`text`]
 //!   (cosmic-text, nos polices embarquées) ;
-//! - il pousse des **primitives** dans une [`Scene`] (rectangles, texte, découpes), dans l'ordre de
-//!   ses calques ;
+//! - il pousse des **primitives** dans une [`Scene`] (rectangles, texte, images, verre, découpes
+//!   arrondies), dans l'ordre de ses calques ; les images viennent de [`image`] (fichiers, SVG,
+//!   adresses chargées en arrière-plan) ;
 //! - un **moteur** dessine la scène :
 //!   - le moteur GPU ([`gpu`]), quand une **porte** lui donne le GPU du jeu pour l'image en cours
 //!     ([`gpu::GpuFrame`] : le contrat, la seule entrée du GPU) ;
@@ -24,16 +25,20 @@
 pub mod demo;
 pub mod door;
 pub mod fallback;
+pub mod image;
 pub mod layout;
 pub mod scene;
+pub mod stats;
 pub mod text;
 
 #[cfg(any(feature = "own-wgpu", game_crate = "wgpu"))]
 pub mod gpu;
 
 pub use door::{DoorCaps, Layer};
+pub use image::{Image, ImageError, Remote, RemoteImages};
 pub use layout::Layout;
-pub use scene::{Border, Color, Fill, Quad, Rect, Scene, Shadow};
+pub use scene::{Border, Clip, Color, Fill, Glass, ImageQuad, Quad, Rect, Scene, Shadow};
+pub use stats::DrawStats;
 pub use text::{Face, TextAlign, TextCache, TextLayout, TextStyle};
 
 /// Le moteur GPU est-il compilé dans cette bibliothèque (un wgpu lui a été donné) ?

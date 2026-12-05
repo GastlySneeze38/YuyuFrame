@@ -13,10 +13,21 @@ description = "Bibliothèque graphique pour dessiner une interface dans les mods
 # cargo unifie ce wgpu avec celui du moteur). Sur PC, rien à allumer : le launcher branche le wgpu
 # du jeu (`game-crates` ci-dessous) et pose `--cfg game_crate="wgpu"`.
 own-wgpu = ["dep:wgpu"]
+# Le réseau et les décodeurs d'images à elle (aperçu, mobile). Sur PC, ce sont ceux du jeu
+# (`game-crates`), qui les embarque déjà : rien de plus à compiler dans le mod.
+own-io = ["dep:ureq", "dep:png", "dep:zune-jpeg", "dep:image-webp"]
 
 [dependencies]
 # Même version que le jeu : sur mobile et dans l'aperçu, c'est elle qui dessine.
 wgpu = { version = "30.0.1", optional = true }
+# Les images distantes (HTTPS) et leurs formats : les versions du jeu (Cargo.lock d'Horizon f1bb66f).
+ureq = { version = "2.12", optional = true, default-features = false, features = ["tls"] }
+png = { version = "0.18", optional = true }
+zune-jpeg = { version = "0.4", optional = true }
+image-webp = { version = "0.2", optional = true }
+# Les icônes SVG : absent du jeu, compilé avec le mod. Sans texte ni images dans les SVG (nos
+# icônes n'en ont pas) : pas de polices du système, pas de décodeurs en double.
+resvg = { version = "0.50", default-features = false }
 # Le texte : mise en forme (retour à la ligne, polices de secours, bidirectionnel) et rendu des
 # lettres par swash. Sans les polices du système : seules les nôtres, embarquées (fonts/).
 cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash"] }
@@ -31,7 +42,7 @@ taffy = "0.14.0"
 # du jeu précompilé (route sans le jeu entier), rien n'est branché et le moteur GPU n'est pas
 # compilé : il reste le moteur de repli.
 [package.metadata.yuyuframe]
-game-crates = ["wgpu"]
+game-crates = ["wgpu", "ureq", "png", "zune-jpeg", "image-webp"]
 
 [lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(game_crate, values("wgpu"))'] }
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(game_crate, values("wgpu", "ureq", "png", "zune_jpeg", "image_webp"))'] }

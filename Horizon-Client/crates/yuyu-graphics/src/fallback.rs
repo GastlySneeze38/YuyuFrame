@@ -4,10 +4,12 @@
 //! Il sert quand aucune porte ne donne le GPU (accroche disparue sur ce build, sortie HDR, porte
 //! qui ne s'ouvre plus) : le rendu est proche, pas identique. Coins arrondis en éventails de
 //! triangles, contour par superposition, ombre en quelques couches translucides, dégradés réduits à
-//! leur couleur moyenne (sauf un dégradé vertical sans coins, que le jeu sait faire). Le texte est
+//! leur couleur moyenne (sauf un dégradé vertical sans coins, que le jeu sait faire), images en
+//! couleur moyenne, verre opaque, découpes sans coins arrondis. Le texte est
 //! redessiné ligne par ligne avec la police du jeu, à sa taille à elle : les lignes restent à leur
 //! place, les lettres n'ont ni notre police ni notre taille.
 
+use crate::image::Image;
 use crate::scene::{Fill, Primitive, Quad, Rect, Scene};
 use crate::text::{TextAlign, TextRun};
 
@@ -35,9 +37,19 @@ pub trait Canvas {
         let _ = rect;
     }
     fn pop_clip(&mut self) {}
+    /// Une image, si le jeu sait la dessiner ; faux sinon (sa couleur moyenne est dessinée à sa
+    /// place).
+    fn image(&mut self, rect: [f32; 4], image: &Image, tint: u32) -> bool {
+        let _ = (rect, image, tint);
+        false
+    }
 }
 
 /// Dessine toute la scène. Rend le nombre de formes envoyées au jeu.
+///
+/// Ce que le repli ne sait pas faire : les images deviennent leur couleur moyenne (sauf si le
+/// `Canvas` sait les dessiner), le verre un panneau opaque ([`crate::Glass::opaque`]), une découpe
+/// arrondie une découpe rectangulaire.
 pub fn paint(scene: &Scene, canvas: &mut dyn Canvas) -> usize {
     let mut counter = Counting { inner: canvas, shapes: 0 };
     let mut clips: Vec<Rect> = Vec::new();
@@ -45,8 +57,17 @@ pub fn paint(scene: &Scene, canvas: &mut dyn Canvas) -> usize {
         match item {
             Primitive::Quad(quad) => paint_quad(quad, &mut counter),
             Primitive::Text(run) => paint_text(run, &mut counter),
-            Primitive::ClipPush(rect) => {
-                let rect = clips.last().map_or(*rect, |outer| outer.intersect(rect));
+            Primitive::Image(image) => {
+                let r = image.rect;
+                counter.shapes += 1;
+                if !counter.inner.image([r.x, r.y, r.w, r.h], &image.image, image.tint.to_argb()) {
+                    counter.shapes -= 1;
+                    paint_quad(&image.placeholder(), &mut counter);
+                }
+            }
+            Primitive::Glass(glass) => paint_quad(&glass.opaque(), &mut counter),
+            Primitive::ClipPush(clip) => {
+                let rect = clips.last().map_or(clip.rect, |outer| outer.intersect(&clip.rect));
                 clips.push(rect);
                 counter.inner.push_clip([rect.x, rect.y, rect.w, rect.h]);
             }

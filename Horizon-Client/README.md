@@ -98,8 +98,10 @@ natifs (Paramètres → Stockage) et laissé « Avec le client » dans l'engrena
 d'instance, sur l'accueil (il n'y paraît pour Horizon que là où le client peut se charger). Dans le jeu :
 Maj droite ouvre l'écran, Échap le ferme, tout est noté dans `<instance>/horizon/yuyuframe.log`.
 L'écran est celui de tests de la bibliothèque graphique : ← → ou Tab changent de page (Quads, Scène,
-Texte), le pied dit quel moteur dessine. Le même écran, sans Horizon :
-`cargo run --release --manifest-path crates/Cargo.toml -p yuyu-graphics-preview` (F = repli). Pour
+Texte, Images, Verre, Échelle), le pied dit quel moteur dessine et ce qu'a coûté l'image précédente
+(le compteur). Le même écran, sans Horizon :
+`cargo run --release --manifest-path crates/Cargo.toml -p yuyu-graphics-preview` (F = repli ;
+`-- --png <fichier> [repli] [quads|scene|texte|images|verre|echelle]` pour une capture). Pour
 la panique volontaire : `dev.panic_key=true` dans `<instance>/config/yuyuframe/client.properties`,
 puis P dans l'écran.
 
