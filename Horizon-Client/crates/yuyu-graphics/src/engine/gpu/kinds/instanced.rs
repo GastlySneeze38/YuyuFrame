@@ -4,11 +4,11 @@
 //! Liaisons, les mêmes pour toutes les sortes : 0 = les globales, 1 = les instances, 2 = une
 //! texture (facultative), 3 = un échantillonneur (avec une texture filtrée).
 
-use super::wgpu;
+use crate::engine::gpu::wgpu;
 
 /// La texture d'un pipeline.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Texture {
+pub enum Texture {
     None,
     /// Lue texel par texel (`textureLoad`) : l'atlas des lettres.
     Exact,
@@ -16,7 +16,7 @@ pub(super) enum Texture {
     Filtered,
 }
 
-pub(super) struct Instanced {
+pub struct Instanced {
     label: &'static str,
     shader: wgpu::ShaderModule,
     layout: wgpu::BindGroupLayout,
@@ -149,8 +149,17 @@ fn instance_buffer(device: &wgpu::Device, label: &str, capacity: u64, floats: us
     })
 }
 
+/// Des `f32` en octets, pour l'envoi au GPU.
+pub fn floats_to_bytes(values: &[f32]) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(values.len() * 4);
+    for v in values {
+        bytes.extend_from_slice(&v.to_le_bytes());
+    }
+    bytes
+}
+
 /// L'échantillonneur linéaire, bords bloqués, des images et du verre.
-pub(super) fn linear_sampler(device: &wgpu::Device) -> wgpu::Sampler {
+pub fn linear_sampler(device: &wgpu::Device) -> wgpu::Sampler {
     device.create_sampler(&wgpu::SamplerDescriptor {
         label: Some("yuyu-graphics linéaire"),
         address_mode_u: wgpu::AddressMode::ClampToEdge,

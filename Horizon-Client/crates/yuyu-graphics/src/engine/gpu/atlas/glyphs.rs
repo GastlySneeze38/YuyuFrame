@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use cosmic_text::{CacheKey, SwashContent};
 use etagere::{size2, BucketedAtlasAllocator};
 
-use super::wgpu;
+use crate::engine::gpu::wgpu;
 
 const START_SIZE: u32 = 1024;
 const MAX_SIZE: u32 = 4096;
@@ -20,7 +20,7 @@ const PADDING: i32 = 1;
 
 /// Une lettre dans l'atlas.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Entry {
+pub struct Entry {
     pub origin: [u32; 2],
     pub size: [u32; 2],
     /// Décalage du coin haut-gauche de l'image par rapport au point de la lettre (`swash`).
@@ -28,14 +28,14 @@ pub(super) struct Entry {
     pub top: i32,
 }
 
-pub(super) enum Lookup {
+pub enum Lookup {
     /// Rangée (ou rien à dessiner : une espace).
     Found(Option<Entry>),
     /// Plus de place : vider ou agrandir, puis reprendre la scène.
     Full,
 }
 
-pub(super) struct Atlas {
+pub struct Atlas {
     texture: wgpu::Texture,
     view: wgpu::TextureView,
     size: u32,

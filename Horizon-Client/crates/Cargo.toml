@@ -6,6 +6,8 @@ members = [
     "yuyu-hook-points",
     "yuyu-client",
     "yuyu-graphics",
+    # L'écran de tests de la bibliothèque, partagé par le client et l'aperçu.
+    "yuyu-graphics-demo",
     # L'aperçu hors jeu de la bibliothèque graphique (wgpu + winit) : une porte comme une autre.
     "yuyu-graphics-preview",
     "yuyu-platform",
@@ -16,5 +18,6 @@ default-members = [
     "yuyu-hook-points",
     "yuyu-client",
     "yuyu-graphics",
+    "yuyu-graphics-demo",
     "yuyu-platform",
 ]

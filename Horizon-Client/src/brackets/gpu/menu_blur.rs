@@ -25,7 +25,7 @@
 
 use std::ops::ControlFlow;
 
-use yuyu_graphics::gpu::{wgpu, GpuFrame};
+use yuyu_graphics::engine::gpu::{wgpu, GpuFrame};
 use yuyu_graphics::{DoorCaps, Layer};
 
 use crate::guard::{self, Hook};

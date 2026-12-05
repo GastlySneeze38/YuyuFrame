@@ -34,7 +34,9 @@ Horizon-Client/
     │                     Horizon le nomme
     ├── yuyu-client/      le client lui-même : les modules, l'interface, les réglages
     ├── yuyu-graphics/    la bibliothèque graphique, qui dessine toute l'interface (faite pour
-    │                     être publiée)
+    │                     être publiée ; son arborescence : docs/client-horizon/bibliotheque-graphique.md)
+    ├── yuyu-graphics-demo/ l'écran de tests de la bibliothèque, partagé par le client et l'aperçu
+    ├── yuyu-graphics-preview/ l'aperçu hors jeu de la bibliothèque (winit)
     └── yuyu-platform/    ce qui dépend du système : journal, réglages (.properties), canal
 ```
 

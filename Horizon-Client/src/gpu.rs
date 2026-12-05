@@ -49,7 +49,7 @@ struct State {
     last: Option<DrawStats>,
     /// Seulement avec une porte : sans elle, le moteur GPU n'est pas compilé.
     #[cfg(yuyu_gpu = "menu_blur")]
-    renderer: Option<yuyu_graphics::gpu::GpuRenderer>,
+    renderer: Option<yuyu_graphics::engine::gpu::GpuRenderer>,
 }
 
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| {
@@ -140,15 +140,15 @@ pub fn ask() -> bool {
 
 /// Dessine la scène en attente dans l'image que donne la porte. Appelé par la porte seulement.
 #[cfg(yuyu_gpu = "menu_blur")]
-pub fn draw(frame: yuyu_graphics::gpu::GpuFrame<'_>) {
+pub fn draw(frame: yuyu_graphics::engine::gpu::GpuFrame<'_>) {
     let mut state = state();
     if !state.pending {
         return;
     }
     state.pending = false;
     let State { scene, renderer, .. } = &mut *state;
-    let renderer = renderer.get_or_insert_with(|| yuyu_graphics::gpu::GpuRenderer::new(frame.device));
-    let timestamps = frame.device.features().contains(yuyu_graphics::gpu::wgpu::Features::TIMESTAMP_QUERY);
+    let renderer = renderer.get_or_insert_with(|| yuyu_graphics::engine::gpu::GpuRenderer::new(frame.device));
+    let timestamps = frame.device.features().contains(yuyu_graphics::engine::gpu::wgpu::Features::TIMESTAMP_QUERY);
     let stats = renderer.draw(frame, scene);
     state.last = Some(stats);
     if !state.opened {

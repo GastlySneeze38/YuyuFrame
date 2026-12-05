@@ -18,9 +18,9 @@ use winit::event::{ElementState, KeyEvent, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
-use yuyu_graphics::demo::{self, Demo, FrameInfo, Page};
-use yuyu_graphics::fallback::{self, Canvas};
-use yuyu_graphics::gpu::{wgpu, DrawStats, GpuFrame, GpuRenderer};
+use yuyu_graphics::engine::fallback::{self, Canvas};
+use yuyu_graphics::engine::gpu::{wgpu, DrawStats, GpuFrame, GpuRenderer};
+use yuyu_graphics_demo::{Demo, FrameInfo, Page};
 use yuyu_graphics::{Color, DoorCaps, Face, Fill, Layer, Quad, Rect, Scene, TextCache, TextStyle};
 
 fn main() {
@@ -406,8 +406,8 @@ impl ApplicationHandler for App {
             WindowEvent::KeyboardInput { event: KeyEvent { logical_key, state: ElementState::Pressed, .. }, .. } => match logical_key {
                 Key::Character(c) if ["1", "2", "3", "4"].contains(&c.as_str()) => self.gui_scale = c.parse().unwrap_or(2.0),
                 Key::Character(c) if c.eq_ignore_ascii_case("f") => self.fallback = !self.fallback,
-                Key::Named(NamedKey::ArrowRight | NamedKey::Tab) => self.demo.key(demo::Key::Next),
-                Key::Named(NamedKey::ArrowLeft) => self.demo.key(demo::Key::Previous),
+                Key::Named(NamedKey::ArrowRight | NamedKey::Tab) => self.demo.key(yuyu_graphics_demo::Key::Next),
+                Key::Named(NamedKey::ArrowLeft) => self.demo.key(yuyu_graphics_demo::Key::Previous),
                 Key::Named(NamedKey::Escape) => event_loop.exit(),
                 _ => {}
             },

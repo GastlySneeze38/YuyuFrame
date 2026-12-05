@@ -12,7 +12,7 @@ use std::collections::HashMap;
 
 use etagere::{size2, AllocId, AtlasAllocator};
 
-use super::wgpu;
+use crate::engine::gpu::wgpu;
 use crate::image::Image;
 
 const START_SIZE: u32 = 1024;
@@ -22,12 +22,12 @@ const PADDING: i32 = 1;
 
 /// Une image dans l'atlas : coin et taille, en texels.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Entry {
+pub struct Entry {
     pub origin: [u32; 2],
     pub size: [u32; 2],
 }
 
-pub(super) enum Lookup {
+pub enum Lookup {
     Found(Entry),
     /// Plus de place, même en sortant ce qui ne sert pas dans cette image.
     Full,
@@ -41,7 +41,7 @@ struct Slot {
     used: u64,
 }
 
-pub(super) struct ImageAtlas {
+pub struct ImageAtlas {
     texture: wgpu::Texture,
     view: wgpu::TextureView,
     size: u32,

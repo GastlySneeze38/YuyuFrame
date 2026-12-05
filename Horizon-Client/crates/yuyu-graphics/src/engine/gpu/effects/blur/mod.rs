@@ -7,14 +7,14 @@
 //! Les textures sont gardées d'une image à l'autre et refaites seulement quand la taille ou le
 //! format de l'image change.
 
-use super::wgpu;
+use crate::engine::gpu::wgpu;
 
 /// Niveaux de réduction au plus : 6 niveaux, c'est déjà un flou de plus de 100 pixels.
-pub(super) const MAX_LEVELS: usize = 6;
+pub const MAX_LEVELS: usize = 6;
 
 /// Le nombre de niveaux pour un flou de `pixels` pixels de la cible : chaque niveau double la
 /// portée, à partir d'environ 3 pixels pour le premier.
-pub(super) fn levels_for(pixels: f32) -> usize {
+pub fn levels_for(pixels: f32) -> usize {
     if !pixels.is_finite() || pixels <= 1.0 {
         return 1;
     }
@@ -40,7 +40,7 @@ struct Chain {
     _params: Vec<wgpu::Buffer>,
 }
 
-pub(super) struct Blur {
+pub struct Blur {
     shader: wgpu::ShaderModule,
     layout: wgpu::BindGroupLayout,
     pipeline_layout: wgpu::PipelineLayout,

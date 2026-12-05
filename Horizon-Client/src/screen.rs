@@ -12,8 +12,9 @@ use std::sync::{LazyLock, Mutex, OnceLock};
 use std::time::Instant;
 
 use mod_api::DrawContext;
-use yuyu_graphics::demo::{Demo, FrameInfo, Key};
-use yuyu_graphics::{fallback, Color, Fill, Quad, Rect, Scene};
+use yuyu_graphics::engine::fallback;
+use yuyu_graphics::{Color, Fill, Quad, Rect, Scene};
+use yuyu_graphics_demo::{Demo, FrameInfo, Key};
 
 use crate::canvas::DrawCanvas;
 use crate::gpu;

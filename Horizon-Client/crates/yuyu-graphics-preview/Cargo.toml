@@ -8,6 +8,7 @@ description = "L'aperçu hors jeu de yuyu-graphics : la page de démonstration d
 
 [dependencies]
 yuyu-graphics = { path = "../yuyu-graphics", features = ["own-wgpu", "own-io"] }
+yuyu-graphics-demo = { path = "../yuyu-graphics-demo" }
 # Les versions du jeu (Cargo.lock d'Horizon f037744) : l'aperçu dessine comme lui.
 wgpu = "30.0.1"
 winit = "0.30.13"

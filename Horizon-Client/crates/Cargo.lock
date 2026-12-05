@@ -3324,6 +3324,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "yuyu-graphics-demo"
+version = "0.1.0"
+dependencies = [
+ "yuyu-graphics",
+]
+
+[[package]]
 name = "yuyu-graphics-preview"
 version = "0.1.0"
 dependencies = [
@@ -3331,6 +3338,7 @@ dependencies = [
  "wgpu",
  "winit",
  "yuyu-graphics",
+ "yuyu-graphics-demo",
 ]
 
 [[package]]
