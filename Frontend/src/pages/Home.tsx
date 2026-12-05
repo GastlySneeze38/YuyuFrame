@@ -243,6 +243,12 @@ export default function Home() {
   /** `true` quand le client intégré ne peut pas se charger sur l'instance
    *  choisie — pastille d'attention sur son bouton. */
   const [agentBlocked, setAgentBlocked] = useState(false)
+  /** `true` quand l'instance choisie est sur Horizon ET que le client Horizon
+   *  peut s'y charger (aujourd'hui : builds de développement seulement, voir
+   *  `agent_compat::horizon_client_available`). L'engrenage n'apparaît pour
+   *  Horizon qu'à cette condition : ailleurs il n'y a rien à choisir, et le
+   *  montrer avant la réponse le ferait clignoter. */
+  const [horizonClient, setHorizonClient] = useState(false)
 
   const instance = selectedInstance()
 
@@ -336,10 +342,16 @@ export default function Home() {
   // sur son bouton : sans elle, on ne découvrirait l'absence du client qu'une
   // fois en jeu, en cherchant un menu qui n'existe pas.
   useEffect(() => {
+    setHorizonClient(false)
     if (!instance) { setAgentBlocked(false); return }
     let cancelled = false
+    const horizon = instance.loader === 'horizon'
     api.launch.agentStatus(instance.mc_version, instance.loader)
-      .then((s) => { if (!cancelled) setAgentBlocked(!s.available) })
+      .then((s) => {
+        if (cancelled) return
+        setAgentBlocked(!s.available)
+        setHorizonClient(horizon && s.available)
+      })
       .catch(() => { if (!cancelled) setAgentBlocked(false) })
     return () => { cancelled = true }
   }, [instance?.mc_version, instance?.loader])
@@ -1034,8 +1046,10 @@ export default function Home() {
                     maintenant la fenêtre du client intégré : c'était la seule
                     fonctionnalité du launcher dont on ne parlait nulle part,
                     elle s'injectait au lancement sans jamais se présenter.
-                    Absent pour Horizon : il n'y a pas de JVM où le charger. */}
-                {instance?.loader !== 'horizon' && (
+                    Pour Horizon, il ne paraît que si le client Horizon peut
+                    s'y charger (`horizonClient`) : il choisit alors de le
+                    compiler et de l'ajouter à la partie, ou non. */}
+                {(instance?.loader !== 'horizon' || horizonClient) && (
                 <motion.button {...press}
                   onClick={() => setShowAgentModal(true)}
                   disabled={!instance}

@@ -483,10 +483,26 @@ pub fn builds_dir() -> PathBuf {
     super::root().join("builds")
 }
 
-/// Compile les mods acceptés et assemble le jeu ; reprend un jeu déjà
-/// assemblé pour le même ensemble. `on_mod(id, n, total)` avant chaque compilation.
+/// Ce que contient un jeu assemblé (commit et mods), à côté de lui.
+const KEY_FILE: &str = ".key";
+
+/// Le nom du dossier fixe d'un jeu assemblé : `instance-<id>`, réduit aux
+/// caractères sûrs pour un nom de dossier.
+fn slot_name(slot: &str) -> String {
+    let clean: String = slot
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .take(64)
+        .collect();
+    format!("instance-{clean}")
+}
+
+/// Compile les mods acceptés et assemble le jeu dans le dossier fixe de
+/// `slot` (l'instance) ; le reprend s'il contient déjà ce même ensemble.
+/// `on_mod(id, n, total)` avant chaque compilation.
 #[allow(clippy::too_many_arguments)]
 pub fn build(
+    slot: &str,
     rust: &Toolchain,
     sdk: &Sdk,
     base_dir: &Path,
@@ -707,9 +723,21 @@ pub fn build(
     if patch_lib.is_some() {
         identity.push(("horizon_patch", "engine"));
     }
-    let dir = builds_dir().join(&key(&commit, &identity)[..16]);
-    if !dir.join(".installed").is_file() {
+    // Un dossier fixe par instance, refait sur place quand ce qu'il contient
+    // change. Horizon range ses ressources préparées (registres, comportements,
+    // `<instance>/.horizon-cache/`) sous une empreinte qui contient le CHEMIN de
+    // son exécutable (`mod_content.rs`, `stamp`) : un dossier par ensemble de
+    // mods lui faisait tout refaire à chaque changement, une trentaine de
+    // secondes pendant lesquelles son fil de rendu attend et la fenêtre « ne
+    // répond plus ». Le launcher d'Horizon fait de même (un dossier par build
+    // nommé, refait sur place).
+    let key = key(&commit, &identity);
+    let dir = builds_dir().join(slot_name(slot));
+    let current = dir.join(".installed").is_file()
+        && std::fs::read_to_string(dir.join(KEY_FILE)).is_ok_and(|k| k == key);
+    if !current {
         assemble(rust, sdk, base_dir, &compiled, patch_lib.as_deref(), &dir, &left_out)?;
+        std::fs::write(dir.join(KEY_FILE), &key)?;
     } else {
         let _ = std::fs::write(dir.join(".installed"), &commit);
     }
@@ -1156,6 +1184,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn le_dossier_d_un_jeu_assemble_suit_l_instance() {
+        assert_eq!(slot_name("horizon-kczejwoy"), "instance-horizon-kczejwoy");
+        // Un identifiant ne sort jamais du dossier des jeux assemblés.
+        assert_eq!(slot_name("../x\\y:z"), "instance-___x_y_z");
+    }
+
+    #[test]
     fn point_d_entree() {
         let template = "native_mods! {\n    /* MOD_ENTRIES */\n    }\nvec![\n/* MOD_SLOTS */\n    ]\nstatic BUILT: &[X] = &[\n/* BUILT_MODS */\n];\nb\"/* NATIVE_BUILD */\\0\"";
         let bundle = Bundle {
@@ -1213,7 +1248,7 @@ mod tests {
         };
         judge(&mut bundle, &commit, surface.as_ref(), &prebuilt, &sdk.api().join("deps")).expect("compatible");
         let started = std::time::Instant::now();
-        let built = build(&rust, &sdk, &base, vec![bundle], Vec::new(), None, None, &|id, n, t| println!("{id} {n}/{t}"), &|| false).unwrap();
+        let built = build("essai-mod", &rust, &sdk, &base, vec![bundle], Vec::new(), None, None, &|id, n, t| println!("{id} {n}/{t}"), &|| false).unwrap();
         println!("{:?} en {:?}, laissés : {:?}", built.dir, started.elapsed(), built.left_out);
         assert_eq!(built.mods.len(), 1);
         assert!(built.dir.join("native-mods.json").is_file());
@@ -1259,7 +1294,7 @@ mod tests {
         judge(&mut bundle, &commit, None, &prebuilt, &sdk.api().join("deps")).expect("compatible");
         println!("{} : route {}", bundle.id, if bundle.registry { "cargo + engine" } else { "engine" });
         let started = std::time::Instant::now();
-        let built = build(&rust, &sdk, &base, vec![bundle], Vec::new(), None, Some(&tools), &|id, n, t| println!("{id} {n}/{t}"), &|| false).unwrap();
+        let built = build("essai-engine", &rust, &sdk, &base, vec![bundle], Vec::new(), None, Some(&tools), &|id, n, t| println!("{id} {n}/{t}"), &|| false).unwrap();
         println!("{:?} en {:?}, laissés : {:?}", built.dir, started.elapsed(), built.left_out);
         assert_eq!(built.mods.len(), 1);
         assert!(built.dir.join("horizon_patch.dll").is_file());

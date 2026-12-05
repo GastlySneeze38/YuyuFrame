@@ -94,7 +94,8 @@ cargo test --lib compile_le_client -- --ignored --nocapture
 
 En build de développement (`run-dev.bat`), le launcher relit ce dossier à chaque lancement d'une
 instance Horizon : modifier le client puis relancer la partie suffit. Il faut avoir accepté les mods
-natifs (Paramètres → Stockage) et laissé « avec le client intégré » sur l'accueil. Dans le jeu :
+natifs (Paramètres → Stockage) et laissé « Avec le client » dans l'engrenage à côté du choix
+d'instance, sur l'accueil (il n'y paraît pour Horizon que là où le client peut se charger). Dans le jeu :
 Maj droite ouvre l'écran, Échap le ferme, tout est noté dans `<instance>/horizon/yuyuframe.log`. Pour
 la panique volontaire : `dev.panic_key=true` dans `<instance>/config/yuyuframe/client.properties`,
 puis P dans l'écran.
@@ -107,8 +108,6 @@ puis P dans l'écran.
    du jeu (`mod_render::wgpu`), sinon elle ne peut pas se servir de son `device`. Déclarer
    `wgpu` dans `yuyu-graphics` ne marche pas : la route « registry » compilerait sa propre copie,
    un autre type que celui du jeu. Le wgpu du jeu passera donc par la crate du mod.
-2. **`capabilities = []`** dans `horizon-mod.toml` : le launcher l'accepte (2026-12-05) ; reste à
-   voir si le jeu l'accepte au chargement.
-3. **Le partage du code de `content-core`** (phase 3) : les dépendances d'un mod natif ne doivent pas
+2. **Le partage du code de `content-core`** (phase 3) : les dépendances d'un mod natif ne doivent pas
    sortir de son dossier. Les crates partagées avec la DLL de l'agent Java devront être jointes au
    mod au moment où le launcher le prépare.

@@ -2310,6 +2310,14 @@ export const pl: TranslationSchema = {
     remembered: 'Ten wybór dotyczy tej instancji; pozostałe zachowują swój.',
     keptForLater: 'Twój wybór jest zapisany: zadziała na zgodnej instancji.',
     done: 'Rozumiem',
+    horizon: {
+      what: 'W Horizon zintegrowany klient to natywny mod, który launcher kompiluje dla buildu Horizon tej instancji, a potem dodaje do gry. Wciąż powstaje: na razie prawy Shift otwiera jego menu.',
+      feature: {
+        native: 'Napisany w Rust, jak Horizon: działa w grze, bez maszyny Java.',
+        compile: 'Kompilowany na twoim komputerze przy każdym nowym buildzie Horizon. Za pierwszym razem launcher pobiera kompilator (około 500 MB).',
+        clean: 'Nic nie jest dodawane do twojej listy modów: bez niego gra znów jest dokładnie sobą.',
+      },
+    },
   },
 
   friends: {

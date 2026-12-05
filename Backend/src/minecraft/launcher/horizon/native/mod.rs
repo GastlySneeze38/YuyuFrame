@@ -273,8 +273,10 @@ pub async fn prepare(
         let base_dir = base_dir.to_path_buf();
         let left_out = std::mem::take(&mut report.left_out);
         let cancel = cancel.clone();
+        let slot = instance_id.to_string();
         tokio::task::spawn_blocking(move || {
             build::build(
+                &slot,
                 &rust,
                 &sdk,
                 &base_dir,

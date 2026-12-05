@@ -2323,6 +2323,14 @@ export const fr = {
     remembered: 'Ce choix est retenu pour cette instance ; les autres gardent le leur.',
     keptForLater: 'Ton choix reste enregistré : il s’appliquera sur une instance compatible.',
     done: 'C’est noté',
+    horizon: {
+      what: 'Sur Horizon, le client intégré est un mod natif que le launcher compile pour le build d’Horizon de cette instance, puis ajoute à la partie. Il est encore en construction : pour l’instant, la touche Maj droite ouvre son menu.',
+      feature: {
+        native: 'Écrit en Rust, comme Horizon : il tourne dans le jeu, sans machine Java.',
+        compile: 'Compilé sur ton ordinateur à chaque nouveau build d’Horizon. La première fois, le launcher télécharge le compilateur (environ 500 Mo).',
+        clean: 'Rien n’est ajouté à ta liste de mods : sans lui, le jeu redevient strictement lui-même.',
+      },
+    },
   },
 
   friends: {

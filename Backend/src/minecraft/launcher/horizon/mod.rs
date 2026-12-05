@@ -413,7 +413,7 @@ async fn desktop_launch(app: tauri::AppHandle, run: HorizonLaunch<'_>, cancel: w
     // l'interface. On guette donc les deux : la première ligne de la sortie
     // standard (anciennes versions), ou la ligne qui annonce le premier écran
     // (« loading screen shown », « first frame ») sur l'une ou l'autre.
-    let last_error = Arc::new(std::sync::Mutex::new(String::new()));
+    let last_error = Arc::new(std::sync::Mutex::new(std::collections::VecDeque::<String>::with_capacity(STDERR_KEPT)));
     let signal_ready = {
         let (app, instance, ready) = (app.clone(), run.instance_id.to_string(), ready.clone());
         Arc::new(move || {
@@ -447,7 +447,11 @@ async fn desktop_launch(app: tauri::AppHandle, run: HorizonLaunch<'_>, cancel: w
             },
             move |line| {
                 if !line.trim().is_empty() {
-                    *last.lock().unwrap() = line.clone();
+                    let mut last = last.lock().unwrap();
+                    if last.len() == STDERR_KEPT {
+                        last.pop_front();
+                    }
+                    last.push_back(line.clone());
                 }
                 log_to_console(&app_log, &label, &line, "err");
             },
@@ -490,12 +494,38 @@ async fn desktop_launch(app: tauri::AppHandle, run: HorizonLaunch<'_>, cancel: w
     // Horizon écrit le chemin de son rapport de plantage en dernière ligne
     // de sa sortie d'erreur : c'est elle qui sert au joueur.
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-    let last = last_error.lock().unwrap().clone();
+    let last = stderr_message(&last_error.lock().unwrap().iter().cloned().collect::<Vec<_>>());
     let code = status.code().map(|c| c.to_string()).unwrap_or_else(|| "?".into());
     Err(anyhow!(
         "Horizon s'est arrêté (code {code}){}",
         if last.is_empty() { String::new() } else { format!(" : {last}") }
     ))
+}
+
+/// Les dernières lignes de la sortie d'erreur gardées pour expliquer un arrêt.
+const STDERR_KEPT: usize = 16;
+
+/// Ce qui explique l'arrêt du jeu, tiré de ses dernières lignes d'erreur.
+/// D'habitude la dernière (le chemin du rapport de plantage). Mais quand le
+/// jeu refuse un mod natif (`horizon-mod-package/src/runtime.rs`), la
+/// dernière n'est qu'un conseil générique (« Restore the packages exported
+/// with this executable, or rebuild it. ») : la raison est dans les lignes
+/// entre « Compiled native mods cannot be loaded: » et lui.
+fn stderr_message(lines: &[String]) -> String {
+    let Some(last) = lines.last() else { return String::new() };
+    if !last.starts_with("Restore the packages exported") {
+        return last.clone();
+    }
+    let start = lines
+        .iter()
+        .rposition(|l| l.starts_with("Compiled native mods cannot be loaded"))
+        .map_or(0, |i| i + 1);
+    let reasons = &lines[start..lines.len() - 1];
+    if reasons.is_empty() {
+        last.clone()
+    } else {
+        reasons.join(" ; ")
+    }
 }
 
 /// Écrit le compte pour `--session-file` : un nom tiré au hasard, créé neuf
@@ -543,4 +573,39 @@ fn beat(session_id: i64, pid: Option<u32>, app: tauri::AppHandle, stop: Arc<Atom
             let _ = crate::db::session_heartbeat(&conn, session_id);
         }
     });
+}
+
+#[cfg(test)]
+mod stderr_tests {
+    use super::stderr_message;
+
+    fn lines(text: &[&str]) -> Vec<String> {
+        text.iter().map(|l| l.to_string()).collect()
+    }
+
+    #[test]
+    fn un_arret_ordinaire_rend_la_derniere_ligne() {
+        assert_eq!(stderr_message(&lines(&["blabla", "crash report: C:/x.txt"])), "crash report: C:/x.txt");
+        assert_eq!(stderr_message(&[]), "");
+    }
+
+    #[test]
+    fn un_mod_natif_refuse_rend_la_raison_et_pas_le_conseil() {
+        let text = lines(&[
+            "avant",
+            "Compiled native mods cannot be loaded:",
+            "yuyuframe 0.1.0: horizon-mod.toml: a content mod has capabilities = [\"registries\"]",
+            "Restore the packages exported with this executable, or rebuild it.",
+        ]);
+        assert_eq!(
+            stderr_message(&text),
+            "yuyuframe 0.1.0: horizon-mod.toml: a content mod has capabilities = [\"registries\"]"
+        );
+    }
+
+    #[test]
+    fn sans_raison_lisible_on_garde_le_conseil() {
+        let text = lines(&["Restore the packages exported with this executable, or rebuild it."]);
+        assert_eq!(stderr_message(&text), text[0]);
+    }
 }

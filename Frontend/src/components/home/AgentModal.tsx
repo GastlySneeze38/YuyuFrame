@@ -53,20 +53,25 @@ export function AgentModal({
   }, [mcVersion, loader])
 
   const blocked = status ? !status.available : false
+  // Sur Horizon, le client n'est pas l'agent Java : un mod natif que le
+  // launcher compile et ajoute à la partie. Il n'a pas (encore) les
+  // fonctionnalités de l'agent, donc il ne les annonce pas.
+  const horizon = loader === 'horizon'
+  const features = horizon ? ['native', 'compile', 'clean'] : ['perf', 'hud', 'zoom', 'packs', 'clean']
 
   return (
     <ModalShell title={t('agent.title')} onClose={onClose} maxWidth="max-w-lg">
       <div className="flex flex-col gap-4">
-        <p className="text-[12px] leading-relaxed text-txt-secondary">{t('agent.what')}</p>
+        <p className="text-[12px] leading-relaxed text-txt-secondary">{t(horizon ? 'agent.horizon.what' : 'agent.what')}</p>
 
         <ul className="flex flex-col gap-1.5">
           {/* Les optimisations d'abord : c'est la seule ligne qu'un mod ne
               pourrait pas tenir, et donc ce qui justifie qu'on injecte quoi
               que ce soit. Le reste vient s'ajouter. */}
-          {['perf', 'hud', 'zoom', 'packs', 'clean'].map((key) => (
+          {features.map((key) => (
             <li key={key} className="flex items-start gap-2 text-[11px] leading-relaxed text-txt-secondary">
               <span className="mt-[5px] h-1 w-1 flex-shrink-0 rounded-full bg-accent" />
-              {t(`agent.feature.${key}`)}
+              {t(horizon ? `agent.horizon.feature.${key}` : `agent.feature.${key}`)}
             </li>
           ))}
         </ul>

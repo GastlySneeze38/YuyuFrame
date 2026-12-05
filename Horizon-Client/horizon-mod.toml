@@ -8,9 +8,10 @@ authors = ["YuyuFrame"]
 api = "0.2"
 # Côté client seulement : un serveur n'a pas besoin de l'avoir pour qu'on le rejoigne.
 side = "client"
-# Le client n'ajoute rien aux registres du jeu (ni bloc, ni objet). À confirmer au premier build :
-# si le paquet refuse une liste vide, reprendre la forme du modèle d'Horizon.
-capabilities = []
+# Le client n'ajoute rien aux registres du jeu (ni bloc, ni objet), mais Horizon n'accepte qu'une
+# seule valeur ici, pour tout mod : `Manifest::parse` refuse le reste (« a content mod has
+# capabilities = ["registries"] »), et le jeu refuse alors de démarrer (essayé le 2026-12-05 avec []).
+capabilities = ["registries"]
 
 [native]
 game = "26.3"

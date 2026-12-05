@@ -2309,6 +2309,14 @@ export const en: TranslationSchema = {
     remembered: 'This choice is kept for this instance; the others keep theirs.',
     keptForLater: 'Your choice is saved: it will apply on a compatible instance.',
     done: 'Got it',
+    horizon: {
+      what: 'On Horizon, the built-in client is a native mod that the launcher compiles for this instance’s Horizon build, then adds to the game. It is still being built: for now, the Right Shift key opens its menu.',
+      feature: {
+        native: 'Written in Rust, like Horizon: it runs inside the game, with no Java machine.',
+        compile: 'Compiled on your computer for each new Horizon build. The first time, the launcher downloads the compiler (about 500 MB).',
+        clean: 'Nothing is added to your mod list: without it, the game is strictly itself again.',
+      },
+    },
   },
 
   friends: {

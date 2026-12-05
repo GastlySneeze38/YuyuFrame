@@ -2309,6 +2309,14 @@ export const de: TranslationSchema = {
     remembered: 'Diese Wahl gilt für diese Instanz; die anderen behalten ihre.',
     keptForLater: 'Deine Wahl bleibt gespeichert: Sie gilt auf einer passenden Instanz.',
     done: 'Verstanden',
+    horizon: {
+      what: 'Auf Horizon ist der integrierte Client ein nativer Mod, den der Launcher für den Horizon-Build dieser Instanz kompiliert und dann dem Spiel hinzufügt. Er ist noch im Aufbau: Im Moment öffnet die rechte Umschalttaste sein Menü.',
+      feature: {
+        native: 'In Rust geschrieben, wie Horizon: Er läuft im Spiel, ohne Java-Maschine.',
+        compile: 'Wird bei jedem neuen Horizon-Build auf deinem Computer kompiliert. Beim ersten Mal lädt der Launcher den Compiler herunter (etwa 500 MB).',
+        clean: 'Nichts wird deiner Modliste hinzugefügt: Ohne ihn ist das Spiel wieder ganz es selbst.',
+      },
+    },
   },
 
   friends: {

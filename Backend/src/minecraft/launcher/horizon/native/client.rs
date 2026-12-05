@@ -200,7 +200,7 @@ mod tests {
         println!("brackets : {:?}", bundle.cfgs);
         build::judge(&mut bundle, &commit, Some(&surface), &prebuilt, &sdk.api().join("deps")).expect("compatible");
         let started = std::time::Instant::now();
-        let built = build::build(&rust, &sdk, &base, vec![bundle], Vec::new(), None, None, &|id, n, t| println!("{id} {n}/{t}"), &|| false).unwrap();
+        let built = build::build("essai-client", &rust, &sdk, &base, vec![bundle], Vec::new(), None, None, &|id, n, t| println!("{id} {n}/{t}"), &|| false).unwrap();
         println!("{:?} en {:?}, laissés : {:?}", built.dir, started.elapsed(), built.left_out);
         assert_eq!(built.mods, [ID]);
     }
