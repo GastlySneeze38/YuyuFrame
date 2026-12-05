@@ -1,0 +1,14 @@
+[package]
+name = "yuyu-graphics-preview"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+description = "L'aperçu hors jeu de yuyu-graphics : la page de démonstration dans une fenêtre, sans Horizon"
+
+[dependencies]
+yuyu-graphics = { path = "../yuyu-graphics", features = ["own-wgpu"] }
+# Les versions du jeu (Cargo.lock d'Horizon f037744) : l'aperçu dessine comme lui.
+wgpu = "30.0.1"
+winit = "0.30.13"
+pollster = "0.4"

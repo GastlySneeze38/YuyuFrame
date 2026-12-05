@@ -16,4 +16,7 @@
 //! ```
 //!
 //! Un bracket reste petit : une traduction entre le catalogue et l'API d'Horizon, sans logique.
-//! Aucun point n'est encore écrit.
+//!
+//! Points écrits : `gpu` (les portes vers le GPU, `gpu/mod.rs`).
+
+pub mod gpu;

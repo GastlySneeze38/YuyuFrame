@@ -1,0 +1,333 @@
+//! L'aperçu hors jeu de `yuyu-graphics` : une fenêtre qui dessine la page de démonstration avec le
+//! même moteur GPU que dans le jeu, sans lancer Horizon.
+//!
+//! C'est une **porte** comme une autre (bibliotheque-graphique.md § Les couches) : elle remplit un
+//! `GpuFrame` avec le GPU de sa fenêtre. Comme dans le jeu, la passe dessine dans une vue non sRGB
+//! de l'image, par-dessus ce qui est déjà dessiné (ici un faux monde : des bandes de couleur).
+//!
+//! `cargo run --release --manifest-path crates/Cargo.toml -p yuyu-graphics-preview`
+//! Touches : 1 à 4 = échelle de l'interface, F = moteur de repli (formes unies, comme sans porte).
+
+use std::sync::Arc;
+use std::time::Instant;
+
+use winit::application::ApplicationHandler;
+use winit::dpi::{LogicalSize, PhysicalSize};
+use winit::event::{ElementState, KeyEvent, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, EventLoop};
+use winit::keyboard::{Key, NamedKey};
+use winit::window::{Window, WindowId};
+use yuyu_graphics::fallback::{self, Canvas};
+use yuyu_graphics::gpu::{wgpu, GpuFrame, GpuRenderer};
+use yuyu_graphics::{Color, DoorCaps, Fill, Layer, Quad, Rect, Scene};
+
+fn main() {
+    // `--png <fichier> [repli]` : une image dessinée hors écran, sans fenêtre (pour vérifier le
+    // rendu sans rien afficher).
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(at) = args.iter().position(|a| a == "--png") {
+        let path = args.get(at + 1).expect("--png <fichier>");
+        let use_fallback = args.iter().any(|a| a == "repli");
+        pollster::block_on(snapshot(std::path::Path::new(path), use_fallback));
+        return;
+    }
+    let event_loop = EventLoop::new().expect("boucle d'événements");
+    let mut app = App { gpu: None, started: Instant::now(), gui_scale: 2.0, fallback: false, frames: 0, last_title: Instant::now() };
+    event_loop.run_app(&mut app).expect("aperçu");
+}
+
+struct App {
+    gpu: Option<Gpu>,
+    started: Instant,
+    gui_scale: f32,
+    /// Dessiner par le moteur de repli au lieu du GPU.
+    fallback: bool,
+    frames: u32,
+    last_title: Instant,
+}
+
+struct Gpu {
+    window: Arc<Window>,
+    surface: wgpu::Surface<'static>,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    config: wgpu::SurfaceConfiguration,
+    renderer: GpuRenderer,
+    /// Le second moteur, pour la scène du repli (sa scène n'est pas celle de `renderer`).
+    flat_renderer: GpuRenderer,
+    scene: Scene,
+}
+
+impl Gpu {
+    async fn new(window: Arc<Window>) -> Self {
+        let instance = wgpu::Instance::default();
+        let surface = instance.create_surface(window.clone()).expect("surface");
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                compatible_surface: Some(&surface),
+                ..Default::default()
+            })
+            .await
+            .expect("carte graphique");
+        let (device, queue) = adapter.request_device(&Default::default()).await.expect("device");
+        let size = window.inner_size();
+        let mut config = surface.get_default_config(&adapter, size.width.max(1), size.height.max(1)).expect("configuration de la surface");
+        // Comme le jeu : on dessine dans une vue non sRGB de l'image.
+        config.view_formats = vec![config.format.remove_srgb_suffix()];
+        surface.configure(&device, &config);
+        let renderer = GpuRenderer::new(&device);
+        let flat_renderer = GpuRenderer::new(&device);
+        Self { window, surface, device, queue, config, renderer, flat_renderer, scene: Scene::default() }
+    }
+
+    fn resize(&mut self, size: PhysicalSize<u32>) {
+        self.config.width = size.width.max(1);
+        self.config.height = size.height.max(1);
+        self.surface.configure(&self.device, &self.config);
+    }
+
+    fn render(&mut self, gui_scale: f32, time: f32, use_fallback: bool) {
+        let frame = match self.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(frame) | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
+            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+                self.surface.configure(&self.device, &self.config);
+                return;
+            }
+            _ => return,
+        };
+        let format = self.config.format.remove_srgb_suffix();
+        let view = frame.texture.create_view(&wgpu::TextureViewDescriptor { format: Some(format), ..Default::default() });
+        let size = [self.config.width, self.config.height];
+        let gui = [size[0] as f32 / gui_scale, size[1] as f32 / gui_scale];
+
+        let mut world = world(gui, time);
+        yuyu_graphics::demo::quads_page(&mut self.scene, gui, time);
+
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        {
+            let _clear = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("Aperçu : fond"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    resolve_target: None,
+                    depth_slice: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                })],
+                ..Default::default()
+            });
+        }
+        let caps = DoorCaps { layer: Layer::AboveAll, backdrop: false };
+        // Un moteur ne dessine qu'une scène par image (son tampon est réécrit à chaque appel) :
+        // le monde et la page passent ensemble, sauf en repli où la page a son propre moteur.
+        if use_fallback {
+            // Le repli : la scène en formes unies, comme le dessinerait le DrawContext du jeu.
+            let mut flat = FlatCanvas { scene: Scene::new(gui) };
+            fallback::paint(&self.scene, &mut flat);
+            self.renderer.draw(GpuFrame { device: &self.device, queue: &self.queue, encoder: &mut encoder, target: &view, format, size, caps }, &world);
+            self.flat_renderer.draw(GpuFrame { device: &self.device, queue: &self.queue, encoder: &mut encoder, target: &view, format, size, caps }, &flat.scene);
+        } else {
+            world.extend(&self.scene);
+            self.renderer.draw(GpuFrame { device: &self.device, queue: &self.queue, encoder: &mut encoder, target: &view, format, size, caps }, &world);
+        }
+        self.queue.submit([encoder.finish()]);
+        self.window.pre_present_notify();
+        self.queue.present(frame);
+    }
+}
+
+/// Le monde factice derrière la page : un fond et des bandes, pour voir l'ombre et la transparence.
+fn world(gui: [f32; 2], time: f32) -> Scene {
+    let mut world = Scene::new(gui);
+    world.push(Quad::new(Rect::new(0.0, 0.0, gui[0], gui[1]), Fill::Linear {
+        angle: std::f32::consts::FRAC_PI_2,
+        stops: vec![(0.0, Color::argb(0xFF3B6EA8)), (1.0, Color::argb(0xFF5E8F3E))],
+    }));
+    for i in 0..8 {
+        let x = (i as f32 * 0.13 + time * 0.02).fract() * gui[0];
+        world.push(Quad::new(Rect::new(x, 0.0, 6.0, gui[1]), Fill::Solid(Color::argb(0x50FFFFFF))));
+    }
+    world
+}
+
+/// Une image de 1280×720 à l'échelle 2, dessinée hors écran et écrite en PNG.
+async fn snapshot(path: &std::path::Path, use_fallback: bool) {
+    let instance = wgpu::Instance::default();
+    let adapter = instance.request_adapter(&Default::default()).await.expect("carte graphique");
+    let (device, queue) = adapter.request_device(&Default::default()).await.expect("device");
+    let size = [1280u32, 720];
+    // Comme la vue non sRGB du jeu.
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("Aperçu"),
+        size: wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = texture.create_view(&Default::default());
+    let gui = [size[0] as f32 / 2.0, size[1] as f32 / 2.0];
+    let mut page = Scene::default();
+    yuyu_graphics::demo::quads_page(&mut page, gui, 1.0);
+    let mut scene = world(gui, 0.0);
+    if use_fallback {
+        let mut flat = FlatCanvas { scene: Scene::new(gui) };
+        fallback::paint(&page, &mut flat);
+        scene.extend(&flat.scene);
+    } else {
+        scene.extend(&page);
+    }
+    let mut renderer = GpuRenderer::new(&device);
+    let mut encoder = device.create_command_encoder(&Default::default());
+    let caps = DoorCaps { layer: Layer::AboveAll, backdrop: false };
+    let stats = renderer.draw(GpuFrame { device: &device, queue: &queue, encoder: &mut encoder, target: &view, format, size, caps }, &scene);
+    let row = size[0] * 4;
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("Aperçu : relecture"),
+        size: u64::from(row * size[1]),
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    encoder.copy_texture_to_buffer(
+        wgpu::TexelCopyTextureInfo { texture: &texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+        wgpu::TexelCopyBufferInfo { buffer: &buffer, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(size[1]) } },
+        wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
+    );
+    queue.submit([encoder.finish()]);
+    buffer.slice(..).map_async(wgpu::MapMode::Read, |r| r.expect("relecture"));
+    device.poll(wgpu::PollType::wait_indefinitely()).expect("attente du GPU");
+    let pixels = buffer.slice(..).get_mapped_range().expect("tampon relu").to_vec();
+    std::fs::write(path, png(size[0], size[1], &pixels)).expect("écriture du PNG");
+    println!("{} : {} quads, {} appel(s) de dessin", path.display(), stats.quads, stats.draw_calls);
+}
+
+/// Un PNG RGBA 8 bits, sans compression (blocs « stored » de deflate) : assez pour un aperçu.
+fn png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
+    fn crc32(bytes: &[u8]) -> u32 {
+        let mut crc = 0xFFFF_FFFFu32;
+        for &b in bytes {
+            crc ^= u32::from(b);
+            for _ in 0..8 {
+                crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+            }
+        }
+        !crc
+    }
+    fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        let mut body = kind.to_vec();
+        body.extend_from_slice(data);
+        out.extend_from_slice(&body);
+        out.extend_from_slice(&crc32(&body).to_be_bytes());
+    }
+    let mut raw = Vec::with_capacity((width as usize * 4 + 1) * height as usize);
+    for row in rgba.chunks(width as usize * 4) {
+        raw.push(0);
+        raw.extend_from_slice(row);
+    }
+    let mut zlib = vec![0x78, 0x01];
+    let blocks: Vec<&[u8]> = raw.chunks(65_535).collect();
+    for (i, block) in blocks.iter().enumerate() {
+        zlib.push(u8::from(i + 1 == blocks.len()));
+        let len = block.len() as u16;
+        zlib.extend_from_slice(&len.to_le_bytes());
+        zlib.extend_from_slice(&(!len).to_le_bytes());
+        zlib.extend_from_slice(block);
+    }
+    let (mut a, mut b) = (1u32, 0u32);
+    for &byte in &raw {
+        a = (a + u32::from(byte)) % 65_521;
+        b = (b + a) % 65_521;
+    }
+    zlib.extend_from_slice(&((b << 16) | a).to_be_bytes());
+    let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+    let mut header = Vec::new();
+    header.extend_from_slice(&width.to_be_bytes());
+    header.extend_from_slice(&height.to_be_bytes());
+    header.extend_from_slice(&[8, 6, 0, 0, 0]);
+    chunk(&mut out, b"IHDR", &header);
+    chunk(&mut out, b"IDAT", &zlib);
+    chunk(&mut out, b"IEND", &[]);
+    out
+}
+
+/// Un faux `DrawContext` : les formes unies du repli, redessinées par le GPU sans arrondi, sans
+/// dégradé ni anticrénelage, comme le jeu les dessine.
+struct FlatCanvas {
+    scene: Scene,
+}
+
+impl Canvas for FlatCanvas {
+    fn fill(&mut self, rect: [f32; 4], argb: u32) {
+        self.scene.push(Quad::new(Rect::new(rect[0], rect[1], rect[2], rect[3]), Fill::Solid(Color::argb(argb))));
+    }
+    fn quad(&mut self, points: [[f32; 2]; 4], argb: u32) {
+        // Un quadrilatère convexe tramé par bandes horizontales d'un demi-pixel d'interface : le
+        // jeu le dessine en deux triangles, sans anticrénelage, et c'est à peu près ce qu'on voit.
+        const STEP: f32 = 0.5;
+        let y0 = points.iter().map(|p| p[1]).fold(f32::MAX, f32::min);
+        let y1 = points.iter().map(|p| p[1]).fold(f32::MIN, f32::max);
+        let mut y = y0;
+        while y < y1 {
+            let mid = y + STEP / 2.0;
+            let (mut lo, mut hi) = (f32::MAX, f32::MIN);
+            for i in 0..4 {
+                let (a, b) = (points[i], points[(i + 1) % 4]);
+                if (a[1] <= mid && b[1] > mid) || (b[1] <= mid && a[1] > mid) {
+                    let x = a[0] + (mid - a[1]) / (b[1] - a[1]) * (b[0] - a[0]);
+                    lo = lo.min(x);
+                    hi = hi.max(x);
+                }
+            }
+            if hi > lo {
+                self.scene.push(Quad::new(Rect::new(lo, y, hi - lo, STEP.min(y1 - y)), Fill::Solid(Color::argb(argb))));
+            }
+            y += STEP;
+        }
+    }
+    fn fill_gradient(&mut self, rect: [f32; 4], top: u32, bottom: u32) {
+        let fill = Fill::Linear { angle: std::f32::consts::FRAC_PI_2, stops: vec![(0.0, Color::argb(top)), (1.0, Color::argb(bottom))] };
+        self.scene.push(Quad::new(Rect::new(rect[0], rect[1], rect[2], rect[3]), fill));
+    }
+}
+
+impl ApplicationHandler for App {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.gpu.is_some() {
+            return;
+        }
+        let attributes = Window::default_attributes().with_title("yuyu-graphics — aperçu").with_inner_size(LogicalSize::new(1280.0, 720.0));
+        let window = Arc::new(event_loop.create_window(attributes).expect("fenêtre"));
+        self.gpu = Some(pollster::block_on(Gpu::new(window)));
+    }
+
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        let Some(gpu) = self.gpu.as_mut() else { return };
+        match event {
+            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::Resized(size) => gpu.resize(size),
+            WindowEvent::KeyboardInput { event: KeyEvent { logical_key, state: ElementState::Pressed, .. }, .. } => match logical_key {
+                Key::Character(c) if ["1", "2", "3", "4"].contains(&c.as_str()) => self.gui_scale = c.parse().unwrap_or(2.0),
+                Key::Character(c) if c.eq_ignore_ascii_case("f") => self.fallback = !self.fallback,
+                Key::Named(NamedKey::Escape) => event_loop.exit(),
+                _ => {}
+            },
+            WindowEvent::RedrawRequested => {
+                gpu.render(self.gui_scale, self.started.elapsed().as_secs_f32(), self.fallback);
+                self.frames += 1;
+                if self.last_title.elapsed().as_secs_f32() >= 1.0 {
+                    let fps = self.frames as f32 / self.last_title.elapsed().as_secs_f32();
+                    let engine = if self.fallback { "repli" } else { "GPU" };
+                    gpu.window.set_title(&format!("yuyu-graphics — aperçu ({engine}, échelle {}, {fps:.0} i/s)", self.gui_scale));
+                    self.frames = 0;
+                    self.last_title = Instant::now();
+                }
+                gpu.window.request_redraw();
+            }
+            _ => {}
+        }
+    }
+}

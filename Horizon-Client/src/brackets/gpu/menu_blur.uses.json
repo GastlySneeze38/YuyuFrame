@@ -1,0 +1,10 @@
+{
+  "made_for": "f037744a79f9982c47876f49c5a3067279f88706",
+  "entries": [
+    { "id": "hook:menu_background", "hash": "91386c85ed06508573fb62156767fa75" },
+    { "id": "hook:menu_background.radius", "hash": "263e71318522a9eaa64ce86fd373b49e" },
+    { "id": "method:Hooks::menu_background", "hash": "9dc960a82c2388d340a109e253928184" },
+    { "id": "type:MenuBackgroundEvent", "hash": "b85c928b116ba7e2e6348f4381fa8060" },
+    { "id": "type:MenuBackgroundEvent.radius", "hash": "f46fa6eb338ee84b2df78e1a2769515f" }
+  ]
+}

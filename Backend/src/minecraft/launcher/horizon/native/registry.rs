@@ -90,6 +90,40 @@ struct Rewritten {
     externs: Vec<(String, PathBuf)>,
     /// Facultatives allumées : `--cfg feature="…"`, comme sur la route directe.
     features: Vec<String>,
+    /// Paquets pris dans le jeu (`game-crates`) : `--cfg game_crate="…"`.
+    game_crates: Vec<String>,
+}
+
+/// Les paquets qu'une crate du mod demande au jeu au lieu de les construire :
+/// `[package.metadata.yuyuframe] game-crates = ["wgpu"]` (convention à nous, client YuyuFrame).
+///
+/// Pour dessiner avec le `device` du jeu, il faut **son** wgpu : une copie construite par cargo
+/// serait un autre type. Chacun est retiré des dépendances (cargo ne le construit jamais, même
+/// facultatif) et, si le jeu précompilé le fournit (route qui a le jeu entier), lié à celui du jeu
+/// avec `--cfg game_crate="<nom>"` ; sinon la crate compile sans, à elle de s'en passer.
+fn game_crates(manifest: &mut toml::Table, links: &Links, removed: &mut Vec<String>, out: &mut Rewritten) {
+    let names: Vec<String> = manifest
+        .get("package")
+        .and_then(|p| p.get("metadata"))
+        .and_then(|m| m.get("yuyuframe"))
+        .and_then(|y| y.get("game-crates"))
+        .and_then(|g| g.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str().map(str::to_string))
+        .collect();
+    for name in names {
+        if let Some(table) = manifest.get_mut("dependencies").and_then(|t| t.as_table_mut()) {
+            if table.remove(&name).is_some() {
+                removed.push(name.clone());
+            }
+        }
+        let krate = name.replace('-', "_");
+        if let Some(path) = library_in(&links.ctx.facades, &krate) {
+            out.externs.push((krate.clone(), path));
+            out.game_crates.push(krate);
+        }
+    }
 }
 
 /// Retire d'une table de dépendances les paquets du SDK et les autres mods,
@@ -148,6 +182,7 @@ fn rewrite(manifest: &mut toml::Table, root: bool, krate: &str, links: &Links) -
     let mut out = Rewritten::default();
     let mut removed = Vec::new();
     manifest.remove("dev-dependencies");
+    game_crates(manifest, links, &mut removed, &mut out);
     if let Some(table) = manifest.get_mut("dependencies").and_then(|t| t.as_table_mut()) {
         strip_table(table, links, &mut removed, &mut out)?;
     }
@@ -253,7 +288,7 @@ pub(super) fn compile(
     let mut plan = format!("target\t{TARGET}\n");
     let args_dir = out.join("registry-args");
     std::fs::create_dir_all(&args_dir).map_err(io)?;
-    let manifests: Vec<String> = bundle
+    let mut manifests: Vec<String> = bundle
         .files
         .iter()
         .map(|(name, _)| name.clone())
@@ -262,6 +297,13 @@ pub(super) fn compile(
     if !manifests.iter().any(|n| n == "Cargo.toml") {
         return Err(Reason::Compile { log: "le mod n'a pas de Cargo.toml".into() });
     }
+    // Celui du mod en dernier : il doit savoir si une autre crate a pris un paquet du jeu.
+    manifests.sort_by_key(|n| n == "Cargo.toml");
+    // Une crate a pris un paquet du jeu (`game-crates`) : son code n'existe que dans
+    // `horizon_mod_host.dll`, qui porte `horizon_client` et tout ce qu'il emploie (wgpu…) ;
+    // les métadonnées de `deps/` ne suffisent pas à lier. La DLL du mod se lie donc à elle,
+    // comme leur `horizon_patch` (`PATCH_HOST_LINK` de leur launcher).
+    let mut host_link = false;
     for name in &manifests {
         let path = staged.join(name);
         let root = name == "Cargo.toml";
@@ -269,6 +311,11 @@ pub(super) fn compile(
         let mut manifest: toml::Table = text.parse().map_err(|e| Reason::Compile { log: format!("{name} : {e}") })?;
         let mut rewritten = rewrite(&mut manifest, root, &krate, &links)?;
         std::fs::write(&path, manifest.to_string()).map_err(io)?;
+        host_link |= !rewritten.game_crates.is_empty();
+        if root && host_link && !rewritten.externs.iter().any(|(n, _)| n == "horizon_mod_host") {
+            let path = library_in(&ctx.libs, "horizon_mod_host").ok_or_else(|| Reason::Compile { log: "le jeu précompilé n'a pas horizon_mod_host".into() })?;
+            rewritten.externs.push(("horizon_mod_host".into(), path));
+        }
         if root {
             // Le point d'entrée nomme toujours ces trois-là.
             for name in ["mod_api", "mod_vocab", "mod_points"] {
@@ -295,6 +342,9 @@ pub(super) fn compile(
         for feature in &rewritten.features {
             args.push(format!("--cfg\nfeature=\"{feature}\""));
         }
+        for krate in &rewritten.game_crates {
+            args.push(format!("--cfg\ngame_crate=\"{krate}\""));
+        }
         // Les brackets retenus pour ce build (`client.rs`), sur la crate du mod seulement.
         if root {
             for cfg in &bundle.cfgs {
@@ -317,6 +367,10 @@ pub(super) fn compile(
     }
     std::fs::write(source.with_file_name("__horizon_entry.rs"), &entry).map_err(io)?;
     root.push_str("\n#[allow(unsafe_code)]\n#[path = \"__horizon_entry.rs\"] mod __horizon_entry;\n");
+    if host_link {
+        // L'édition 2024 ne charge une `--extern` que si le source la nomme.
+        root.push_str("extern crate horizon_mod_host as _;\n");
+    }
     std::fs::write(&source, root).map_err(io)?;
 
     let plan_file = out.join(format!("registry-{}.plan", bundle.id));

@@ -79,17 +79,79 @@ pub fn bundle() -> Option<Result<Bundle>> {
     }))
 }
 
-/// Les brackets du client pour ce build : un `--cfg` par point. `surface` vide (pas encore lu) :
-/// tous les points à `none`.
-pub fn choose_brackets(bundle: &mut Bundle, surface: &HashMap<String, String>) {
-    bundle.cfgs = brackets(&bundle.files, surface)
-        .into_iter()
-        .map(|(point, bracket)| format!("yuyu_{point}=\"{bracket}\""))
-        .collect();
+/// Ce qu'il faut pour qu'un bracket qui modifie le jeu (`<bracket>.mixins.toml`) soit retenu : la
+/// route « engine » sur ce build.
+pub struct EnginePins<'a> {
+    /// Le commit du build joué : les mixins s'appliquent à SON source.
+    pub commit: &'a str,
+    /// La révision de horizon-mixins que donne le `sdk.json` du build.
+    pub mixins: &'a str,
 }
 
-/// (point, bracket retenu ou `none`), dans l'ordre des points.
-fn brackets(files: &[(String, Vec<u8>)], surface: &HashMap<String, String>) -> Vec<(String, String)> {
+/// Les brackets du client pour ce build : un `--cfg` par point. `surface` vide (pas encore lu) :
+/// tous les points à `none`. Sans `engine`, les brackets qui modifient le jeu ne sont pas retenus ;
+/// avec, ceux retenus apportent leurs lignes `[[native.mixin]]` au manifeste, épinglé sur ce build
+/// (le client se compile contre le source du build joué, donc ses mixins aussi).
+pub fn choose_brackets(bundle: &mut Bundle, surface: &HashMap<String, String>, engine: Option<&EnginePins>) -> Result<()> {
+    let chosen = brackets(&bundle.files, surface, engine.is_some());
+    bundle.cfgs = chosen.iter().map(|(point, bracket)| format!("yuyu_{point}=\"{bracket}\"")).collect();
+    let rows: Vec<toml::Value> = chosen
+        .iter()
+        .filter_map(|(point, bracket)| bundle.files.iter().find(|(n, _)| *n == mixins_file(point, bracket)))
+        .map(|(name, bytes)| {
+            let table: toml::Table = String::from_utf8_lossy(bytes).parse().map_err(|e| anyhow::anyhow!("{name} : {e}"))?;
+            let rows = table.get("native").and_then(|n| n.get("mixin")).and_then(|m| m.as_array()).cloned().unwrap_or_default();
+            Ok(rows)
+        })
+        .collect::<Result<Vec<_>>>()?
+        .into_iter()
+        .flatten()
+        .collect();
+    if let (Some(pins), false) = (engine, rows.is_empty()) {
+        let entry = bundle
+            .files
+            .iter_mut()
+            .find(|(n, _)| n == "horizon-mod.toml")
+            .ok_or_else(|| anyhow::anyhow!("pas de horizon-mod.toml"))?;
+        let mut manifest: toml::Table = String::from_utf8_lossy(&entry.1).parse()?;
+        let native = manifest
+            .get_mut("native")
+            .and_then(|n| n.as_table_mut())
+            .ok_or_else(|| anyhow::anyhow!("horizon-mod.toml sans [native]"))?;
+        native.insert("horizon".into(), pins.commit.into());
+        native.insert("mixins".into(), pins.mixins.into());
+        let list = native.entry("mixin").or_insert_with(|| toml::Value::Array(Vec::new()));
+        if let Some(list) = list.as_array_mut() {
+            list.extend(rows);
+        }
+        entry.1 = manifest.to_string().into_bytes();
+        bundle.made_for = pins.commit.to_string();
+        bundle.engine = Some("modifie le code du jeu");
+        bundle.mixins = true;
+    }
+    // L'empreinte suit le choix : sans ça, un client compilé avec une porte serait repris tel quel
+    // pour le même build sans elle (et inversement).
+    let mut hash = Sha256::new();
+    hash.update(&bundle.sha256);
+    for cfg in &bundle.cfgs {
+        hash.update(cfg.as_bytes());
+    }
+    if let Some(manifest) = bundle.files.iter().find(|(n, _)| n == "horizon-mod.toml") {
+        hash.update(&manifest.1);
+    }
+    bundle.sha256 = format!("{:x}", hash.finalize());
+    Ok(())
+}
+
+/// Le fichier des lignes `[[native.mixin]]` d'un bracket qui modifie le jeu.
+fn mixins_file(point: &str, bracket: &str) -> String {
+    format!("src/brackets/{point}/{bracket}.mixins.toml")
+}
+
+/// (point, bracket retenu ou `none`), dans l'ordre des points. `engine` : les brackets qui
+/// modifient le jeu peuvent être retenus.
+fn brackets(files: &[(String, Vec<u8>)], surface: &HashMap<String, String>, engine: bool) -> Vec<(String, String)> {
+    let changes_game = |point: &str, bracket: &str| files.iter().any(|(n, _)| *n == mixins_file(point, bracket));
     // point → bracket → empreintes exigées.
     let mut points: BTreeMap<String, BTreeMap<String, Option<Vec<(String, String)>>>> = BTreeMap::new();
     for (name, bytes) in files {
@@ -110,6 +172,7 @@ fn brackets(files: &[(String, Vec<u8>)], surface: &HashMap<String, String>) -> V
             let chosen = brackets
                 .iter()
                 .rev()
+                .filter(|(name, _)| engine || !changes_game(&point, name))
                 .find(|(_, entries)| {
                     entries.as_ref().is_some_and(|entries| entries.iter().all(|(id, hash)| surface.get(id) == Some(hash)))
                 })
@@ -162,17 +225,59 @@ mod tests {
         ];
         let surface: HashMap<String, String> =
             [("hook:fov", "1"), ("type:Fov", "9"), ("hook:zoom", "8")].iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
-        assert_eq!(brackets(&files, &surface), [("fov".to_string(), "a".to_string()), ("zoom".to_string(), "none".to_string())]);
+        assert_eq!(brackets(&files, &surface, false), [("fov".to_string(), "a".to_string()), ("zoom".to_string(), "none".to_string())]);
 
         // Quand les deux conviennent, le plus récent l'emporte.
         let both: HashMap<String, String> = [("hook:fov", "2"), ("type:Fov", "9")].iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
-        assert_eq!(brackets(&files, &both)[0], ("fov".to_string(), "b".to_string()));
+        assert_eq!(brackets(&files, &both, false)[0], ("fov".to_string(), "b".to_string()));
     }
 
     #[test]
     fn un_uses_illisible_n_est_jamais_retenu() {
         let files = vec![file("src/brackets/fov/a.uses.json", "pas du json")];
-        assert_eq!(brackets(&files, &HashMap::new()), [("fov".to_string(), "none".to_string())]);
+        assert_eq!(brackets(&files, &HashMap::new(), false), [("fov".to_string(), "none".to_string())]);
+    }
+
+    fn manifest() -> (String, Vec<u8>) {
+        file(
+            "horizon-mod.toml",
+            "id = \"yuyuframe\"\nversion = \"0.1.0\"\nside = \"client\"\n[native]\ngame = \"26.3\"\nhorizon = \"aaaa\"\nmixins = \"bbbb\"\n",
+        )
+    }
+
+    fn client(files: Vec<(String, Vec<u8>)>) -> Bundle {
+        let mut all = vec![manifest(), file("Cargo.toml", "[package]\nname = \"yuyu-horizon-mod\"\n")];
+        all.extend(files);
+        let mut bundle = bundle_from_files(all, "0".repeat(64)).unwrap();
+        bundle.any_build = true;
+        bundle
+    }
+
+    /// Une porte qui modifie le jeu : retenue seulement avec la route engine, et alors ses
+    /// mixins entrent dans le manifeste, épinglé sur le build joué.
+    #[test]
+    fn une_porte_a_mixins_n_entre_qu_avec_la_route_engine() {
+        let files = vec![
+            file("src/brackets/gpu/menu_blur.uses.json", &uses_json(&[])),
+            file("src/brackets/gpu/menu_blur.mixins.toml", "[[native.mixin]]\nid = \"x\"\ntarget = \"t\"\nkind = \"HEAD\"\nhelper = \"src/h.rs\"\n"),
+        ];
+        let mut plain = client(files.clone());
+        choose_brackets(&mut plain, &HashMap::new(), None).unwrap();
+        assert_eq!(plain.cfgs, ["yuyu_gpu=\"none\""]);
+        assert!(plain.engine.is_none() && !plain.mixins);
+
+        let mut gpu = client(files);
+        let pins = EnginePins { commit: "cccc", mixins: "dddd" };
+        choose_brackets(&mut gpu, &HashMap::new(), Some(&pins)).unwrap();
+        assert_eq!(gpu.cfgs, ["yuyu_gpu=\"menu_blur\""]);
+        assert!(gpu.engine.is_some() && gpu.mixins);
+        assert_eq!(gpu.made_for, "cccc");
+        let manifest: toml::Table = String::from_utf8_lossy(gpu.file("horizon-mod.toml").unwrap()).parse().unwrap();
+        assert_eq!(manifest["native"]["horizon"].as_str(), Some("cccc"));
+        assert_eq!(manifest["native"]["mixins"].as_str(), Some("dddd"));
+        assert_eq!(manifest["native"]["mixin"].as_array().unwrap().len(), 1);
+        // Les deux variantes ne partagent jamais une DLL en cache.
+        assert_ne!(plain.sha256, gpu.sha256);
     }
 
     /// Le client compilé par la chaîne du launcher, brackets choisis comme au
@@ -196,11 +301,37 @@ mod tests {
             sdk::tests_collect(&serde_json::from_slice(&bytes).unwrap(), &mut surface);
         }
         let mut bundle = bundle().expect("client").expect("lisible");
-        choose_brackets(&mut bundle, &surface);
+        // Comme au lancement : la route engine si son outil est déjà construit pour ce build.
+        let rev = sdk.index.mixins.as_ref().map(|m| m.rev.clone()).unwrap_or_default();
+        let pins = EnginePins { commit: &commit, mixins: &rev };
+        let engine = if std::env::var_os("YF_SANS_PORTE").is_some() { None } else { Some(&pins) };
+        choose_brackets(&mut bundle, &surface, engine).unwrap();
         println!("brackets : {:?}", bundle.cfgs);
         build::judge(&mut bundle, &commit, Some(&surface), &prebuilt, &sdk.api().join("deps")).expect("compatible");
+        // La route engine avec les outils déjà construits pour ce build (un lancement les prépare).
+        let tools = bundle.engine.map(|_| {
+            use super::super::{engine, root};
+            let source = root().join("source").join(&commit);
+            let whole = engine::whole(&sdk).expect("jeu précompilé entier");
+            let generator = engine::ensure_gen(&rust, &source, &commit).expect("yuyu-horizon-gen");
+            let mixins = root().join("tools").join(format!("mixins-{}", &rev[..12])).join("bin").join("horizon-mixins.exe");
+            assert!(mixins.is_file(), "horizon-mixins pas encore construit pour {rev}");
+            build::EngineTools { whole, generator, source, mixins: Some(mixins) }
+        });
         let started = std::time::Instant::now();
-        let built = build::build("essai-client", &rust, &sdk, &base, vec![bundle], Vec::new(), None, None, &|id, n, t| println!("{id} {n}/{t}"), &|| false).unwrap();
+        let built = build::build(
+            "essai-client",
+            &rust,
+            &sdk,
+            &base,
+            vec![bundle],
+            Vec::new(),
+            tools.as_ref().map(|t| t.whole.as_path()),
+            tools.as_ref(),
+            &|id, n, t| println!("{id} {n}/{t}"),
+            &|| false,
+        )
+        .unwrap();
         println!("{:?} en {:?}, laissés : {:?}", built.dir, started.elapsed(), built.left_out);
         assert_eq!(built.mods, [ID]);
     }

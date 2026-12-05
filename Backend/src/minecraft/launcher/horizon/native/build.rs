@@ -47,6 +47,7 @@ const CLIENT: &str = "horizon-client.exe";
 const HMOD_LIMIT: u64 = 64 * 1024 * 1024;
 
 /// Un mod natif lu depuis son `.hmod`.
+#[derive(Clone)]
 pub struct Bundle {
     pub id: String,
     pub version: String,
@@ -76,7 +77,7 @@ pub struct Bundle {
 }
 
 impl Bundle {
-    fn file(&self, name: &str) -> Option<&[u8]> {
+    pub(super) fn file(&self, name: &str) -> Option<&[u8]> {
         self.files.iter().find(|(n, _)| n == name).map(|(_, b)| b.as_slice())
     }
 
@@ -154,6 +155,7 @@ pub(super) const SDK_PACKAGES: [(&str, &str); 2] = [("horizon-mod-api", "mod_api
 pub(super) const INTERNALS_PACKAGE: &str = "horizon-internals";
 
 /// Les outils de la route « engine », prêts (`engine.rs`).
+#[derive(Clone)]
 pub struct EngineTools {
     pub whole: PathBuf,
     pub generator: PathBuf,

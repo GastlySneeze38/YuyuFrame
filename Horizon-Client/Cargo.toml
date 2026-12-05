@@ -18,6 +18,10 @@ yuyu-client = { path = "crates/yuyu-client" }
 yuyu-graphics = { path = "crates/yuyu-graphics" }
 yuyu-platform = { path = "crates/yuyu-platform" }
 
+# Les brackets retenus arrivent du launcher en `--cfg yuyu_<point>="<bracket>"`.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(yuyu_gpu, values("menu_blur", "none"))'] }
+
 # Les crates pures ont leur propre workspace (crates/Cargo.toml) : elles se vérifient et se testent
 # sans le SDK d'Horizon.
 [workspace]

@@ -1,0 +1,47 @@
+# Les mixins de la porte `menu_blur` (menu_blur.rs). Le launcher ajoute ces lignes au
+# horizon-mod.toml du client seulement quand il retient cette porte pour le build joué, et
+# recompile sans elles si elles ne s'appliquent pas (brackets.md § Les portes qui modifient le jeu).
+# Les helpers (menu_blur/*.rs) sont compilés dans les copies des fonctions du jeu : ils voient ce
+# que voit le module visé, et appellent la crate du client par son nom, `yuyu_horizon_mod`.
+
+# Le flou est demandé au jeu sans mixin, par l'accroche `menu_background` de l'API des mods
+# (menu_blur.rs, `menu_background`) : `Game::menu_blur` ne peut pas en recevoir, son corps emploie
+# `matches!` (horizon-mixins : E_UNSUPPORTED_MACRO, essayé le 2026-12-05).
+
+# Au début du flou : le rayon factice dessine la scène et annule le flou.
+[[native.mixin]]
+id = "gpu-door"
+target = "horizon_client_render::menu_blur::MenuBlur::apply"
+kind = "HEAD"
+cancellable = true
+helper = "src/brackets/gpu/menu_blur/door.rs"
+bindings = [
+    { name = "device", ty = "&wgpu::Device", value = "device" },
+    { name = "queue", ty = "&wgpu::Queue", value = "queue" },
+    { name = "encoder", ty = "&mut wgpu::CommandEncoder", value = "&mut *encoder" },
+    { name = "frame", ty = "&wgpu::Texture", value = "frame" },
+    { name = "target", ty = "&wgpu::TextureView", value = "target" },
+    { name = "size", ty = "[u32; 2]", value = "size" },
+    { name = "radius", ty = "f32", value = "radius" },
+]
+
+# Après un vrai flou du jeu : la scène par-dessus le monde flouté.
+[[native.mixin]]
+id = "gpu-after"
+target = "horizon_client_render::menu_blur::MenuBlur::apply"
+kind = "AFTER_CALL"
+selector = "self.blur"
+require = 1
+ordinal = 0
+# horizon-mixins exige `ordinal` (E_SELECTOR) et le type rendu par l'appel visé, même vide
+# (E_ARGUMENT_SIGNATURE), là où leur doc les dit facultatifs.
+result = "()"
+helper = "src/brackets/gpu/menu_blur/after.rs"
+bindings = [
+    { name = "device", ty = "&wgpu::Device", value = "device" },
+    { name = "queue", ty = "&wgpu::Queue", value = "queue" },
+    { name = "encoder", ty = "&mut wgpu::CommandEncoder", value = "&mut *encoder" },
+    { name = "frame", ty = "&wgpu::Texture", value = "frame" },
+    { name = "target", ty = "&wgpu::TextureView", value = "target" },
+    { name = "size", ty = "[u32; 2]", value = "size" },
+]

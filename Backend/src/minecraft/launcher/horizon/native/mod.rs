@@ -187,12 +187,28 @@ pub async fn prepare(
     let needs_surface = mods.iter().any(|(_, b)| (b.made_for != commit && b.engine.is_none()) || b.any_build);
     let surface = if needs_surface { sdk::surface(client, &sdk.index).await.ok() } else { None };
     let api_deps = sdk.api().join("deps");
+    let mixins_rev = sdk.index.mixins.as_ref().map(|m| m.rev.clone());
+    let pins = mixins_rev.as_deref().map(|rev| client::EnginePins { commit: &commit, mixins: rev });
     let mut accepted: Vec<build::Bundle> = Vec::new();
+    // Le client sans ses brackets qui modifient le jeu (la porte GPU) : il prend la place de
+    // l'autre si leur route ne peut pas être préparée ou si leurs mixins ne s'appliquent pas.
+    let mut client_plain: Option<build::Bundle> = None;
+    let no_surface = HashMap::new();
     for (path, mut bundle) in mods {
         if bundle.any_build {
             // Sans `surface.json`, tous les points tombent à `none` : le
             // client démarre quand même, avec moins de modules.
-            client::choose_brackets(&mut bundle, surface.as_ref().unwrap_or(&HashMap::new()));
+            let surface = surface.as_ref().unwrap_or(&no_surface);
+            let mut plain = bundle.clone();
+            let chosen = client::choose_brackets(&mut plain, surface, None)
+                .and_then(|()| client::choose_brackets(&mut bundle, surface, pins.as_ref()));
+            if let Err(e) = chosen {
+                report.left_out.push(LeftOut { id: bundle.id.clone(), file: format!("{}.hmod", bundle.id), reason: Reason::Unreadable { error: e.to_string() } });
+                continue;
+            }
+            if bundle.engine.is_some() && build::judge(&mut plain, &commit, Some(surface), &prebuilt, &api_deps).is_ok() {
+                client_plain = Some(plain);
+            }
             let missing: Vec<&str> = bundle.cfgs.iter().filter(|c| c.ends_with("=\"none\"")).map(String::as_str).collect();
             if !missing.is_empty() {
                 log_to_console(app, console, &format!("[Horizon] Client YuyuFrame : points sans bracket sur ce build : {}", missing.join(", ")), "err");
@@ -238,6 +254,7 @@ pub async fn prepare(
                         true
                     }
                 });
+                plain_client_instead(&mut accepted, &mut report.left_out, &mut client_plain, app, console);
             }
         }
     }
@@ -263,17 +280,92 @@ pub async fn prepare(
                         true
                     }
                 });
+                plain_client_instead(&mut accepted, &mut report.left_out, &mut client_plain, app, console);
             }
         }
     }
 
     set_progress_monotonic(app, floor, 66, 100, "Compilation des mods natifs...");
-    let built = {
-        let (app, floor) = (app.clone(), floor.clone());
-        let base_dir = base_dir.to_path_buf();
-        let left_out = std::mem::take(&mut report.left_out);
-        let cancel = cancel.clone();
-        let slot = instance_id.to_string();
+    let job = Compile {
+        app: app.clone(),
+        floor: floor.clone(),
+        rust,
+        sdk,
+        base_dir: base_dir.to_path_buf(),
+        slot: instance_id.to_string(),
+        whole,
+        tools,
+        cancel: cancel.clone(),
+    };
+    // Le même ensemble avec le client sans sa porte, au cas où elle ne compilerait pas.
+    let retry = client_plain.map(|plain| {
+        let mut mods: Vec<build::Bundle> = accepted.iter().filter(|b| b.id != client::ID).cloned().collect();
+        mods.push(plain);
+        (mods, report.left_out.clone())
+    });
+    let mut built = job.run(accepted, std::mem::take(&mut report.left_out)).await?;
+    if let (Some(i), Some((mods, left_out))) = (built.left_out.iter().position(|l| l.id == client::ID), retry) {
+        log_to_console(
+            app,
+            console,
+            &format!(
+                "[Horizon] Client YuyuFrame : porte GPU impossible sur ce build ({:?}) : recompilé sans elle, l'interface passe par le moteur de repli",
+                built.left_out[i].reason
+            ),
+            "err",
+        );
+        built = job.run(mods, left_out).await?;
+    }
+    report.mods = built.mods.clone();
+    report.left_out = built.left_out;
+    for left in &report.left_out {
+        let made_for = match &left.reason {
+            Reason::OtherBuild { made_for, .. } | Reason::DoesNotFit { made_for, .. } => made_for.clone(),
+            _ => continue,
+        };
+        if !report.builds.contains_key(&made_for) {
+            if let Some(version) = super::release::version_for_commit(client, &made_for).await {
+                report.builds.insert(made_for, version);
+            }
+        }
+    }
+    for left in &report.left_out {
+        log_to_console(app, console, &format!("[Horizon] Mod natif {} laissé de côté : {:?}", left.id, left.reason), "err");
+    }
+    if !report.mods.is_empty() {
+        log_to_console(app, console, &format!("[Horizon] Mods natifs chargés : {}", report.mods.join(", ")), "out");
+    }
+    publish(app, game_dir, &report);
+    Ok((!built.mods.is_empty()).then_some(built.dir))
+}
+
+/// Ce qu'il faut pour compiler et assembler un ensemble de mods ; gardé pour pouvoir
+/// recommencer avec le client sans sa porte GPU.
+struct Compile {
+    app: tauri::AppHandle,
+    floor: Arc<ProgressFloor>,
+    rust: toolchain::Toolchain,
+    sdk: sdk::Sdk,
+    base_dir: PathBuf,
+    slot: String,
+    whole: Option<PathBuf>,
+    tools: Option<build::EngineTools>,
+    cancel: watch::Receiver<bool>,
+}
+
+impl Compile {
+    async fn run(&self, accepted: Vec<build::Bundle>, left_out: Vec<LeftOut>) -> Result<build::Built> {
+        let (app, floor, rust, sdk, base_dir, slot, whole, tools, cancel) = (
+            self.app.clone(),
+            self.floor.clone(),
+            self.rust.clone(),
+            self.sdk.clone(),
+            self.base_dir.clone(),
+            self.slot.clone(),
+            self.whole.clone(),
+            self.tools.clone(),
+            self.cancel.clone(),
+        );
         tokio::task::spawn_blocking(move || {
             build::build(
                 &slot,
@@ -297,29 +389,30 @@ pub async fn prepare(
             )
         })
         .await
-        .map_err(|e| anyhow!("{e}"))??
-    };
-    report.mods = built.mods.clone();
-    report.left_out = built.left_out;
-    for left in &report.left_out {
-        let made_for = match &left.reason {
-            Reason::OtherBuild { made_for, .. } | Reason::DoesNotFit { made_for, .. } => made_for.clone(),
-            _ => continue,
-        };
-        if !report.builds.contains_key(&made_for) {
-            if let Some(version) = super::release::version_for_commit(client, &made_for).await {
-                report.builds.insert(made_for, version);
-            }
-        }
+        .map_err(|e| anyhow!("{e}"))?
     }
-    for left in &report.left_out {
-        log_to_console(app, console, &format!("[Horizon] Mod natif {} laissé de côté : {:?}", left.id, left.reason), "err");
-    }
-    if !report.mods.is_empty() {
-        log_to_console(app, console, &format!("[Horizon] Mods natifs chargés : {}", report.mods.join(", ")), "out");
-    }
-    publish(app, game_dir, &report);
-    Ok((!built.mods.is_empty()).then_some(built.dir))
+}
+
+/// Le client a été laissé de côté avec ses brackets qui modifient le jeu (route engine
+/// indisponible) : il reprend sa place sans eux. Rend vrai s'il a été remplacé.
+fn plain_client_instead(
+    accepted: &mut Vec<build::Bundle>,
+    left_out: &mut Vec<LeftOut>,
+    plain: &mut Option<build::Bundle>,
+    app: &tauri::AppHandle,
+    console: &str,
+) -> bool {
+    let Some(i) = left_out.iter().position(|l| l.id == client::ID) else { return false };
+    let Some(bundle) = plain.take() else { return false };
+    let why = left_out.remove(i);
+    log_to_console(
+        app,
+        console,
+        &format!("[Horizon] Client YuyuFrame : porte GPU impossible sur ce build ({:?}) : chargé sans elle, l'interface passe par le moteur de repli", why.reason),
+        "err",
+    );
+    accepted.push(bundle);
+    true
 }
 
 /// Source du build, jeu précompilé entier, `yuyu-horizon-gen` et, si un mod

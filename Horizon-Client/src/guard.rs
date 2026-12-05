@@ -24,10 +24,12 @@ pub enum Hook {
     ClientTick,
     ScreenRender,
     ScreenKey,
+    /// La porte vers le GPU (`brackets/gpu/`), appelée par le jeu au milieu de son image.
+    GpuDoor,
 }
 
 impl Hook {
-    const COUNT: usize = 6;
+    const COUNT: usize = 7;
 
     fn name(self) -> &'static str {
         match self {
@@ -37,6 +39,7 @@ impl Hook {
             Hook::ClientTick => "client_tick_pre",
             Hook::ScreenRender => "screen_render_post",
             Hook::ScreenKey => "screen_key_pressed_pre",
+            Hook::GpuDoor => "porte GPU",
         }
     }
 }
@@ -65,6 +68,11 @@ fn install_hook() {
             previous(info);
         }));
     });
+}
+
+/// L'accroche a-t-elle été coupée par une panique ?
+pub fn disabled(hook: Hook) -> bool {
+    DISABLED[hook as usize].load(Ordering::Relaxed)
 }
 
 /// Fait tourner l'accroche `hook`. Rend `fallback` si elle est coupée ou si elle panique.

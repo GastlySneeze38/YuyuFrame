@@ -6,5 +6,15 @@ members = [
     "yuyu-hook-points",
     "yuyu-client",
     "yuyu-graphics",
+    # L'aperçu hors jeu de la bibliothèque graphique (wgpu + winit) : une porte comme une autre.
+    "yuyu-graphics-preview",
+    "yuyu-platform",
+]
+# Ce que `cargo test` vérifie par défaut : les crates pures, sans compiler wgpu ni winit. L'aperçu
+# se lance à part (`-p yuyu-graphics-preview`).
+default-members = [
+    "yuyu-hook-points",
+    "yuyu-client",
+    "yuyu-graphics",
     "yuyu-platform",
 ]

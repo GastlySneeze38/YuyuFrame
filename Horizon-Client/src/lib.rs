@@ -14,19 +14,27 @@
 //! coupe l'accroche fautive sans fermer le jeu.
 
 mod brackets;
+mod canvas;
 mod channel;
+mod gpu;
 mod guard;
 mod log;
 mod screen;
 mod settings;
+
+/// Ce que les helpers des mixins de la porte GPU appellent (`brackets/gpu/menu_blur/*.rs`) : ils
+/// sont compilés dans les copies des fonctions du jeu et nomment la crate du client.
+#[cfg(yuyu_gpu = "menu_blur")]
+#[doc(hidden)]
+pub use brackets::gpu::menu_blur as gpu_door;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use guard::Hook;
 use mod_api::{
     self, ClientHost, ClientTickPreEvent, Config, ConfigKind, ConfigLoadingEvent, ConfigReloadingEvent, Flow,
-    HostSide, Hooks, KeyRegistration, RegisterConfigsEvent, Registrar, RegistrationContext, ScreenKeyPressedPreEvent,
-    ScreenRenderPostEvent,
+    HostSide, Hooks, KeyRegistration, MenuBackgroundEvent, RegisterConfigsEvent, Registrar, RegistrationContext,
+    ScreenKeyPressedPreEvent, ScreenRenderPostEvent,
 };
 
 /// L'identifiant du mod, celui de `horizon-mod.toml`.
@@ -98,6 +106,11 @@ impl Hooks for YuyuFrame {
                 screen::draw(&mut *event.draw);
             }
         })
+    }
+
+    // La porte GPU s'en sert pour se faire appeler (brackets/gpu/). `guard::run` est dans la porte.
+    fn menu_background(&self, _: &dyn ClientHost, event: &mut MenuBackgroundEvent<'_>) {
+        brackets::gpu::menu_background(event.radius);
     }
 
     fn screen_key_pressed_pre(&self, host: &dyn ClientHost, event: &mut ScreenKeyPressedPreEvent<'_>) -> Flow {

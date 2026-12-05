@@ -3,12 +3,31 @@
 //!
 //! Conception complète : docs/client-horizon/bibliotheque-graphique.md. En résumé :
 //!
-//! - le client pousse des **primitives** (rectangle arrondi, texte, image, forme libre, verre,
-//!   découpe) dans une **scène**, dans l'ordre de ses calques ;
-//! - la scène les trie et les regroupe en séries de même sorte, une série = un appel de dessin
-//!   instancié (le modèle de la `Scene` de GPUI) ;
-//! - un **moteur** dessine la scène : GPU (wgpu, par le mixin sur PC ou le fork sur mobile),
-//!   repli (le `DrawContext` d'Horizon), ou aperçu hors jeu.
+//! - le client pousse des **primitives** dans une [`Scene`], dans l'ordre de ses calques ;
+//! - un **moteur** dessine la scène :
+//!   - le moteur GPU ([`gpu`]), quand une **porte** lui donne le GPU du jeu pour l'image en cours
+//!     ([`gpu::GpuFrame`] : le contrat, la seule entrée du GPU) ;
+//!   - le moteur de repli ([`fallback`]), par les formes unies que le jeu sait dessiner, quand
+//!     aucune porte n'est ouverte.
 //!
-//! Cette crate ne dépend jamais de l'API d'Horizon : le moteur de repli vit côté mod et implémente
-//! le trait de moteur de la bibliothèque.
+//! Une porte ne fait que remplir un [`gpu::GpuFrame`] et appeler [`gpu::GpuRenderer::draw`] : la
+//! changer (Horizon qui ajoute un accès au GPU, le moteur mobile, l'aperçu hors jeu) ne touche
+//! rien d'autre. Ce que chaque porte permet est dit par [`DoorCaps`].
+//!
+//! Cette crate ne dépend jamais de l'API d'Horizon. Son seul lien avec le jeu est **wgpu** : sur
+//! PC, le launcher la lie au wgpu du jeu (`[package.metadata.yuyuframe] game-crates`) ; ailleurs,
+//! la fonctionnalité `own-wgpu` en prend un sur crates.io, de la même version.
+
+pub mod demo;
+pub mod door;
+pub mod fallback;
+pub mod scene;
+
+#[cfg(any(feature = "own-wgpu", game_crate = "wgpu"))]
+pub mod gpu;
+
+pub use door::{DoorCaps, Layer};
+pub use scene::{Border, Color, Fill, Quad, Rect, Scene, Shadow};
+
+/// Le moteur GPU est-il compilé dans cette bibliothèque (un wgpu lui a été donné) ?
+pub const HAS_GPU: bool = cfg!(any(feature = "own-wgpu", game_crate = "wgpu"));

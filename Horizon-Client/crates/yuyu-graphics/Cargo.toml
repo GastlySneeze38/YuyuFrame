@@ -8,7 +8,22 @@ publish = false
 license = "MIT OR Apache-2.0"
 description = "Bibliothèque graphique pour dessiner une interface dans les mods Horizon : rectangles arrondis, ombres, dégradés, texte, images, verre dépoli"
 
+[features]
+# Le moteur GPU avec un wgpu à elle : l'aperçu hors jeu et le moteur mobile (lié dans le fork, où
+# cargo unifie ce wgpu avec celui du moteur). Sur PC, rien à allumer : le launcher branche le wgpu
+# du jeu (`game-crates` ci-dessous) et pose `--cfg game_crate="wgpu"`.
+own-wgpu = ["dep:wgpu"]
+
 [dependencies]
-# Pas encore de wgpu : la bibliothèque doit utiliser le wgpu du jeu (`mod_render::wgpu`), pas une
-# copie à elle. Comment le lui donner est la première question de la phase 2
-# (README.md du client § Questions ouvertes).
+# Même version que le jeu : sur mobile et dans l'aperçu, c'est elle qui dessine.
+wgpu = { version = "30.0.1", optional = true }
+
+# Les paquets que le launcher prend dans le jeu au lieu de les construire (route « registry »,
+# `registry.rs`) : la bibliothèque doit dessiner avec le `device` du jeu, donc avec SON wgpu. Absent
+# du jeu précompilé (route sans le jeu entier), rien n'est branché et le moteur GPU n'est pas
+# compilé : il reste le moteur de repli.
+[package.metadata.yuyuframe]
+game-crates = ["wgpu"]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(game_crate, values("wgpu"))'] }
