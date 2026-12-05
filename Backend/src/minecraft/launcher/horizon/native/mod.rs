@@ -185,7 +185,20 @@ pub async fn prepare(
     // Ce que chaque mod donne contre ce build ; `surface.json` n'est lu que si
     // un mod est fait pour un autre build, ou pour les brackets du client.
     let needs_surface = mods.iter().any(|(_, b)| (b.made_for != commit && b.engine.is_none()) || b.any_build);
-    let surface = if needs_surface { sdk::surface(client, &sdk.index).await.ok() } else { None };
+    let surface = if needs_surface {
+        match sdk::surface(client, &sdk.index).await {
+            Ok(surface) => Some(surface),
+            Err(e) => {
+                // Sans elle, tous les points du client tombent à `none` (porte GPU comprise) :
+                // ça doit se voir.
+                tracing::warn!("[Horizon] surface.json de {commit} indisponible : {e}");
+                log_to_console(app, console, &format!("[Horizon] surface.json indisponible ({e}) : client YuyuFrame réduit, mods d'un autre build refusés"), "err");
+                None
+            }
+        }
+    } else {
+        None
+    };
     let api_deps = sdk.api().join("deps");
     let mixins_rev = sdk.index.mixins.as_ref().map(|m| m.rev.clone());
     let pins = mixins_rev.as_deref().map(|rev| client::EnginePins { commit: &commit, mixins: rev });

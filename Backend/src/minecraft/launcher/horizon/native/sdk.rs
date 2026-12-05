@@ -20,7 +20,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-const REPO: &str = "horizon-rust/horizon";
 const INDEX: &str = "sdk.json";
 const SUMS: &str = "SHA256SUMS";
 const SIGNATURE: &str = "SHA256SUMS.sig";
@@ -81,8 +80,9 @@ impl Sdk {
     }
 }
 
+/// Un fichier de la publication `sdk-<commit>`, sur le serveur d'Horizon (`release::DOWNLOADS`).
 fn url(commit: &str, name: &str) -> String {
-    format!("https://github.com/{REPO}/releases/download/sdk-{commit}/{name}")
+    format!("{}/sdk-{commit}/{name}", super::super::release::DOWNLOADS)
 }
 
 pub fn dir_for(commit: &str) -> PathBuf {

@@ -28,7 +28,9 @@ use tokio::io::AsyncWriteExt;
 use super::sdk::Sdk;
 use super::toolchain::Toolchain;
 
-const SOURCE: &str = "https://codeload.github.com/horizon-rust/horizon/tar.gz";
+/// Le dépôt GitHub d'Horizon ne répond plus (`release::DOWNLOADS`) : celui-ci non plus, depuis
+/// le même jour. L'outil reste construit une fois par révision (`tools/mixins-<rev>`) ; une
+/// révision nouvelle ne pourra pas l'être tant que son source n'est pas publié ailleurs.
 const MIXINS_SOURCE: &str = "https://codeload.github.com/horizon-rust/horizon-mixins/tar.gz";
 const GEN_MAIN: &str = include_str!("gen_main.rs");
 /// Posé en dernier dans un dossier d'outil ou de source complet.
@@ -38,11 +40,13 @@ fn cancelled() -> anyhow::Error {
     anyhow!(super::super::super::orchestrator::LAUNCH_CANCELLED_MSG)
 }
 
-/// Télécharge une archive `.tar.gz` de GitHub et la décompresse dans `into`,
-/// sans son dossier de tête. Fichiers et dossiers seulement, rien qui sorte.
+/// Télécharge une archive `.tar.gz` et la décompresse dans `into`, sans son
+/// dossier de tête. Fichiers et dossiers seulement, rien qui sorte. `sha256` :
+/// l'empreinte attendue, quand la publication en donne une (signée).
 async fn fetch_tar_gz(
     client: &reqwest::Client,
     url: &str,
+    sha256: Option<&str>,
     into: &Path,
     limit: u64,
     progress: &(dyn Fn(u64) + Send + Sync),
@@ -54,6 +58,7 @@ async fn fetch_tar_gz(
     }
     let response = client.get(url).send().await?.error_for_status()?;
     let mut file = tokio::fs::File::create(&archive).await?;
+    let mut hash = Sha256::new();
     let mut done = 0u64;
     let mut stream = response.bytes_stream();
     while let Some(chunk) = stream.next().await {
@@ -67,11 +72,18 @@ async fn fetch_tar_gz(
         if done > limit {
             return Err(anyhow!("{url} : archive trop grosse"));
         }
+        hash.update(&chunk);
         file.write_all(&chunk).await?;
         progress(done);
     }
     file.flush().await?;
     drop(file);
+    if let Some(expected) = sha256 {
+        if !format!("{:x}", hash.finalize()).eq_ignore_ascii_case(expected) {
+            let _ = tokio::fs::remove_file(&archive).await;
+            return Err(anyhow!("{url} : l'archive ne correspond pas à sa somme signée"));
+        }
+    }
     let (a, to) = (archive.clone(), into.to_path_buf());
     let unpacked = tokio::task::spawn_blocking(move || unpack_stripped(&a, &to)).await.map_err(|e| anyhow!("{e}"))?;
     let _ = tokio::fs::remove_file(&archive).await;
@@ -124,7 +136,12 @@ pub async fn ensure_source(
         return Ok(dir);
     }
     let partial = super::root().join("source").join(format!(".{commit}.partial"));
-    fetch_tar_gz(client, &format!("{SOURCE}/{commit}"), &partial, 1 << 30, progress, cancel)
+    // Plus de GitHub : l'archive du source que porte la Nightly de ce build, vérifiée par ses
+    // sommes signées.
+    let (url, sha256) = super::super::release::source_archive(client, commit)
+        .await
+        .map_err(|e| anyhow!("Source d'Horizon : {e}"))?;
+    fetch_tar_gz(client, &url, Some(&sha256), &partial, 1 << 30, progress, cancel)
         .await
         .map_err(|e| anyhow!("Source d'Horizon : {e}"))?;
     let _ = tokio::fs::remove_dir_all(&dir).await;
@@ -199,7 +216,7 @@ pub async fn ensure_mixins(
         return Ok(exe);
     }
     let source = dir.join("source");
-    fetch_tar_gz(client, &format!("{MIXINS_SOURCE}/{rev}"), &source, 256 << 20, &|_| {}, cancel)
+    fetch_tar_gz(client, &format!("{MIXINS_SOURCE}/{rev}"), None, &source, 256 << 20, &|_| {}, cancel)
         .await
         .map_err(|e| anyhow!("Source de horizon-mixins : {e}"))?;
     let (rust, generator, dir2, source2, rev) = (rust.clone(), generator.to_path_buf(), dir.clone(), source.clone(), rev.to_string());

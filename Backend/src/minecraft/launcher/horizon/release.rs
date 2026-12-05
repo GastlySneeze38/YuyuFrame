@@ -39,7 +39,19 @@ use tokio::io::AsyncWriteExt;
 
 use super::super::progress::{set_progress_monotonic, ProgressFloor};
 
-const REPO: &str = "horizon-rust/horizon";
+/// Où Horizon publie ses versions et ses SDK. Le dépôt GitHub `horizon-rust/horizon` répond 404
+/// (constaté le 2026-12-05, comme leur registre de mods sur GitHub Pages) : tout est servi ici,
+/// sous la même forme. `<tag>/<fichier>` remplace `releases/download/<tag>/<fichier>`, et
+/// `releases.json` reprend la réponse de l'API GitHub (`tag_name`, `name`, `assets`…). Les
+/// sommes et leurs signatures sont les mêmes : la clé ci-dessous les vérifie toujours.
+pub(super) const DOWNLOADS: &str = "https://dl.playhorizon.dev";
+
+/// La liste des publications, au format de l'API GitHub.
+const RELEASES_INDEX: &str = "releases.json";
+
+/// Le source du build, que chaque Nightly porte dans ses sommes signées : la route « engine »
+/// des mods natifs en a besoin (`native/engine.rs`).
+const SOURCE_ASSET: &str = "horizon-source.tar.gz";
 
 /// L'archive du jeu pour Windows x64, seule plateforme proposée : le reste du
 /// launcher (agent, canal du jeu) est déjà Windows seulement, et leurs
@@ -197,7 +209,48 @@ pub(super) fn release_key() -> [u8; 32] {
 }
 
 fn asset_url(tag: &str, name: &str) -> String {
-    format!("https://github.com/{REPO}/releases/download/{tag}/{name}")
+    format!("{DOWNLOADS}/{tag}/{name}")
+}
+
+/// Toutes les publications, telles que les donne `releases.json`.
+async fn release_index(client: &reqwest::Client) -> Result<Vec<serde_json::Value>> {
+    let list: serde_json::Value = client
+        .get(format!("{DOWNLOADS}/{RELEASES_INDEX}"))
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    match list {
+        serde_json::Value::Array(items) => Ok(items),
+        _ => Err(anyhow!("{RELEASES_INDEX} d'Horizon n'est pas une liste")),
+    }
+}
+
+fn has_asset(release: &serde_json::Value, name: &str) -> bool {
+    release["assets"].as_array().is_some_and(|assets| assets.iter().any(|a| a["name"].as_str() == Some(name)))
+}
+
+/// Le source d'Horizon au build `commit` : l'adresse de l'archive (`.tar.gz`, un dossier de tête)
+/// et son SHA-256, lu dans les sommes signées de la Nightly qui la porte. Seule une Nightly
+/// encore publiée a son source : un build plus ancien n'en a plus.
+pub(super) async fn source_archive(client: &reqwest::Client, commit: &str) -> Result<(String, String)> {
+    for r in release_index(client).await? {
+        let tag = r["tag_name"].as_str().unwrap_or_default();
+        if !(tag == CHANNEL_NIGHTLY || tag.starts_with("nightly-")) || !has_asset(&r, SOURCE_ASSET) || !has_asset(&r, SIGNATURE_V2) {
+            continue;
+        }
+        let Some(version) = build_version(r["name"].as_str().unwrap_or_default()) else { continue };
+        let short = version.rsplit('-').next().unwrap_or_default();
+        if short.len() < 7 || !commit.starts_with(short) {
+            continue;
+        }
+        let sums = fetch_small(client, &asset_url(tag, SUMS)).await?;
+        let signature = fetch_small(client, &asset_url(tag, SIGNATURE_V2)).await?;
+        let sha = signed_digest(&version, SOURCE_ASSET, &sums, &String::from_utf8_lossy(&signature), &[release_key()])?;
+        return Ok((asset_url(tag, SOURCE_ASSET), sha));
+    }
+    Err(anyhow!("le source du build {} n'est plus publié par Horizon (seule la dernière Nightly a le sien)", &commit[..commit.len().min(7)]))
 }
 
 /// Le nom d'une version tel qu'on l'écrit au joueur.
@@ -213,20 +266,10 @@ pub fn display_name(version: &str) -> String {
 /// version. Une même Nightly publiée sous `nightly` et sous `nightly-<date>`
 /// n'apparaît qu'une fois, sous son tag daté, dont les fichiers ne bougent plus.
 async fn releases(client: &reqwest::Client) -> Result<Vec<Release>> {
-    let url = format!("https://api.github.com/repos/{REPO}/releases?per_page=100");
-    let list: serde_json::Value = client
-        .get(&url)
-        .header("Accept", "application/vnd.github+json")
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
-    let has = |r: &serde_json::Value, name: &str| {
-        r["assets"].as_array().is_some_and(|assets| assets.iter().any(|a| a["name"].as_str() == Some(name)))
-    };
+    let list = release_index(client).await?;
+    let has = has_asset;
     let mut out: Vec<Release> = Vec::new();
-    for r in list.as_array().into_iter().flatten() {
+    for r in &list {
         if r["draft"].as_bool().unwrap_or(true) || !has(r, ASSET) || !has(r, SUMS) {
             continue;
         }
@@ -285,26 +328,11 @@ pub(super) async fn build_commit(client: &reqwest::Client, dir: &Path, version: 
         .next()
         .filter(|s| is_build(version) && s.len() >= 7)
         .ok_or_else(|| anyhow!("{} est trop ancienne pour les mods natifs : passe sur une Nightly", display_name(version)))?;
-    for page in 1..=3 {
-        let url = format!("https://api.github.com/repos/{REPO}/releases?per_page=100&page={page}");
-        let list: serde_json::Value = client
-            .get(&url)
-            .header("Accept", "application/vnd.github+json")
-            .send()
-            .await?
-            .error_for_status()?
-            .json()
-            .await?;
-        let Some(items) = list.as_array() else { break };
-        if items.is_empty() {
-            break;
-        }
-        for r in items {
-            if let Some(commit) = r["tag_name"].as_str().and_then(|t| t.strip_prefix("sdk-")) {
-                if commit.len() == 40 && commit.starts_with(short) {
-                    let _ = std::fs::write(&kept, commit);
-                    return Ok(commit.to_string());
-                }
+    for r in release_index(client).await? {
+        if let Some(commit) = r["tag_name"].as_str().and_then(|t| t.strip_prefix("sdk-")) {
+            if commit.len() == 40 && commit.starts_with(short) {
+                let _ = std::fs::write(&kept, commit);
+                return Ok(commit.to_string());
             }
         }
     }
@@ -737,5 +765,27 @@ ad260eb2903c9fd1eed9bc9fddd6a8fea44dc40f4b027d74fb53aa2c6872d70a  sdk.json
         // Une vraie version numérotée récente l'emporterait.
         let numbered = vec![rel("nightly-2000-01-02-bbbbbbb", ""), rel("v0.3.0", "")];
         assert_eq!(pick(Channel::Stable, &numbered).unwrap().version, "v0.3.0");
+    }
+
+    /// Le vrai serveur d'Horizon, sans rien télécharger de gros (listes, sommes, signatures) :
+    /// `cargo test --lib serveur_d_horizon -- --ignored --nocapture`.
+    #[tokio::test]
+    #[ignore]
+    async fn serveur_d_horizon() {
+        let client = reqwest::Client::new();
+        let list = releases(&client).await.expect("liste des versions");
+        println!("versions : {:?}", list.iter().map(|r| (&r.tag, &r.version)).collect::<Vec<_>>());
+        assert!(list.iter().any(|r| is_build(&r.version)), "aucune Nightly installable");
+        let nightly = list.iter().find(|r| is_build(&r.version)).unwrap();
+        let short = nightly.version.rsplit('-').next().unwrap().to_string();
+        let dir = std::env::temp_dir().join("yf-essai-build-commit");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let commit = build_commit(&client, &dir, &nightly.version).await.expect("commit du SDK");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(commit.starts_with(&short));
+        let (url, sha) = source_archive(&client, &commit).await.expect("source du build");
+        println!("{} → {commit}\nsource : {url} ({sha})", nightly.version);
+        assert_eq!(sha.len(), 64);
     }
 }
