@@ -10,3 +10,5 @@ description = "L'écran de tests de yuyu-graphics : le même dans le jeu (client
 # Sans fonctionnalité : dans le client, c'est le launcher qui branche le wgpu et les décodeurs du
 # jeu sur la bibliothèque ; l'aperçu allume les siens de son côté.
 yuyu-graphics = { path = "../yuyu-graphics" }
+# Les composants de l'interface (et les entrées) : la page Composants et les onglets de l'écran.
+yuyu-ui = { path = "../yuyu-ui" }

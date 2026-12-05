@@ -26,10 +26,14 @@ pub enum Hook {
     ScreenKey,
     /// La porte vers le GPU (`brackets/gpu/`), appelée par le jeu au milieu de son image.
     GpuDoor,
+    ScreenMousePress,
+    ScreenMouseRelease,
+    ScreenScroll,
+    ScreenChar,
 }
 
 impl Hook {
-    const COUNT: usize = 7;
+    const COUNT: usize = 11;
 
     fn name(self) -> &'static str {
         match self {
@@ -40,6 +44,10 @@ impl Hook {
             Hook::ScreenRender => "screen_render_post",
             Hook::ScreenKey => "screen_key_pressed_pre",
             Hook::GpuDoor => "porte GPU",
+            Hook::ScreenMousePress => "screen_mouse_button_pressed_pre",
+            Hook::ScreenMouseRelease => "screen_mouse_button_released_pre",
+            Hook::ScreenScroll => "screen_mouse_scrolled_pre",
+            Hook::ScreenChar => "screen_char_typed_pre",
         }
     }
 }

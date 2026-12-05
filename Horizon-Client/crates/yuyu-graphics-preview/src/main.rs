@@ -6,38 +6,56 @@
 //! de l'image, par-dessus ce qui est déjà dessiné (ici un faux monde : des bandes de couleur).
 //!
 //! `cargo run --release --manifest-path crates/Cargo.toml -p yuyu-graphics-preview`
-//! Touches : ← → ou Tab = page, 1 à 4 = échelle de l'interface, F = moteur de repli (formes unies
-//! et police à taille fixe, comme sans porte).
+//! La souris, la molette et le clavier passent à l'écran comme dans le jeu (même file d'entrées,
+//! mêmes noms de touches). Touches de l'aperçu : F1 à F4 = échelle de l'interface, F5 = moteur de
+//! repli (formes unies et police à taille fixe, comme sans porte), Échap = fermer (quand l'écran
+//! n'en veut pas). Le presse-papiers est celui de l'aperçu, pas celui du système.
 
 use std::sync::Arc;
 use std::time::Instant;
 
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalSize};
-use winit::event::{ElementState, KeyEvent, WindowEvent};
+use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
-use winit::keyboard::{Key, NamedKey};
+use winit::keyboard::{Key, KeyLocation, ModifiersState, NamedKey};
 use winit::window::{Window, WindowId};
 use yuyu_graphics::engine::fallback::{self, Canvas};
 use yuyu_graphics::engine::gpu::{wgpu, DrawStats, GpuFrame, GpuRenderer};
 use yuyu_graphics_demo::{Demo, FrameInfo, Page};
 use yuyu_graphics::{Color, DoorCaps, Face, Fill, Layer, Quad, Rect, Scene, TextCache, TextStyle};
+use yuyu_ui::{Button, Event, Input, InputQueue};
 
 fn main() {
-    // `--png <fichier> [repli] [avance] [quads|formes|scene|texte|images|verre|echelle]` : une image dessinée hors
-    // écran, sans fenêtre (pour vérifier le rendu sans rien afficher).
+    // `--png <fichier> [repli] [avance] [quads|formes|scene|texte|images|verre|echelle|composants] [souris X Y]` :
+    // une image dessinée hors écran, sans fenêtre (pour vérifier le rendu sans rien afficher) ;
+    // `souris` pose le pointeur en (X, Y) pixels d'interface, pour voir un survol.
     let args: Vec<String> = std::env::args().collect();
     if let Some(at) = args.iter().position(|a| a == "--png") {
         let path = args.get(at + 1).expect("--png <fichier>");
         let use_fallback = args.iter().any(|a| a == "repli");
-        let names = [("formes", Page::Shapes), ("scene", Page::Scene), ("texte", Page::Text), ("images", Page::Images), ("verre", Page::Glass), ("echelle", Page::Scale)];
+        let names = [("formes", Page::Shapes), ("scene", Page::Scene), ("texte", Page::Text), ("images", Page::Images), ("verre", Page::Glass), ("echelle", Page::Scale), ("composants", Page::Components)];
         let page = names.iter().find(|(name, _)| args.iter().any(|a| a == name)).map_or(Page::Quads, |(_, page)| *page);
         let advance = args.iter().any(|a| a == "avance");
-        pollster::block_on(snapshot(std::path::Path::new(path), use_fallback, page, advance));
+        let pointer = args.iter().position(|a| a == "souris").and_then(|i| Some([args.get(i + 1)?.parse().ok()?, args.get(i + 2)?.parse().ok()?]));
+        pollster::block_on(snapshot(std::path::Path::new(path), use_fallback, page, advance, pointer));
         return;
     }
     let event_loop = EventLoop::new().expect("boucle d'événements");
-    let mut app = App { gpu: None, started: Instant::now(), gui_scale: 2.0, fallback: false, frames: 0, last_title: Instant::now(), demo: Demo::new(), stats: None };
+    let mut app = App {
+        gpu: None,
+        started: Instant::now(),
+        gui_scale: 2.0,
+        fallback: false,
+        frames: 0,
+        last_title: Instant::now(),
+        demo: Demo::new(),
+        stats: None,
+        input: InputQueue::default(),
+        last_frame: Instant::now(),
+        modifiers: ModifiersState::empty(),
+        clipboard: String::new(),
+    };
     event_loop.run_app(&mut app).expect("aperçu");
 }
 
@@ -52,15 +70,21 @@ struct App {
     demo: Demo,
     /// Ce qu'a coûté l'image précédente (par le GPU), pour le compteur.
     stats: Option<DrawStats>,
+    /// Les entrées reçues depuis l'image précédente.
+    input: InputQueue,
+    last_frame: Instant,
+    modifiers: ModifiersState,
+    /// Le presse-papiers de l'aperçu (Ctrl+C, Ctrl+X, Ctrl+V entre ses champs).
+    clipboard: String,
 }
 
 /// L'interface d'une image : l'écran de tests, par le GPU ou par le repli simulé. Le monde est
 /// dessiné à part, avant ([`world`]) : c'est lui que le verre floute.
-fn compose(demo: &mut Demo, gui: [f32; 2], time: f32, use_fallback: bool, stats: Option<DrawStats>) -> Scene {
-    let engine = if use_fallback { "repli (F)" } else { "GPU (F)" };
-    let info = FrameInfo { engine, door: "aperçu", stats: if use_fallback { None } else { stats } };
+fn compose(demo: &mut Demo, gui: [f32; 2], gui_scale: f32, time: f32, use_fallback: bool, stats: Option<DrawStats>, input: Input) -> Scene {
+    let engine = if use_fallback { "repli (F5)" } else { "GPU (F5)" };
+    let info = FrameInfo { engine, door: "aperçu", stats: if use_fallback { None } else { stats }, gui_scale };
     let mut page = Scene::new(gui);
-    demo.draw(&mut page, gui, time, &info);
+    demo.draw(&mut page, gui, time, &info, input);
     if !use_fallback {
         return page;
     }
@@ -140,7 +164,8 @@ impl Gpu {
         self.surface.configure(&self.device, &self.config);
     }
 
-    fn render(&mut self, demo: &mut Demo, gui_scale: f32, time: f32, use_fallback: bool, stats: Option<DrawStats>) -> Option<DrawStats> {
+    #[allow(clippy::too_many_arguments)]
+    fn render(&mut self, demo: &mut Demo, gui_scale: f32, time: f32, use_fallback: bool, stats: Option<DrawStats>, input: &mut InputQueue, dt: f32) -> Option<DrawStats> {
         let frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame) | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
@@ -153,7 +178,7 @@ impl Gpu {
         let view = frame.texture.create_view(&wgpu::TextureViewDescriptor { format: Some(format), ..Default::default() });
         let size = [self.config.width, self.config.height];
         let gui = [size[0] as f32 / gui_scale, size[1] as f32 / gui_scale];
-        let scene = compose(demo, gui, time, use_fallback, stats);
+        let scene = compose(demo, gui, gui_scale, time, use_fallback, stats, input.frame(None, dt));
         let backdrop = self.config.usage.contains(wgpu::TextureUsages::COPY_SRC).then_some(&frame.texture);
         let mut encoder = self.device.create_command_encoder(&Default::default());
         let drawn = paint_frame(&self.device, &self.queue, &mut encoder, &view, format, size, backdrop, &mut self.world, &mut self.renderer, &world(gui, time), &scene);
@@ -225,7 +250,7 @@ fn world(gui: [f32; 2], time: f32) -> Scene {
 ///
 /// Plusieurs images sont dessinées avant celle qui est gardée : le compteur montre alors ce
 /// qu'a coûté la précédente (temps GPU compris), et les images distantes ont le temps d'arriver.
-async fn snapshot(path: &std::path::Path, use_fallback: bool, page: Page, advance: bool) {
+async fn snapshot(path: &std::path::Path, use_fallback: bool, page: Page, advance: bool, pointer: Option<[f32; 2]>) {
     let instance = wgpu::Instance::default();
     let adapter = instance.request_adapter(&Default::default()).await.expect("carte graphique");
     let (device, queue) = device(&adapter).await;
@@ -266,7 +291,7 @@ async fn snapshot(path: &std::path::Path, use_fallback: bool, page: Page, advanc
         // La page Images défile pendant ce temps (40 secondes de grille : plus d'icônes que l'atlas
         // n'en garde, il doit en sortir).
         let time = if page == Page::Images { 1.0 + frame as f32 * 0.5 } else { 1.0 };
-        let scene = compose(&mut demo, gui, time, use_fallback, stats);
+        let scene = compose(&mut demo, gui, 2.0, time, use_fallback, stats, Input { pointer, dt: 1.0 / 60.0, ..Input::default() });
         let drawn = paint_frame(&device, &queue, &mut encoder, &view, format, size, Some(&texture), &mut world_renderer, &mut renderer, &world(gui, 1.0), &scene);
         if frame == 0 {
             first_ms = drawn.cpu_ms;
@@ -441,16 +466,76 @@ impl ApplicationHandler for App {
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => gpu.resize(size),
-            WindowEvent::KeyboardInput { event: KeyEvent { logical_key, state: ElementState::Pressed, .. }, .. } => match logical_key {
-                Key::Character(c) if ["1", "2", "3", "4"].contains(&c.as_str()) => self.gui_scale = c.parse().unwrap_or(2.0),
-                Key::Character(c) if c.eq_ignore_ascii_case("f") => self.fallback = !self.fallback,
-                Key::Named(NamedKey::ArrowRight | NamedKey::Tab) => self.demo.key(yuyu_graphics_demo::Key::Next),
-                Key::Named(NamedKey::ArrowLeft) => self.demo.key(yuyu_graphics_demo::Key::Previous),
-                Key::Named(NamedKey::Escape) => event_loop.exit(),
-                _ => {}
-            },
+            WindowEvent::CursorMoved { position, .. } => {
+                self.input.push(Event::Pointer([position.x as f32 / self.gui_scale, position.y as f32 / self.gui_scale]));
+            }
+            WindowEvent::CursorLeft { .. } => self.input.push(Event::PointerLeft),
+            WindowEvent::MouseInput { state, button, .. } => {
+                let ours = match button {
+                    MouseButton::Left => Some(Button::Primary),
+                    MouseButton::Right => Some(Button::Secondary),
+                    MouseButton::Middle => Some(Button::Middle),
+                    _ => None,
+                };
+                match (ours, state) {
+                    (Some(b), ElementState::Pressed) => self.input.push(Event::Press(b)),
+                    (Some(b), ElementState::Released) => self.input.push(Event::Release(b)),
+                    // Les autres boutons, comme le jeu les compte (3 = « Souris 4 »).
+                    (None, ElementState::Pressed) => self.input.push(Event::OtherButton(match button {
+                        MouseButton::Back => 3,
+                        MouseButton::Forward => 4,
+                        MouseButton::Other(n) => i32::from(n),
+                        _ => 5,
+                    })),
+                    (None, ElementState::Released) => {}
+                }
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                // Un cran vaut un ; les pixels d'un pavé tactile sont divisés par 30, comme le jeu.
+                let notches = match delta {
+                    MouseScrollDelta::LineDelta(_, y) => y,
+                    MouseScrollDelta::PixelDelta(p) => p.y as f32 / 30.0,
+                };
+                self.input.push(Event::Wheel(notches));
+            }
+            WindowEvent::ModifiersChanged(m) => {
+                self.modifiers = m.state();
+                self.input.push(Event::Modifiers { shift: self.modifiers.shift_key(), ctrl: self.modifiers.control_key(), alt: self.modifiers.alt_key() });
+            }
+            WindowEvent::KeyboardInput { event: KeyEvent { logical_key, location, text, state: ElementState::Pressed, .. }, .. } => {
+                match &logical_key {
+                    Key::Named(NamedKey::F1) => self.gui_scale = 1.0,
+                    Key::Named(NamedKey::F2) => self.gui_scale = 2.0,
+                    Key::Named(NamedKey::F3) => self.gui_scale = 3.0,
+                    Key::Named(NamedKey::F4) => self.gui_scale = 4.0,
+                    Key::Named(NamedKey::F5) => self.fallback = !self.fallback,
+                    Key::Named(NamedKey::Escape) if !self.demo.wants_escape() => event_loop.exit(),
+                    _ => {
+                        let Some(name) = vanilla_name(&logical_key, location) else { return };
+                        let ctrl = self.modifiers.control_key();
+                        if ctrl
+                            && (name == "key.keyboard.c" || name == "key.keyboard.x")
+                            && let Some(selection) = self.demo.selection()
+                        {
+                            self.clipboard = selection.to_string();
+                        }
+                        if ctrl && name == "key.keyboard.v" {
+                            self.input.push(Event::Paste(self.clipboard.clone()));
+                        }
+                        self.input.push(Event::Key(name));
+                        if !ctrl && let Some(t) = text {
+                            let t: String = t.chars().filter(|c| !c.is_control()).collect();
+                            if !t.is_empty() {
+                                self.input.push(Event::Text(t));
+                            }
+                        }
+                    }
+                }
+            }
             WindowEvent::RedrawRequested => {
-                self.stats = gpu.render(&mut self.demo, self.gui_scale, self.started.elapsed().as_secs_f32(), self.fallback, self.stats);
+                let dt = self.last_frame.elapsed().as_secs_f32();
+                self.last_frame = Instant::now();
+                self.stats = gpu.render(&mut self.demo, self.gui_scale, self.started.elapsed().as_secs_f32(), self.fallback, self.stats, &mut self.input, dt);
                 self.frames += 1;
                 if self.last_title.elapsed().as_secs_f32() >= 1.0 {
                     let fps = self.frames as f32 / self.last_title.elapsed().as_secs_f32();
@@ -464,4 +549,51 @@ impl ApplicationHandler for App {
             _ => {}
         }
     }
+}
+
+/// Le nom de vanilla d'une touche (`key.keyboard.left`, `key.keyboard.right.shift`), celui que le
+/// jeu donne : l'écran reçoit les mêmes noms dans l'aperçu et dans le jeu.
+fn vanilla_name(key: &Key, location: KeyLocation) -> Option<String> {
+    let side = if location == KeyLocation::Right { "right" } else { "left" };
+    let short = match key {
+        Key::Character(c) => c.to_lowercase(),
+        Key::Named(named) => match named {
+            NamedKey::Escape => "escape".into(),
+            NamedKey::Tab => "tab".into(),
+            NamedKey::Enter => if location == KeyLocation::Numpad { "keypad.enter".into() } else { "enter".into() },
+            NamedKey::Backspace => "backspace".into(),
+            NamedKey::Delete => "delete".into(),
+            NamedKey::Insert => "insert".into(),
+            NamedKey::Space => "space".into(),
+            NamedKey::ArrowLeft => "left".into(),
+            NamedKey::ArrowRight => "right".into(),
+            NamedKey::ArrowUp => "up".into(),
+            NamedKey::ArrowDown => "down".into(),
+            NamedKey::Home => "home".into(),
+            NamedKey::End => "end".into(),
+            NamedKey::PageUp => "page.up".into(),
+            NamedKey::PageDown => "page.down".into(),
+            NamedKey::CapsLock => "caps.lock".into(),
+            NamedKey::Shift => format!("{side}.shift"),
+            NamedKey::Control => format!("{side}.control"),
+            NamedKey::Alt => format!("{side}.alt"),
+            NamedKey::AltGraph => "right.alt".into(),
+            NamedKey::Super => format!("{side}.win"),
+            NamedKey::F6 => "f6".into(),
+            NamedKey::F7 => "f7".into(),
+            NamedKey::F8 => "f8".into(),
+            NamedKey::F9 => "f9".into(),
+            NamedKey::F10 => "f10".into(),
+            NamedKey::F11 => "f11".into(),
+            NamedKey::F12 => "f12".into(),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    // Un caractère d'une seule touche (lettre, chiffre, ponctuation) ; un texte composé n'a pas
+    // de nom de touche.
+    if short.chars().count() > 1 && matches!(key, Key::Character(_)) {
+        return None;
+    }
+    Some(format!("key.keyboard.{short}"))
 }

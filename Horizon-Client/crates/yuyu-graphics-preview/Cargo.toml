@@ -13,3 +13,5 @@ yuyu-graphics-demo = { path = "../yuyu-graphics-demo" }
 wgpu = "30.0.1"
 winit = "0.30.13"
 pollster = "0.4"
+# Les entrées de la fenêtre, passées par la même file que celles du jeu.
+yuyu-ui = { path = "../yuyu-ui" }

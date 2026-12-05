@@ -34,7 +34,8 @@ use guard::Hook;
 use mod_api::{
     self, ClientHost, ClientTickPreEvent, Config, ConfigKind, ConfigLoadingEvent, ConfigReloadingEvent, Flow,
     HostSide, Hooks, KeyRegistration, MenuBackgroundEvent, RegisterConfigsEvent, Registrar, RegistrationContext,
-    ScreenKeyPressedPreEvent, ScreenRenderPostEvent,
+    ScreenCharTypedPreEvent, ScreenKeyPressedPreEvent, ScreenMouseButtonPressedPreEvent, ScreenMouseButtonReleasedPreEvent,
+    ScreenMouseScrolledPreEvent, ScreenRenderPostEvent,
 };
 
 /// L'identifiant du mod, celui de `horizon-mod.toml`.
@@ -94,8 +95,12 @@ impl Hooks for YuyuFrame {
                 }
             }
             let open = host.mod_screen() == Some(screen::ID);
-            if self.screen_open.swap(open, Ordering::Relaxed) && !open {
-                log::info("Écran YuyuFrame fermé");
+            if self.screen_open.swap(open, Ordering::Relaxed) != open {
+                // Ouvert ou fermé : rien de ce qui était enfoncé avant ne compte.
+                screen::closed();
+                if !open {
+                    log::info("Écran YuyuFrame fermé");
+                }
             }
         })
     }
@@ -103,7 +108,8 @@ impl Hooks for YuyuFrame {
     fn screen_render_post(&self, host: &dyn ClientHost, event: &mut ScreenRenderPostEvent<'_>) {
         guard::run(Hook::ScreenRender, (), || {
             if host.mod_screen() == Some(screen::ID) {
-                screen::draw(&mut *event.draw);
+                let gui_scale = host.gui_scale().filter(|s| *s > 0).unwrap_or(2) as f32;
+                screen::draw(&mut *event.draw, event.screen.mouse, gui_scale);
             }
         })
     }
@@ -121,9 +127,48 @@ impl Hooks for YuyuFrame {
             if event.key == "key.keyboard.p" && settings::flag(settings::DEV_PANIC_KEY) {
                 panic!("panique volontaire (touche P, réglage {})", settings::DEV_PANIC_KEY);
             }
-            // Les flèches et Tab changent de page de l'écran de tests.
-            screen::key(&event.key);
-            Flow::Continue
+            if screen::key(host, event.key, event.modifiers) { Flow::Cancel } else { Flow::Continue }
+        })
+    }
+
+    // Les entrées de l'écran : la souris, la molette et le texte vont à l'interface
+    // (`screen.rs`), qui dit si elle les prend.
+    fn screen_mouse_button_pressed_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseButtonPressedPreEvent<'_>) -> Flow {
+        guard::run(Hook::ScreenMousePress, Flow::Continue, || {
+            if host.mod_screen() != Some(screen::ID) {
+                return Flow::Continue;
+            }
+            screen::mouse_pressed(event.button, event.modifiers);
+            Flow::Cancel
+        })
+    }
+
+    fn screen_mouse_button_released_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseButtonReleasedPreEvent<'_>) -> Flow {
+        guard::run(Hook::ScreenMouseRelease, Flow::Continue, || {
+            if host.mod_screen() != Some(screen::ID) {
+                return Flow::Continue;
+            }
+            screen::mouse_released(event.button, event.modifiers);
+            Flow::Cancel
+        })
+    }
+
+    fn screen_mouse_scrolled_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseScrolledPreEvent<'_>) -> Flow {
+        guard::run(Hook::ScreenScroll, Flow::Continue, || {
+            if host.mod_screen() != Some(screen::ID) {
+                return Flow::Continue;
+            }
+            screen::scrolled(event.scroll[1]);
+            Flow::Cancel
+        })
+    }
+
+    fn screen_char_typed_pre(&self, host: &dyn ClientHost, event: &mut ScreenCharTypedPreEvent<'_>) -> Flow {
+        guard::run(Hook::ScreenChar, Flow::Continue, || {
+            if host.mod_screen() != Some(screen::ID) {
+                return Flow::Continue;
+            }
+            if screen::typed(event.c) { Flow::Cancel } else { Flow::Continue }
         })
     }
 }

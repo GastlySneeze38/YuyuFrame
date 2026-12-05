@@ -2,8 +2,7 @@
 
 use std::sync::Arc;
 
-use yuyu_graphics::layout::taffy;
-use yuyu_graphics::layout::taffy::prelude::{length, NodeId};
+use yuyu_graphics::layout::taffy::prelude::NodeId;
 use yuyu_graphics::{Color, Face, Layout, Scene, TextCache, TextLayout, TextStyle};
 
 pub const VIOLET: Color = Color::argb(0xFF8B5CF6);
@@ -16,10 +15,6 @@ pub const LINE: Color = Color::argb(0x30FFFFFF);
 pub const GREEN: Color = Color::argb(0xFF34D399);
 pub const AMBER: Color = Color::argb(0xFFFBBF24);
 pub const RED: Color = Color::argb(0xFFF87171);
-
-pub fn pad(x: f32, y: f32) -> taffy::Rect<taffy::LengthPercentage> {
-    taffy::Rect { left: length(x), right: length(x), top: length(y), bottom: length(y) }
-}
 
 /// Le texte d'une boîte de texte, à sa place.
 pub fn push_text(scene: &mut Scene, layout: &Layout, node: NodeId, texts: &mut TextCache, color: Color) {

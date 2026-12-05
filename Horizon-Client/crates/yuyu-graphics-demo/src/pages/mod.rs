@@ -1,6 +1,7 @@
-//! Les sept pages de l'écran de tests, une par fichier. Chacune dessine dans la zone de contenu
+//! Les huit pages de l'écran de tests, une par fichier. Chacune dessine dans la zone de contenu
 //! (`area`), déjà découpée par l'écran.
 
+pub mod components;
 pub mod glass;
 pub mod images;
 pub mod quads;

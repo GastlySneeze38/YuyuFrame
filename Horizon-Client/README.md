@@ -32,8 +32,9 @@ Horizon-Client/
 └── crates/               les crates pures, leur propre workspace, sans Horizon
     ├── yuyu-hook-points/ les points d'accroche : ce qu'on veut faire dans le jeu, pas comment
     │                     Horizon le nomme
-    ├── yuyu-client/      le client lui-même : les modules, l'interface (son socle dans src/ui/ :
-    │                     thème, animations, entrées, pile des modales, défilement), les réglages
+    ├── yuyu-client/      le client lui-même : les modules, les écrans, les réglages
+    ├── yuyu-ui/          le socle de l'interface et ses composants (thème, entrées, survol et clics,
+    │                     modales, boutons, champs…), réexporté par yuyu-client
     ├── yuyu-graphics/    la bibliothèque graphique, qui dessine toute l'interface (faite pour
     │                     être publiée ; son arborescence : docs/client-horizon/bibliotheque-graphique.md)
     ├── yuyu-graphics-demo/ l'écran de tests de la bibliothèque, partagé par le client et l'aperçu
@@ -100,11 +101,14 @@ instance Horizon : modifier le client puis relancer la partie suffit. Il faut av
 natifs (Paramètres → Stockage) et laissé « Avec le client » dans l'engrenage à côté du choix
 d'instance, sur l'accueil (il n'y paraît pour Horizon que là où le client peut se charger). Dans le jeu :
 Maj droite ouvre l'écran, Échap le ferme, tout est noté dans `<instance>/horizon/yuyuframe.log`.
-L'écran est celui de tests de la bibliothèque graphique : ← → ou Tab changent de page (Quads, Formes, Scène,
-Texte, Images, Verre, Échelle), le pied dit quel moteur dessine et ce qu'a coûté l'image précédente
-(le compteur). Le même écran, sans Horizon :
-`cargo run --release --manifest-path crates/Cargo.toml -p yuyu-graphics-preview` (F = repli ;
-`-- --png <fichier> [repli] [quads|formes|scene|texte|images|verre|echelle]` pour une capture). Pour
+L'écran est celui de tests de la bibliothèque graphique : un clic sur un onglet change de page
+(Quads, Formes, Scène, Texte, Images, Verre, Échelle, Composants ; ou Tab jusqu'à la barre puis
+← →), la page Composants se manipule à la souris et au clavier, Échap ferme d'abord ce qui est
+ouvert dans l'écran (fenêtre, liste, champ) puis l'écran ; le pied dit quel moteur dessine et ce
+qu'a coûté l'image précédente (le compteur). Le même écran, sans Horizon :
+`cargo run --release --manifest-path crates/Cargo.toml -p yuyu-graphics-preview` (F1-F4 =
+échelle, F5 = repli ; `-- --png <fichier> [repli] [quads|formes|scene|texte|images|verre|echelle|composants] [souris X Y]`
+pour une capture). Pour
 la panique volontaire : `dev.panic_key=true` dans `<instance>/config/yuyuframe/client.properties`,
 puis P dans l'écran.
 

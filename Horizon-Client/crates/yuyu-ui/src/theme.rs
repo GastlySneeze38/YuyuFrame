@@ -332,6 +332,16 @@ impl Theme {
         v * self.ui_scale() / self.gui_scale
     }
 
+    /// Pixels de l'écran par pixel d'interface du jeu.
+    pub fn gui_scale(&self) -> f32 {
+        self.gui_scale
+    }
+
+    /// Un trait d'un pixel de l'écran (liserés, contours), en pixels d'interface.
+    pub fn hairline(&self) -> f32 {
+        1.0 / self.gui_scale
+    }
+
     /// Une taille de texte du thème ([`text`]) en style de texte.
     pub fn text(&self, size: f32, face: yuyu_graphics::Face) -> TextStyle {
         TextStyle::new(self.px(size * text::REFERENCE_PX), face)

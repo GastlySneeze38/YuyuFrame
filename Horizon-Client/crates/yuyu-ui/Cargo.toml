@@ -1,0 +1,10 @@
+[package]
+name = "yuyu-ui"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+description = "Les composants de l'interface YuyuFrame (thème, entrées, animations, boutons, champs…) sur yuyu-graphics, sans rien d'Horizon"
+
+[dependencies]
+yuyu-graphics = { path = "../yuyu-graphics" }

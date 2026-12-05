@@ -9,3 +9,4 @@ description = "Le client YuyuFrame lui-même (modules, interface, réglages), sa
 [dependencies]
 yuyu-hook-points = { path = "../yuyu-hook-points" }
 yuyu-graphics = { path = "../yuyu-graphics" }
+yuyu-ui = { path = "../yuyu-ui" }

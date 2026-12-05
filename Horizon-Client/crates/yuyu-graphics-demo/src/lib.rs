@@ -1,11 +1,12 @@
 //! L'écran de tests de la bibliothèque (feuille-de-route.md § 2.3) : le même dans le jeu et dans
 //! l'aperçu hors jeu, pour comparer les moteurs (GPU, repli) et les portes.
 //!
-//! Six pages, mises en page par Taffy (`yuyu_graphics::layout`), texte compris, une par fichier
-//! dans `pages/` :
+//! Huit pages, mises en page par Taffy (`yuyu_graphics::layout`), texte compris, une par fichier
+//! dans `pages/`, choisies **en cliquant sur leur onglet** (ou Tab jusqu'à la barre, puis ←/→) :
 //!
 //! - **Quads** : rayons différents par coin, contours, ombres, dégradés de 2 à 8 arrêts, radial,
 //!   très petits rectangles, couleurs translucides ;
+//! - **Formes** : anneaux, losanges, spinner, onde, coche, dégradés, texte du quotidien, calque ;
 //! - **Scène** : des calques superposés — une liste déroulante par-dessus un panneau texté, une
 //!   bulle par-dessus la liste, une carte qui glisse entre deux autres. Si le texte était dessiné
 //!   dans un lot à part, celui du panneau traverserait la liste ;
@@ -15,11 +16,15 @@
 //!   et 1 200 icônes qui défilent pour forcer l'atlas à en sortir ;
 //! - **Verre** : le panneau lui-même et des cartes en verre dépoli, une pilule qui glisse ;
 //! - **Échelle** : règle, traits d'un demi, d'un et de deux pixels, damier au pixel de la cible,
-//!   découpe arrondie, et l'échelle lue.
+//!   découpe arrondie, et l'échelle lue ;
+//! - **Composants** : ceux de `yuyu-ui` (boutons, interrupteur, curseur, champ, liste déroulante,
+//!   raccourci, couleur, fenêtre, liste qui défile…), branchés sur de vraies valeurs.
 //!
-//! En pied, le compteur : ce que l'image précédente a coûté (quads, lettres, images, verre, appels
-//! de dessin, passes de flou, temps processeur et carte graphique). Les couleurs et les petites
-//! aides de dessin communes aux pages sont dans `ui.rs`.
+//! L'hôte donne à chaque image ses entrées (`yuyu_ui::Input`, faites par une
+//! `yuyu_ui::InputQueue`) : survol, clics, molette, touches. En pied, le compteur : ce que l'image
+//! précédente a coûté (quads, lettres, images, verre, appels de dessin, passes de flou, temps
+//! processeur et carte graphique). Les couleurs et les petites aides de dessin communes aux pages
+//! sont dans `ui.rs`.
 
 mod pages;
 mod ui;
@@ -27,10 +32,12 @@ mod ui;
 use std::collections::HashMap;
 
 use yuyu_graphics::layout::style::{column, grow, padding, row, text as text_style};
-use yuyu_graphics::layout::taffy::prelude::{length, AlignItems, JustifyContent, NodeId, Size, Style};
+use yuyu_graphics::layout::taffy::prelude::{length, AlignItems, JustifyContent, Size, Style};
 use yuyu_graphics::{Color, DrawStats, Face, Fill, Glass, Image, Layout, Quad, Rect, RemoteImages, Scene, SceneCache, Shadow, TextCache, TextStyle};
+use yuyu_ui::widgets::tabs;
+use yuyu_ui::{id, Input, Theme, Ui, UiState};
 
-use ui::{pad, push_text, CARD, LINE, MUTED, PANEL, TEXT, VIOLET};
+use ui::{push_text, LINE, MUTED, PANEL, TEXT};
 
 /// Une page de l'écran de tests.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,10 +49,11 @@ pub enum Page {
     Images,
     Glass,
     Scale,
+    Components,
 }
 
 impl Page {
-    pub const ALL: [Page; 7] = [Page::Quads, Page::Shapes, Page::Scene, Page::Text, Page::Images, Page::Glass, Page::Scale];
+    pub const ALL: [Page; 8] = [Page::Quads, Page::Shapes, Page::Scene, Page::Text, Page::Images, Page::Glass, Page::Scale, Page::Components];
 
     pub fn title(self) -> &'static str {
         match self {
@@ -56,6 +64,7 @@ impl Page {
             Page::Images => "Images",
             Page::Glass => "Verre",
             Page::Scale => "Échelle",
+            Page::Components => "Composants",
         }
     }
 
@@ -64,21 +73,19 @@ impl Page {
     }
 }
 
-/// Une touche qui change de page.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Key {
-    Next,
-    Previous,
-}
-
-/// Ce que l'hôte sait de l'image : le moteur et la porte (pour le pied), et ce qu'a coûté l'image
-/// précédente si le GPU l'a dessinée (pour le compteur et la page Échelle).
+/// Ce que l'hôte sait de l'image : le moteur et la porte (pour le pied), ce qu'a coûté l'image
+/// précédente si le GPU l'a dessinée (pour le compteur et la page Échelle), et l'échelle de
+/// l'interface du jeu (pixels de l'écran par pixel d'interface).
 #[derive(Clone, Copy, Debug)]
 pub struct FrameInfo<'a> {
     pub engine: &'a str,
     pub door: &'a str,
     pub stats: Option<DrawStats>,
+    pub gui_scale: f32,
 }
+
+/// L'identifiant de la barre d'onglets.
+const TABS: u64 = id("demo.onglets");
 
 /// L'écran de tests et ce qu'il garde d'une image à l'autre.
 #[derive(Default)]
@@ -98,6 +105,11 @@ pub struct Demo {
     counter_gpu: bool,
     /// Les vues qui ne changent pas (le panneau d'amis de la page Scène).
     views: SceneCache,
+    /// Ce que l'interface garde (survol, clic, focus, état des composants).
+    ui: UiState,
+    theme: Theme,
+    /// Les valeurs de la page Composants.
+    controls: pages::components::Controls,
 }
 
 impl Demo {
@@ -118,19 +130,36 @@ impl Demo {
         self.page = Some(page);
     }
 
-    pub fn key(&mut self, key: Key) {
-        let n = Page::ALL.len();
-        let i = self.page().index();
-        let next = match key {
-            Key::Next => (i + 1) % n,
-            Key::Previous => (i + n - 1) % n,
-        };
-        self.page = Some(Page::ALL[next]);
+    /// L'écran veut-il Échap (une fenêtre, une liste ouverte, un champ, un raccourci à l'écoute) ?
+    /// Sinon Échap est à l'hôte : fermer l'écran.
+    pub fn wants_escape(&self) -> bool {
+        self.ui.wants_escape()
     }
 
-    /// Ajoute l'écran à `scene` (taille de l'interface `size`). `time` en secondes (ce qui bouge).
-    pub fn draw(&mut self, scene: &mut Scene, size: [f32; 2], time: f32, info: &FrameInfo<'_>) {
-        let page = self.page();
+    /// Un composant attend une touche (choix d'un raccourci) : l'hôte doit tout lui laisser.
+    pub fn listening(&self) -> bool {
+        self.ui.listening()
+    }
+
+    /// Un champ de texte a le focus : les touches sont pour lui.
+    pub fn typing(&self) -> bool {
+        self.ui.focus.focused().is_some()
+    }
+
+    /// Ce que Ctrl+C ou Ctrl+X copierait (le texte sélectionné du champ qui a le focus).
+    pub fn selection(&self) -> Option<&str> {
+        self.ui.selection()
+    }
+
+    /// L'écran s'est fermé : oublier le pointeur et ce qui était enfoncé.
+    pub fn reset_input(&mut self) {
+        self.ui.reset_pointer();
+        self.ui.focus.set(None);
+    }
+
+    /// Ajoute l'écran à `scene` (taille de l'interface `size`), avec les entrées de l'image.
+    /// `time` en secondes (ce qui bouge).
+    pub fn draw(&mut self, scene: &mut Scene, size: [f32; 2], time: f32, info: &FrameInfo<'_>, input: Input) {
         // Rafraîchi aussi dès que le moteur change (GPU ↔ repli) : le compteur ne doit pas dire
         // « repli » un quart de seconde de trop.
         let engine_changed = self.counter_gpu != info.stats.is_some();
@@ -138,29 +167,31 @@ impl Demo {
             self.counter = (time, counter_text(info.stats));
             self.counter_gpu = info.stats.is_some();
         }
+        let gs = if info.gui_scale.is_finite() && info.gui_scale > 0.0 { info.gui_scale } else { 2.0 };
+        self.theme.set_viewport(size[0] * gs, size[1] * gs, gs);
+        let theme = self.theme;
+        let mut ui = Ui::begin(scene, &theme, input, &mut self.ui);
+
         let [w, h] = size;
         let pw = (w - 24.0).clamp(10.0, 620.0);
         let ph = (h - 24.0).clamp(10.0, 360.0);
         let footer = format!("Moteur : {} · porte : {}", info.engine, info.door);
+        let titles: Vec<&str> = Page::ALL.iter().map(|p| p.title()).collect();
+        let tab_style = theme.text(yuyu_ui::theme::text::BUTTON, Face::Strong);
+        let tab_w: f32 = tabs::widths(&mut ui, &titles, tab_style).iter().sum::<f32>() + theme.px(yuyu_ui::theme::space::S3) * (titles.len() - 1) as f32;
+        let tab_h = theme.px(24.0);
 
         // Le cadre : en-tête (titre, onglets), contenu, pied (moteur, compteur).
         let texts = &mut self.texts;
         let mut layout = Layout::new();
         let title = layout.text(text_style(), "YuyuFrame — bibliothèque graphique", TextStyle::new(10.0, Face::Display));
-        let mut tabs = Vec::new();
-        for p in Page::ALL {
-            let tab = layout.text(padding(Style::default(), 0.0), p.title(), TextStyle::new(7.5, Face::Strong));
-            let pill = layout.node(Style { padding: pad(6.0, 3.0), ..Style::default() }, &[tab]);
-            tabs.push((p, pill, tab));
-        }
-        let tab_nodes: Vec<NodeId> = tabs.iter().map(|(_, pill, _)| *pill).collect();
-        let tab_row = layout.node(row(3.0), &tab_nodes);
+        let tab_slot = layout.leaf(Style { size: Size { width: length(tab_w), height: length(tab_h) }, flex_shrink: 0.0, ..Style::default() });
         let spacer = layout.leaf(grow(Style::default()));
-        let header = layout.node(row(8.0), &[title, spacer, tab_row]);
+        let header = layout.node(Style { align_items: Some(AlignItems::CENTER), ..row(8.0) }, &[title, spacer, tab_slot]);
         let content = layout.leaf(grow(Style::default()));
         let foot_text = layout.text(text_style(), &footer, TextStyle::new(7.0, Face::Body));
         let foot_spacer = layout.leaf(grow(Style::default()));
-        let hint = layout.text(text_style(), "← → : changer de page", TextStyle::new(7.0, Face::Body));
+        let hint = layout.text(text_style(), "Clic sur un onglet · Tab puis ← → au clavier", TextStyle::new(7.0, Face::Body));
         let foot = layout.node(row(8.0), &[foot_text, foot_spacer, hint]);
         let counter = layout.text(text_style(), &self.counter.1, TextStyle::new(6.5, Face::Body));
         let panel = layout.node(Style { size: Size { width: length(pw), height: length(ph) }, ..padding(column(6.0), 12.0) }, &[header, content, foot, counter]);
@@ -175,41 +206,47 @@ impl Demo {
         );
         layout.compute(root, size, texts);
 
+        let page = self.page.unwrap_or(Page::Quads);
         let panel_rect = layout.rect(panel);
         let shadow = Shadow { offset: [0.0, 8.0], blur: 28.0, spread: 0.0, color: Color::argb(0xB0000000) };
-        if page == Page::Glass {
+        if matches!(page, Page::Glass | Page::Components) {
             // Le panneau lui-même en verre : son ombre d'abord, le verre (opaque à l'intérieur)
             // par-dessus.
-            scene.push(Quad::new(panel_rect, Fill::Solid(Color::TRANSPARENT)).radius(12.0).shadow(shadow));
-            scene.push_glass(Glass::new(panel_rect).radius(12.0).tint(Color::argb(0x8C14121E)).blur(14.0).border(1.0, Color::argb(0x40FFFFFF)));
+            ui.scene.push(Quad::new(panel_rect, Fill::Solid(Color::TRANSPARENT)).radius(12.0).shadow(shadow));
+            ui.scene.push_glass(Glass::new(panel_rect).radius(12.0).tint(Color::argb(0x8C14121E)).blur(14.0).border(1.0, Color::argb(0x40FFFFFF)));
         } else {
-            scene.push(Quad::new(panel_rect, Fill::Solid(PANEL)).radius(12.0).border(1.0, Color::argb(0x40FFFFFF)).shadow(shadow));
+            ui.scene.push(Quad::new(panel_rect, Fill::Solid(PANEL)).radius(12.0).border(1.0, Color::argb(0x40FFFFFF)).shadow(shadow));
         }
-        push_text(scene, &layout, title, texts, TEXT);
-        for (p, pill, tab) in &tabs {
-            let active = *p == page;
-            let fill = if active { Fill::Linear { angle: 0.0, stops: vec![(0.0, VIOLET), (1.0, Color::argb(0xFF6D7CF7))] } } else { Fill::Solid(CARD) };
-            scene.push(Quad::new(layout.rect(*pill), fill).radius(99.0));
-            push_text(scene, &layout, *tab, texts, if active { Color::argb(0xFFFFFFFF) } else { MUTED });
+        // Le panneau arrête la molette et le survol de ce qui serait dessous.
+        ui.block(id("demo.panneau"), panel_rect);
+        push_text(ui.scene, &layout, title, texts, TEXT);
+        let slot = layout.rect(tab_slot);
+        let mut index = page.index();
+        let (tr, _) = tabs::tabs(&mut ui, TABS, [slot.x, slot.y], tab_h, &titles, &mut index);
+        if tr.changed {
+            self.page = Some(Page::ALL[index]);
         }
+        let page = self.page.unwrap_or(Page::Quads);
         let header_rect = layout.rect(header);
-        scene.push(Quad::new(Rect::new(panel_rect.x + 12.0, header_rect.y + header_rect.h + 2.5, panel_rect.w - 24.0, 1.0), Fill::Solid(LINE)));
-        push_text(scene, &layout, foot_text, texts, MUTED);
-        push_text(scene, &layout, hint, texts, MUTED);
-        push_text(scene, &layout, counter, texts, Color::argb(0xFFB7A8F5));
+        ui.scene.push(Quad::new(Rect::new(panel_rect.x + 12.0, header_rect.y + header_rect.h + 2.5, panel_rect.w - 24.0, 1.0), Fill::Solid(LINE)));
+        push_text(ui.scene, &layout, foot_text, texts, MUTED);
+        push_text(ui.scene, &layout, hint, texts, MUTED);
+        push_text(ui.scene, &layout, counter, texts, Color::argb(0xFFB7A8F5));
 
         let area = layout.rect(content);
-        scene.push_clip(area);
+        ui.scene.push_clip(area);
         match page {
-            Page::Quads => pages::quads::draw(scene, area, time),
-            Page::Shapes => pages::shapes::draw(scene, area, time, texts),
-            Page::Scene => pages::scene::draw(scene, area, time, texts, &mut self.views),
-            Page::Text => pages::text::draw(scene, area, time, texts),
-            Page::Images => pages::images::draw(scene, area, time, texts, &self.remote, &mut self.icons, &mut self.grid, info.stats),
-            Page::Glass => pages::glass::draw(scene, area, time, texts, info.stats),
-            Page::Scale => pages::scale::draw(scene, area, size, time, texts, info.stats),
+            Page::Quads => pages::quads::draw(ui.scene, area, time),
+            Page::Shapes => pages::shapes::draw(ui.scene, area, time, texts),
+            Page::Scene => pages::scene::draw(ui.scene, area, time, texts, &mut self.views),
+            Page::Text => pages::text::draw(ui.scene, area, time, texts),
+            Page::Images => pages::images::draw(ui.scene, area, time, texts, &self.remote, &mut self.icons, &mut self.grid, info.stats),
+            Page::Glass => pages::glass::draw(ui.scene, area, time, texts, info.stats),
+            Page::Scale => pages::scale::draw(ui.scene, area, size, time, texts, info.stats),
+            Page::Components => pages::components::draw(&mut ui, area, &mut self.controls),
         }
-        scene.pop_clip();
+        ui.scene.pop_clip();
+        ui.finish();
         texts.end_frame();
         self.views.end_frame();
     }
@@ -234,9 +271,17 @@ mod tests {
 
     use super::*;
     use yuyu_graphics::scene::Primitive;
+    use yuyu_ui::{Button, Event, InputQueue};
 
     fn info() -> FrameInfo<'static> {
-        FrameInfo { engine: "essai", door: "aucune", stats: Some(DrawStats { scale: 2.0, target: [1280, 720], ..DrawStats::default() }) }
+        FrameInfo { engine: "essai", door: "aucune", stats: Some(DrawStats { scale: 2.0, target: [1280, 720], ..DrawStats::default() }), gui_scale: 2.0 }
+    }
+
+    fn frame(demo: &mut Demo, q: &mut InputQueue, size: [f32; 2]) -> Scene {
+        let mut scene = Scene::new(size);
+        let input = q.frame(None, 1.0 / 60.0);
+        demo.draw(&mut scene, size, 1.0, &info(), input);
+        scene
     }
 
     #[test]
@@ -246,8 +291,7 @@ mod tests {
             for page in Page::ALL {
                 let mut demo = Demo::with_remote(remote.clone());
                 demo.set_page(page);
-                let mut scene = Scene::new(size);
-                demo.draw(&mut scene, size, 1.0, &info());
+                let scene = frame(&mut demo, &mut InputQueue::default(), size);
                 assert!(scene.len() > 10, "{page:?}");
                 let texts = scene.items().iter().filter(|i| matches!(i, Primitive::Text(_))).count();
                 assert!(texts >= 4, "{page:?} : {texts} textes");
@@ -274,32 +318,97 @@ mod tests {
         let mut demo = Demo::with_remote(remote);
         let count = |demo: &mut Demo, page: Page, f: fn(&Primitive) -> bool| {
             demo.set_page(page);
-            let mut scene = Scene::new([640.0, 360.0]);
-            demo.draw(&mut scene, [640.0, 360.0], 2.0, &info());
+            let scene = frame(demo, &mut InputQueue::default(), [640.0, 360.0]);
             scene.items().iter().filter(|i| f(i)).count()
         };
         assert!(count(&mut demo, Page::Images, |i| matches!(i, Primitive::Image(_))) > 60, "icônes et grille");
         assert!(count(&mut demo, Page::Glass, |i| matches!(i, Primitive::Glass(_))) >= 5, "panneau, cartes, pilule");
         assert!(count(&mut demo, Page::Scale, |i| matches!(i, Primitive::ClipPush(c) if c.is_rounded())) >= 1, "découpe arrondie");
+        assert!(count(&mut demo, Page::Components, |i| matches!(i, Primitive::Glass(_))) >= 8, "surfaces des composants");
+    }
+
+    /// Un clic sur l'onglet d'une page l'ouvre : le survol vient des zones de l'image d'avant.
+    #[test]
+    fn un_clic_sur_un_onglet_change_de_page() {
+        let mut demo = Demo::new();
+        let mut q = InputQueue::default();
+        let size = [640.0, 360.0];
+        let scene = frame(&mut demo, &mut q, size);
+        // La zone de l'onglet « Texte » (le 4e) : posée par la barre.
+        let tab = scene.hits().iter().find(|h| h.id == yuyu_ui::id_with(TABS, 4)).expect("onglet Texte").rect;
+        let at = [tab.x + tab.w / 2.0, tab.y + tab.h / 2.0];
+        q.push(Event::Pointer(at));
+        frame(&mut demo, &mut q, size);
+        q.push(Event::Press(Button::Primary));
+        frame(&mut demo, &mut q, size);
+        q.push(Event::Release(Button::Primary));
+        frame(&mut demo, &mut q, size);
+        assert_eq!(demo.page(), Page::Text);
+        assert!(!demo.wants_escape(), "rien d'ouvert : Échap ferme l'écran");
+    }
+
+    /// Un clic au milieu de la zone de `id`, comme la souris : survol, appui, relâché.
+    fn click(demo: &mut Demo, q: &mut InputQueue, target: u64) {
+        let size = [640.0, 360.0];
+        let scene = frame(demo, q, size);
+        let r = scene.hits().iter().rev().find(|h| h.id == target).unwrap_or_else(|| panic!("zone {target:x} absente")).rect;
+        q.push(Event::Pointer([r.x + r.w / 2.0, r.y + r.h / 2.0]));
+        frame(demo, q, size);
+        q.push(Event::Press(Button::Primary));
+        frame(demo, q, size);
+        q.push(Event::Release(Button::Primary));
+        frame(demo, q, size);
     }
 
     #[test]
-    fn les_touches_font_le_tour_des_pages() {
+    fn les_composants_repondent_a_la_souris() {
         let mut demo = Demo::new();
-        assert_eq!(demo.page(), Page::Quads);
-        demo.key(Key::Previous);
-        assert_eq!(demo.page(), Page::Scale);
-        demo.key(Key::Next);
-        demo.key(Key::Next);
-        assert_eq!(demo.page(), Page::Shapes);
+        demo.set_page(Page::Components);
+        let mut q = InputQueue::default();
+        // La liste déroulante : ouverte, puis « Deutsch » choisi.
+        let langue = yuyu_ui::id("composants.langue");
+        click(&mut demo, &mut q, langue);
+        assert!(demo.wants_escape(), "une liste ouverte prend Échap");
+        for _ in 0..20 {
+            frame(&mut demo, &mut q, [640.0, 360.0]);
+        }
+        click(&mut demo, &mut q, yuyu_ui::id_with(langue, 103));
+        for _ in 0..30 {
+            frame(&mut demo, &mut q, [640.0, 360.0]);
+        }
+        assert_eq!(demo.controls.language, 3);
+        assert!(!demo.wants_escape(), "la liste s'est refermée");
+        // La fenêtre : ouverte, le clic à côté ne la ferme pas, « Supprimer » la ferme.
+        click(&mut demo, &mut q, yuyu_ui::id("composants.ouvrir"));
+        for _ in 0..20 {
+            frame(&mut demo, &mut q, [640.0, 360.0]);
+        }
+        assert!(demo.wants_escape());
+        let dialog = yuyu_ui::id("composants.fenêtre");
+        click(&mut demo, &mut q, yuyu_ui::id_with(dialog, 11));
+        for _ in 0..30 {
+            frame(&mut demo, &mut q, [640.0, 360.0]);
+        }
+        assert_eq!(demo.controls.last, "Fenêtre : « Supprimer »");
+        // L'interrupteur.
+        let hud = demo.controls.hud;
+        click(&mut demo, &mut q, yuyu_ui::id("composants.hud"));
+        assert_eq!(demo.controls.hud, !hud);
+        // Le champ : un clic, du texte, Entrée.
+        click(&mut demo, &mut q, yuyu_ui::id("composants.pseudo"));
+        q.push(Event::Text("Yuyu".into()));
+        q.push(Event::Key("key.keyboard.enter".into()));
+        frame(&mut demo, &mut q, [640.0, 360.0]);
+        assert_eq!(demo.controls.name, "Yuyu");
+        assert_eq!(demo.controls.last, "Pseudo validé : Yuyu");
+        assert!(demo.typing() && demo.wants_escape(), "Échap rend d'abord le focus");
     }
 
     #[test]
     fn la_liste_passe_au_dessus_du_texte_du_panneau() {
         let mut demo = Demo::new();
         demo.set_page(Page::Scene);
-        let mut scene = Scene::new([640.0, 360.0]);
-        demo.draw(&mut scene, [640.0, 360.0], 0.0, &info());
+        let scene = frame(&mut demo, &mut InputQueue::default(), [640.0, 360.0]);
         // Le fond de la liste vient après le texte des statuts du panneau.
         let items = scene.items();
         let status = items.iter().position(|i| matches!(i, Primitive::Text(t) if t.layout.lines.iter().any(|l| l.text.contains("Dans le menu")))).unwrap();
