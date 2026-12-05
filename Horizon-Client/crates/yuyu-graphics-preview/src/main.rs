@@ -24,7 +24,7 @@ use yuyu_graphics_demo::{Demo, FrameInfo, Page};
 use yuyu_graphics::{Color, DoorCaps, Face, Fill, Layer, Quad, Rect, Scene, TextCache, TextStyle};
 
 fn main() {
-    // `--png <fichier> [repli] [quads|scene|texte|images|verre|echelle]` : une image dessinée hors
+    // `--png <fichier> [repli] [avance] [quads|scene|texte|images|verre|echelle]` : une image dessinée hors
     // écran, sans fenêtre (pour vérifier le rendu sans rien afficher).
     let args: Vec<String> = std::env::args().collect();
     if let Some(at) = args.iter().position(|a| a == "--png") {
@@ -32,7 +32,8 @@ fn main() {
         let use_fallback = args.iter().any(|a| a == "repli");
         let names = [("scene", Page::Scene), ("texte", Page::Text), ("images", Page::Images), ("verre", Page::Glass), ("echelle", Page::Scale)];
         let page = names.iter().find(|(name, _)| args.iter().any(|a| a == name)).map_or(Page::Quads, |(_, page)| *page);
-        pollster::block_on(snapshot(std::path::Path::new(path), use_fallback, page));
+        let advance = args.iter().any(|a| a == "avance");
+        pollster::block_on(snapshot(std::path::Path::new(path), use_fallback, page, advance));
         return;
     }
     let event_loop = EventLoop::new().expect("boucle d'événements");
@@ -69,9 +70,26 @@ fn compose(demo: &mut Demo, gui: [f32; 2], time: f32, use_fallback: bool, stats:
     flat.scene
 }
 
+/// Le cache de pipelines de la carte (Vulkan seulement), gardé d'un lancement à l'autre dans le
+/// dossier temporaire : comme le client le garde dans le dossier de l'instance.
+fn pipeline_cache_path() -> std::path::PathBuf {
+    std::env::temp_dir().join("yuyu-graphics-preview.pipelines")
+}
+
+fn load_pipeline_cache() -> Option<Vec<u8>> {
+    std::fs::read(pipeline_cache_path()).ok()
+}
+
+fn save_pipeline_cache(renderer: &GpuRenderer) {
+    if let Some(data) = renderer.pipeline_cache_data() {
+        let _ = std::fs::write(pipeline_cache_path(), data);
+    }
+}
+
 /// Le device, avec l'horodatage si la carte le permet (pour le temps GPU du compteur).
 async fn device(adapter: &wgpu::Adapter) -> (wgpu::Device, wgpu::Queue) {
-    let descriptor = wgpu::DeviceDescriptor { required_features: adapter.features() & wgpu::Features::TIMESTAMP_QUERY, ..Default::default() };
+    let wanted = wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::PIPELINE_CACHE;
+    let descriptor = wgpu::DeviceDescriptor { required_features: adapter.features() & wanted, ..Default::default() };
     adapter.request_device(&descriptor).await.expect("device")
 }
 
@@ -108,7 +126,10 @@ impl Gpu {
             config.usage |= wgpu::TextureUsages::COPY_SRC;
         }
         surface.configure(&device, &config);
-        let renderer = GpuRenderer::new(&device);
+        // Comme une porte qui connaît le format avant d'avoir à dessiner : tout est prêt d'avance.
+        let mut renderer = GpuRenderer::with_pipeline_cache(&device, load_pipeline_cache().as_deref());
+        renderer.prepare(&device, config.format.remove_srgb_suffix());
+        save_pipeline_cache(&renderer);
         let world = GpuRenderer::new(&device);
         Self { window, surface, device, queue, config, world, renderer }
     }
@@ -204,7 +225,7 @@ fn world(gui: [f32; 2], time: f32) -> Scene {
 ///
 /// Plusieurs images sont dessinées avant celle qui est gardée : le compteur montre alors ce
 /// qu'a coûté la précédente (temps GPU compris), et les images distantes ont le temps d'arriver.
-async fn snapshot(path: &std::path::Path, use_fallback: bool, page: Page) {
+async fn snapshot(path: &std::path::Path, use_fallback: bool, page: Page, advance: bool) {
     let instance = wgpu::Instance::default();
     let adapter = instance.request_adapter(&Default::default()).await.expect("carte graphique");
     let (device, queue) = device(&adapter).await;
@@ -226,8 +247,18 @@ async fn snapshot(path: &std::path::Path, use_fallback: bool, page: Page) {
     let mut demo = Demo::new();
     demo.set_page(page);
     let mut world_renderer = GpuRenderer::new(&device);
-    let mut renderer = GpuRenderer::new(&device);
+    let mut renderer = GpuRenderer::with_pipeline_cache(&device, load_pipeline_cache().as_deref());
+    // `avance` : les pipelines préparés avant la première image, comme une porte qui connaît le
+    // format à l'avance ; le temps de la préparation est donné à part.
+    let mut prepare_ms = None;
+    if advance {
+        let started = Instant::now();
+        renderer.prepare(&device, format);
+        prepare_ms = Some(started.elapsed().as_secs_f32() * 1000.0);
+    }
     let mut stats = None;
+    // Ce qu'a coûté la toute première image (pipelines, premières lettres) : l'à-coup à l'ouverture.
+    let mut first_ms = 0.0;
     // Jusqu'à 8 secondes pour les images distantes de la page Images.
     let frames = if page == Page::Images { 80 } else { 6 };
     let mut encoder = device.create_command_encoder(&Default::default());
@@ -237,6 +268,9 @@ async fn snapshot(path: &std::path::Path, use_fallback: bool, page: Page) {
         let time = if page == Page::Images { 1.0 + frame as f32 * 0.5 } else { 1.0 };
         let scene = compose(&mut demo, gui, time, use_fallback, stats);
         let drawn = paint_frame(&device, &queue, &mut encoder, &view, format, size, Some(&texture), &mut world_renderer, &mut renderer, &world(gui, 1.0), &scene);
+        if frame == 0 {
+            first_ms = drawn.cpu_ms;
+        }
         stats = (!use_fallback).then_some(drawn);
         if frame + 1 == frames {
             break;
@@ -266,7 +300,7 @@ async fn snapshot(path: &std::path::Path, use_fallback: bool, page: Page) {
     let pixels = buffer.slice(..).get_mapped_range().expect("tampon relu").to_vec();
     std::fs::write(path, png(size[0], size[1], &pixels)).expect("écriture du PNG");
     println!(
-        "{} : {} quads, {} lettres, {} images, {} verres, {} appel(s) de dessin, {} passes de flou, CPU {:.2} ms, GPU {}",
+        "{} : {} quads, {} lettres, {} images, {} verres, {} appel(s) de dessin, {} passes de flou, CPU {:.2} ms (première image {first_ms:.2} ms), GPU {}",
         path.display(),
         stats.quads,
         stats.glyphs,
@@ -277,6 +311,10 @@ async fn snapshot(path: &std::path::Path, use_fallback: bool, page: Page) {
         stats.cpu_ms,
         stats.gpu_ms.map_or("—".to_string(), |v| format!("{v:.3} ms"))
     );
+    if let Some(ms) = prepare_ms {
+        println!("  préparation à l'avance : {ms:.2} ms (cache de pipelines : {})", if renderer.pipeline_cache_data().is_some() { "oui" } else { "non, la carte n'en a pas" });
+    }
+    save_pipeline_cache(&renderer);
 }
 
 /// Un PNG RGBA 8 bits, sans compression (blocs « stored » de deflate) : assez pour un aperçu.

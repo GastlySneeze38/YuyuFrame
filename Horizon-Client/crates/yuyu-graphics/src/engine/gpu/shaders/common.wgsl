@@ -4,8 +4,9 @@
 // Conventions : les couleurs arrivent en sRGB, alpha non prémultiplié ; la sortie est
 // prémultipliée, convertie en linéaire seulement si la cible est une vue sRGB. Chaque instance
 // porte sa découpe en pixels de la cible (`clip` : x0, y0, x1, y1 ; `clip_radii` : un rayon par
-// coin) : le rectangle est déjà fait par le rectangle de découpe du GPU, les coins arrondis le
-// sont ici, par la même distance que les quads.
+// coin) : le rectangle est fait par chaque vertex shader (`clamp_to_clip`, le même effet qu'un
+// rectangle de découpe du GPU, ce qui laisse des découpes différentes dans un même appel), les
+// coins arrondis le sont ici, par la même distance que les quads.
 
 struct Globals {
     // largeur, hauteur de la cible en pixels, cible sRGB (1) ou non (0), échelle interface → pixels
@@ -21,6 +22,12 @@ fn corner(vertex: u32) -> vec2<f32> {
         vec2<f32>(0.0, 1.0), vec2<f32>(1.0, 0.0), vec2<f32>(1.0, 1.0),
     );
     return corners[vertex];
+}
+
+// Un sommet (pixels de la cible) ramené dans le rectangle de la découpe, arrondi aux pixels entiers
+// vers l'extérieur : exactement les pixels qu'aurait gardés un rectangle de découpe du GPU.
+fn clamp_to_clip(px: vec2<f32>, clip: vec4<f32>) -> vec2<f32> {
+    return clamp(px, floor(clip.xy), max(ceil(clip.zw), floor(clip.xy)));
 }
 
 // Un point en pixels de la cible → coordonnées du GPU.

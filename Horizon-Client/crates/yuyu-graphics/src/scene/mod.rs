@@ -6,9 +6,15 @@
 //! moteur en déduit son échelle. Les primitives sont dessinées dans l'ordre où elles ont été
 //! poussées : c'est l'ordre des calques.
 //!
+//! Le moteur GPU ne dessine pas forcément dans cet ordre-là : il range ensemble ce qui ne se
+//! chevauche pas (bibliotheque-graphique.md § Le regroupement des dessins), et le résultat est le
+//! même. Seuls les **calques** ([`Scene::push_layer`]) ont une règle à eux.
+//!
 //! Une primitive par fichier ([`primitive`] en tient la liste). C'est ici que viendront les formes
-//! libres, les calques (opacité de groupe, transformation) et l'ordre calculé par chevauchement.
+//! libres et ce que les calques pourront porter (opacité de groupe, transformation). Le cache des
+//! vues qui ne changent pas est dans [`cache`].
 
+mod cache;
 mod clip;
 mod glass;
 mod image;
@@ -16,6 +22,7 @@ mod primitive;
 mod quad;
 mod text;
 
+pub use cache::SceneCache;
 pub use clip::Clip;
 pub use glass::Glass;
 pub use image::ImageQuad;
@@ -99,6 +106,25 @@ impl Scene {
 
     pub fn pop_clip(&mut self) {
         self.items.push(Primitive::ClipPop);
+    }
+
+    /// Ouvre un calque, jusqu'au [`Scene::pop_layer`] correspondant : une ligne de liste, une
+    /// carte, une bulle, un menu. Le moteur GPU le place d'un bloc au-dessus de ce qu'il recouvre
+    /// et le dessine en peu d'appels, quel que soit le nombre de ses éléments.
+    ///
+    /// **La règle d'un calque** : à l'intérieur, le verre passe en dessous, puis les quads, puis
+    /// les images, et le texte au-dessus de tout ; deux éléments de même sorte gardent l'ordre où
+    /// ils ont été poussés. C'est l'ordre naturel d'un élément d'interface (son fond, son icône, son
+    /// libellé). Ce qui doit passer par-dessus le texte d'un calque (un surlignage posé sur un
+    /// libellé) se pousse après le calque. Le moteur de repli dessine dans l'ordre poussé : un
+    /// calque qui suit la règle se dessine pareil des deux côtés. Les calques imbriqués ne font
+    /// qu'un avec celui qui les contient.
+    pub fn push_layer(&mut self) {
+        self.items.push(Primitive::LayerPush);
+    }
+
+    pub fn pop_layer(&mut self) {
+        self.items.push(Primitive::LayerPop);
     }
 
     /// Ajoute par-dessus les primitives d'une autre scène (de même taille d'interface).

@@ -7,28 +7,33 @@
 //!
 //! Ce fichier ne fait que l'enchaînement d'une image ; le reste a sa place :
 //!
-//! - `prepare.rs` : la scène parcourue dans l'ordre et encodée en instances ;
-//! - `batch.rs` : les **séries** de même sorte (quads, lettres, images, verre) et de même découpe,
-//!   chacune un seul appel de dessin instancié (bibliotheque-graphique.md § Le regroupement des
-//!   dessins, le modèle de GPUI). Une liste par-dessus un panneau passe par-dessus son texte aussi ;
+//! - `prepare.rs` : la scène parcourue et encodée en instances, ce qui est hors de vue écarté ;
+//! - `order.rs` : le numéro d'ordre de chaque élément, calculé par chevauchement (GPUI) ;
+//! - `batch.rs` : les instances rangées par numéro, et les **séries** de même sorte, chacune un
+//!   seul appel de dessin instancié (bibliotheque-graphique.md § Le regroupement des dessins) ;
+//! - `upload.rs` : le tampon unique de l'image, envoyé en une fois ;
 //! - `kinds/` : une sorte par dossier, l'encodage de son instance et son shader côte à côte, plus
 //!   le pipeline instancié commun ;
-//! - `atlas/` : les lettres et les images, envoyées une fois par leur seule zone ;
+//! - `atlas/` : les lettres et les images, dans un atlas en pages commun ;
 //! - `effects/` : le flou partagé du verre, avant la passe de l'interface ;
 //! - `timing.rs` : le temps GPU, par horodatage ;
-//! - `shaders/` : le WGSL commun (découpe arrondie, conversions).
+//! - `shaders/` : le WGSL commun (découpe, conversions).
 //!
-//! Règles de performance (bibliotheque-graphique.md § Les règles de performance) : un pipeline par
-//! sorte et par format de cible, créé une fois ; des tampons d'instances gardés d'une image à
-//! l'autre et seulement agrandis (par deux) ; un envoi par tampon et par image ; une seule passe
-//! pour l'interface ; rien quand la scène est vide.
+//! Règles de performance (bibliotheque-graphique.md § Les règles de performance) : tous les
+//! pipelines préparés d'un coup, une fois par format ([`GpuRenderer::prepare`]), avec le cache de
+//! pipelines du GPU quand il en a un ; un seul tampon, agrandi par deux, envoyé une fois par image ;
+//! une seule passe pour l'interface ; rien quand la scène est vide.
 
 mod atlas;
 mod batch;
+#[cfg(all(test, feature = "own-wgpu"))]
+mod checks;
 mod effects;
 mod kinds;
+mod order;
 mod prepare;
 mod timing;
+mod upload;
 
 /// Le wgpu avec lequel dessiner : celui du jeu sur PC (branché par le launcher), sinon celui de la
 /// fonctionnalité `own-wgpu`. Une porte nomme ses types par ce chemin, pour être sûre de parler du
@@ -41,14 +46,18 @@ use std::time::Instant;
 
 use super::door::DoorCaps;
 use crate::scene::Scene;
-use atlas::glyphs::Atlas;
+use atlas::glyphs::GlyphAtlas;
 use atlas::images::ImageAtlas;
 use batch::{Batch, Kind};
 use effects::blur::{self, Blur};
-use kinds::instanced::{self, floats_to_bytes, Instanced, Texture};
+use kinds::instanced::{self, Instanced, Texture};
 use kinds::shader;
-use prepare::{Encoded, Full};
+use order::Orders;
 use timing::Timer;
+use upload::Upload;
+
+/// Les `f32` d'une instance de chaque sorte, dans l'ordre de [`Kind::ALL`].
+const FLOATS: [usize; 4] = [kinds::glass::FLOATS, kinds::quad::FLOATS, kinds::image::FLOATS, kinds::glyph::FLOATS];
 
 /// Ce qu'une porte donne à la bibliothèque pour dessiner une image.
 pub struct GpuFrame<'a> {
@@ -69,57 +78,100 @@ pub struct GpuFrame<'a> {
     pub backdrop: Option<&'a wgpu::Texture>,
 }
 
-/// Le moteur GPU : ses pipelines, ses tampons et ses atlas, gardés d'une image à l'autre.
+/// Le moteur GPU : ses pipelines, son tampon et ses atlas, gardés d'une image à l'autre.
 pub struct GpuRenderer {
-    globals: wgpu::Buffer,
-    quads: Instanced,
-    glyphs: Instanced,
-    images: Instanced,
-    glass: Instanced,
-    atlas: Atlas,
+    /// Un pipeline par sorte, dans l'ordre de [`Kind::ALL`].
+    pipes: [Instanced; 4],
+    glyph_atlas: GlyphAtlas,
     image_atlas: ImageAtlas,
     sampler: wgpu::Sampler,
     blur: Blur,
-    /// La génération de la chaîne de flou que lie le groupe du verre.
-    glass_generation: u64,
+    upload: Upload,
+    /// Les générations que lient les groupes : tampon, lettres, images, flou.
+    bound: [u64; 4],
+    cache: Option<wgpu::PipelineCache>,
+    /// Les formats de cible pour lesquels tous les pipelines sont prêts.
+    prepared: Vec<wgpu::TextureFormat>,
     timer: Option<Timer>,
     timer_tried: bool,
-    /// Préparés une fois, réutilisés : aucune allocation par image en régime normal.
-    quad_staging: Vec<f32>,
-    glyph_staging: Vec<f32>,
-    image_staging: Vec<f32>,
-    glass_staging: Vec<f32>,
+    /// Préparés une fois, réutilisés : aucune allocation par image en régime normal. Par sorte
+    /// (indexés par [`Kind::index`]) : les instances dans l'ordre de la scène, leurs numéros,
+    /// l'ordre où les écrire, et leurs numéros une fois rangés.
+    staging: [Vec<f32>; 4],
+    orders: [Vec<u32>; 4],
+    perms: [Vec<u32>; 4],
+    sorted: [Vec<u32>; 4],
     batches: Vec<Batch>,
+    grid: Orders,
 }
 
 impl GpuRenderer {
     pub fn new(device: &wgpu::Device) -> Self {
-        let globals = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("yuyu-graphics globals"),
-            size: 16,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
+        Self::with_pipeline_cache(device, None)
+    }
+
+    /// Avec le cache de pipelines du GPU, si le `device` l'a (`Features::PIPELINE_CACHE`, Vulkan) :
+    /// `data` est ce qu'a rendu [`GpuRenderer::pipeline_cache_data`] à une partie précédente, sur
+    /// la même machine. Les pipelines se préparent alors bien plus vite au premier dessin.
+    /// Des données venues d'une autre carte, d'un autre pilote ou d'une autre version de wgpu sont
+    /// reconnues et ignorées (le cache repart vide).
+    pub fn with_pipeline_cache(device: &wgpu::Device, data: Option<&[u8]>) -> Self {
+        let cache = device.features().contains(wgpu::Features::PIPELINE_CACHE).then(|| {
+            // SAFETY : `data` ne vient que de `pipeline_cache_data` (gardé sur le disque par
+            // l'hôte) ; wgpu vérifie son en-tête (carte, pilote, version) et, avec `fallback`,
+            // repart d'un cache vide s'il ne convient pas.
+            unsafe { device.create_pipeline_cache(&wgpu::PipelineCacheDescriptor { label: Some("yuyu-graphics"), data, fallback: true }) }
         });
         let sampler = instanced::linear_sampler(device);
+        let pipe = |label, source, texture| Instanced::new(device, label, shader(source), texture);
         Self {
-            globals,
-            quads: Instanced::new(device, "yuyu-graphics quads", shader(kinds::quad::SHADER), kinds::quad::FLOATS, Texture::None),
-            glyphs: Instanced::new(device, "yuyu-graphics glyphs", shader(kinds::glyph::SHADER), kinds::glyph::FLOATS, Texture::Exact),
-            images: Instanced::new(device, "yuyu-graphics images", shader(kinds::image::SHADER), kinds::image::FLOATS, Texture::Filtered),
-            glass: Instanced::new(device, "yuyu-graphics verre", shader(kinds::glass::SHADER), kinds::glass::FLOATS, Texture::Filtered),
-            atlas: Atlas::new(device),
+            pipes: [
+                pipe("yuyu-graphics verre", kinds::glass::SHADER, Texture::Filtered),
+                pipe("yuyu-graphics quads", kinds::quad::SHADER, Texture::None),
+                pipe("yuyu-graphics images", kinds::image::SHADER, Texture::AtlasFiltered),
+                pipe("yuyu-graphics glyphs", kinds::glyph::SHADER, Texture::AtlasExact),
+            ],
+            glyph_atlas: GlyphAtlas::new(device),
             image_atlas: ImageAtlas::new(device),
             blur: Blur::new(device, sampler.clone()),
             sampler,
-            glass_generation: u64::MAX,
+            upload: Upload::new(device, FLOATS.map(|f| f as u64 * 4)),
+            bound: [u64::MAX; 4],
+            cache,
+            prepared: Vec::new(),
             timer: None,
             timer_tried: false,
-            quad_staging: Vec::new(),
-            glyph_staging: Vec::new(),
-            image_staging: Vec::new(),
-            glass_staging: Vec::new(),
+            staging: Default::default(),
+            orders: Default::default(),
+            perms: Default::default(),
+            sorted: Default::default(),
             batches: Vec::new(),
+            grid: Orders::default(),
         }
+    }
+
+    /// Prépare d'un coup tous les pipelines (interface et flou) pour une cible de ce format : la
+    /// première image qui en a besoin ne les crée plus un par un. Une porte l'appelle dès qu'elle
+    /// connaît le format, avant d'avoir quoi que ce soit à dessiner si elle le peut ; [`draw`]
+    /// l'appelle de toute façon. Les polices sont chargées au passage.
+    ///
+    /// [`draw`]: GpuRenderer::draw
+    pub fn prepare(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) {
+        if self.prepared.contains(&format) {
+            return;
+        }
+        for pipe in &mut self.pipes {
+            pipe.pipeline(device, format, self.cache.as_ref());
+        }
+        self.blur.pipelines(device, format, self.cache.as_ref());
+        crate::text::warm_up();
+        self.prepared.push(format);
+    }
+
+    /// Ce que le cache de pipelines a appris, à garder sur le disque pour la partie suivante
+    /// ([`GpuRenderer::with_pipeline_cache`]). `None` sans cache.
+    pub fn pipeline_cache_data(&self) -> Option<Vec<u8>> {
+        self.cache.as_ref().and_then(|c| c.get_data())
     }
 
     /// Dessine la scène dans l'image que donne la porte.
@@ -131,6 +183,7 @@ impl GpuRenderer {
         // Échelle interface → pixels : la scène a été remplie en pixels d'interface.
         let gui = scene.size();
         let scale = if gui[0] > 0.0 { frame.size[0] as f32 / gui[0] } else { 1.0 };
+        self.prepare(frame.device, frame.format);
         if self.timer.is_none() && !self.timer_tried {
             self.timer_tried = true;
             self.timer = Timer::new(frame.device, frame.queue);
@@ -138,68 +191,55 @@ impl GpuRenderer {
         let timing = self.timer.as_mut().is_some_and(Timer::begin);
         let backdrop = frame.backdrop.filter(|b| frame.caps.backdrop && Blur::accepts(b, frame.format, frame.size));
 
-        // Un atlas plein est agrandi (ou vidé) et la scène reprise : ce qui est déjà placé dans
-        // cette image pointerait sinon vers des places réattribuées. En dernier recours, les images
-        // qui ne tiennent pas sont dessinées de leur couleur moyenne.
+        // Les instances dans l'ordre de la scène, puis rangées par numéro, puis les séries.
+        self.glyph_atlas.begin_frame();
         self.image_atlas.begin_frame();
-        let mut degrade = false;
-        let mut encoded = Encoded::default();
-        for _ in 0..4 {
-            match self.encode(frame.queue, scene, scale, frame.size, backdrop.is_some(), degrade) {
-                Ok(done) => {
-                    encoded = done;
-                    break;
-                }
-                Err(Full::Glyphs) => {
-                    if self.atlas.grow_or_clear(frame.device) {
-                        self.glyphs.group = None;
-                    }
-                }
-                Err(Full::Images) => {
-                    if self.image_atlas.grow(frame.device) {
-                        self.images.group = None;
-                    } else {
-                        degrade = true;
-                    }
-                }
-            }
+        let encoded = self.encode(frame.device, frame.queue, scene, scale, frame.size, backdrop.is_some());
+        for k in 0..4 {
+            batch::sort(&self.orders[k], &mut self.perms[k], &mut self.sorted[k]);
         }
+        batch::batches([&self.sorted[0], &self.sorted[1], &self.sorted[2], &self.sorted[3]], &mut self.batches);
+        let counts: [usize; 4] = std::array::from_fn(|k| self.orders[k].len());
 
-        let quad_count = (self.quad_staging.len() / kinds::quad::FLOATS) as u64;
-        let glyph_count = (self.glyph_staging.len() / kinds::glyph::FLOATS) as u64;
-        let image_count = (self.image_staging.len() / kinds::image::FLOATS) as u64;
-        let glass_count = (self.glass_staging.len() / kinds::glass::FLOATS) as u64;
+        // Un seul envoi : les globales et toutes les instances.
+        self.upload.reserve(frame.device, std::array::from_fn(|k| (counts[k] * FLOATS[k] * 4) as u64));
         let srgb = if frame.format.is_srgb() { 1.0 } else { 0.0 };
         let globals = [frame.size[0] as f32, frame.size[1] as f32, srgb, scale];
-        frame.queue.write_buffer(&self.globals, 0, &floats_to_bytes(&globals));
-        for (pipe, staging, count) in [
-            (&mut self.quads, &self.quad_staging, quad_count),
-            (&mut self.glyphs, &self.glyph_staging, glyph_count),
-            (&mut self.images, &self.image_staging, image_count),
-            (&mut self.glass, &self.glass_staging, glass_count),
-        ] {
-            pipe.reserve(frame.device, count);
-            if count > 0 {
-                frame.queue.write_buffer(&pipe.instances, 0, &floats_to_bytes(staging));
-            }
-            pipe.pipeline(frame.device, frame.format);
-        }
-        self.quads.bind(frame.device, &self.globals, None, None);
-        self.glyphs.bind(frame.device, &self.globals, Some(self.atlas.view()), None);
-        self.images.bind(frame.device, &self.globals, Some(self.image_atlas.view()), Some(&self.sampler));
+        let sections = std::array::from_fn(|k| (self.staging[k].as_slice(), self.perms[k].as_slice(), FLOATS[k]));
+        let offsets = self.upload.write(frame.queue, globals, sections);
 
-        // Le flou partagé du verre, avant la passe de l'interface.
+        // Les groupes, refaits seulement quand ce qu'ils lient a changé.
+        let generations = [self.upload.generation, self.glyph_atlas.generation(), self.image_atlas.generation(), u64::MAX];
+        if generations[0] != self.bound[0] {
+            for pipe in &mut self.pipes {
+                pipe.group = None;
+            }
+        }
+        if generations[1] != self.bound[1] {
+            self.pipes[Kind::Glyphs.index()].group = None;
+        }
+        if generations[2] != self.bound[2] {
+            self.pipes[Kind::Images.index()].group = None;
+        }
+        self.bound[..3].copy_from_slice(&generations[..3]);
+        let [_, quads, images, glyphs] = &mut self.pipes;
+        quads.bind(frame.device, self.upload.globals(), self.upload.window(Kind::Quads), None, None);
+        glyphs.bind(frame.device, self.upload.globals(), self.upload.window(Kind::Glyphs), Some(self.glyph_atlas.view()), None);
+        images.bind(frame.device, self.upload.globals(), self.upload.window(Kind::Images), Some(self.image_atlas.view()), Some(&self.sampler));
+
+        // Le flou partagé du verre, avant la passe de l'interface, limité aux panneaux.
         let mut blur_passes = 0;
+        let glass_count = counts[Kind::Glass.index()];
         if let (Some(backdrop), true) = (backdrop, glass_count > 0) {
             let levels = blur::levels_for(encoded.max_blur);
             let stamp = if timing { self.timer.as_ref().and_then(|t| t.writes(true, false)) } else { None };
-            blur_passes = self.blur.run(frame.device, frame.encoder, backdrop, frame.format, frame.size, levels, stamp);
-            if self.blur.generation != self.glass_generation {
-                self.glass.group = None;
-                self.glass_generation = self.blur.generation;
+            blur_passes = self.blur.run(frame.device, frame.encoder, backdrop, frame.format, frame.size, levels, encoded.glass_region, stamp);
+            if self.blur.generation != self.bound[3] {
+                self.pipes[Kind::Glass.index()].group = None;
+                self.bound[3] = self.blur.generation;
             }
             if let Some(view) = self.blur.result() {
-                self.glass.bind(frame.device, &self.globals, Some(view), Some(&self.sampler));
+                self.pipes[Kind::Glass.index()].bind(frame.device, self.upload.globals(), self.upload.window(Kind::Glass), Some(view), Some(&self.sampler));
             }
         }
 
@@ -219,23 +259,16 @@ impl GpuRenderer {
         let mut draw_calls = 0;
         let mut current: Option<Kind> = None;
         for batch in &self.batches {
-            if batch.end <= batch.start || batch.scissor[2] == 0 || batch.scissor[3] == 0 {
+            if batch.end <= batch.start {
                 continue;
             }
-            let pipe = match batch.kind {
-                Kind::Quads => &self.quads,
-                Kind::Glyphs => &self.glyphs,
-                Kind::Images => &self.images,
-                Kind::Glass => &self.glass,
-            };
+            let pipe = &self.pipes[batch.kind.index()];
             let Some(group) = pipe.group.as_ref() else { continue };
             if current != Some(batch.kind) {
                 pass.set_pipeline(pipe.get(frame.format));
-                pass.set_bind_group(0, group, &[]);
+                pass.set_bind_group(0, group, &[offsets[batch.kind.index()]]);
                 current = Some(batch.kind);
             }
-            let [x, y, w, h] = batch.scissor;
-            pass.set_scissor_rect(x, y, w, h);
             pass.draw(0..6, batch.start..batch.end);
             draw_calls += 1;
         }
@@ -244,18 +277,18 @@ impl GpuRenderer {
             timer.finish(frame.encoder);
         }
         DrawStats {
-            quads: quad_count as usize,
-            glyphs: glyph_count as usize,
-            images: image_count as usize,
+            quads: counts[Kind::Quads.index()],
+            glyphs: counts[Kind::Glyphs.index()],
+            images: counts[Kind::Images.index()],
             glass: encoded.glass,
             draw_calls,
             blur_passes,
             cpu_ms: started.elapsed().as_secs_f32() * 1000.0,
             gpu_ms: self.timer.as_ref().and_then(|t| t.last_ms),
             backdrop: backdrop.is_some(),
-            glyph_atlas: self.atlas.size(),
-            image_atlas: self.image_atlas.size(),
-            image_evictions: self.image_atlas.evictions,
+            glyph_pages: self.glyph_atlas.pages(),
+            image_pages: self.image_atlas.pages(),
+            image_evictions: self.image_atlas.evictions(),
             target: frame.size,
             scale,
         }

@@ -3312,11 +3312,14 @@ dependencies = [
 name = "yuyu-graphics"
 version = "0.1.0"
 dependencies = [
+ "bytemuck",
  "cosmic-text",
  "etagere",
  "image-webp",
  "png",
+ "pollster",
  "resvg",
+ "swash",
  "taffy",
  "ureq",
  "wgpu",

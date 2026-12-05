@@ -31,8 +31,14 @@ resvg = { version = "0.50", default-features = false }
 # Le texte : mise en forme (retour à la ligne, polices de secours, bidirectionnel) et rendu des
 # lettres par swash. Sans les polices du système : seules les nôtres, embarquées (fonts/).
 cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash"] }
+# Le rendu des lettres, déjà compilé pour cosmic-text (mêmes fonctionnalités) : nommé ici pour
+# rendre les lettres manquantes d'une image sur plusieurs fils (`text/raster.rs`).
+swash = { version = "0.2.6", default-features = false, features = ["std", "render", "scale"] }
 # L'atlas des lettres (rangement par étagères, comme glyphon).
 etagere = "0.3"
+# Les instances (`f32`) vues comme des octets pour l'envoi, sans les convertir une à une ; déjà
+# compilé pour les dépendances du texte.
+bytemuck = "1"
 # La mise en page (flexbox, grille) : la version de content-core, dont le code de mise en page
 # rejoindra cette bibliothèque (feuille-de-route.md, phase 3).
 taffy = "0.14.0"
@@ -43,6 +49,10 @@ taffy = "0.14.0"
 # compilé : il reste le moteur de repli.
 [package.metadata.yuyuframe]
 game-crates = ["wgpu", "ureq", "png", "zune-jpeg", "image-webp"]
+
+[dev-dependencies]
+# Les vérifications sur une vraie carte graphique (`engine/gpu/checks.rs`, ignorées par défaut).
+pollster = "0.4"
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(game_crate, values("wgpu", "ureq", "png", "zune_jpeg", "image_webp"))'] }

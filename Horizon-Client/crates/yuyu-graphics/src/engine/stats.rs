@@ -21,9 +21,9 @@ pub struct DrawStats {
     pub gpu_ms: Option<f32>,
     /// Le fond (l'image du jeu derrière l'interface) a pu être lu pour le verre.
     pub backdrop: bool,
-    /// Côté des atlas, en texels : lettres, images.
-    pub glyph_atlas: u32,
-    pub image_atlas: u32,
+    /// Pages des atlas : lettres (1024 texels de côté), images (1026).
+    pub glyph_pages: u32,
+    pub image_pages: u32,
     /// Images sorties de l'atlas pour faire de la place, depuis le début.
     pub image_evictions: u64,
     /// Taille de la cible en pixels, et pixels par pixel d'interface.

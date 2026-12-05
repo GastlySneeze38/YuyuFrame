@@ -6,15 +6,16 @@
 
 struct Img {
     rect: vec4<f32>,       // pixels d'interface
-    uv: vec4<f32>,         // coin et taille de l'image dans l'atlas, en texels
+    uv: vec4<f32>,         // coin et taille de l'image dans sa page, en texels
     tint: vec4<f32>,
     radii: vec4<f32>,
+    extra: vec4<f32>,      // page de l'atlas
     clip: vec4<f32>,
     clip_radii: vec4<f32>,
 }
 
 @group(0) @binding(1) var<storage, read> images: array<Img>;
-@group(0) @binding(2) var atlas: texture_2d<f32>;
+@group(0) @binding(2) var atlas: texture_2d_array<f32>;
 @group(0) @binding(3) var linear: sampler;
 
 struct VsOut {
@@ -29,9 +30,10 @@ fn vs_main(@builtin(vertex_index) vertex: u32, @builtin(instance_index) index: u
     // Un pixel de la cible en plus pour l'anticrénelage des coins.
     let grow = 1.0 / globals.size.w;
     let at = rect.xy - vec2<f32>(grow) + corner(vertex) * (rect.zw + vec2<f32>(2.0 * grow));
+    let px = clamp_to_clip(at * globals.size.w, images[index].clip);
     var out: VsOut;
-    out.position = to_clip_space(at * globals.size.w);
-    out.at = at;
+    out.position = to_clip_space(px);
+    out.at = px / globals.size.w;
     out.index = index;
     return out;
 }
@@ -48,7 +50,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let local = clamp((in.at - img.rect.xy) / max(img.rect.zw, vec2<f32>(0.0001)), vec2<f32>(0.0), vec2<f32>(1.0));
     let texel = clamp(img.uv.xy + local * img.uv.zw, img.uv.xy + vec2<f32>(0.5), img.uv.xy + img.uv.zw - vec2<f32>(0.5));
     let dims = vec2<f32>(textureDimensions(atlas));
-    var c = textureSampleLevel(atlas, linear, texel / dims, 0.0);
+    var c = textureSampleLevel(atlas, linear, texel / dims, i32(img.extra.x), 0.0);
     if globals.size.z > 0.5 && c.a > 0.0 {
         c = vec4<f32>(to_linear(c.rgb / c.a) * c.a, c.a);
     }

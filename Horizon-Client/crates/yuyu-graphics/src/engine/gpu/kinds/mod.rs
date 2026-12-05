@@ -3,6 +3,10 @@
 //!
 //! Une sorte nouvelle (forme libre, lettres en couleur) = un dossier de plus, une variante de
 //! `batch::Kind`, et son pipeline dans `GpuRenderer`.
+//!
+//! Chaque instance porte sa découpe : les shaders ramènent leur rectangle dans celui de la découpe
+//! (`clamp_to_clip`, l'équivalent exact d'un rectangle de découpe du GPU) et font les coins arrondis
+//! eux-mêmes. Des instances sous des découpes différentes tiennent donc dans le même appel.
 
 pub mod glass;
 pub mod glyph;

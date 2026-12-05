@@ -6,8 +6,29 @@
 //! grosse sur un quart des pixels. Les panneaux lisent le résultat à la place qu'ils occupent.
 //! Les textures sont gardées d'une image à l'autre et refaites seulement quand la taille ou le
 //! format de l'image change.
+//!
+//! Deux économies :
+//!
+//! - **seulement autour des panneaux** : la copie et chaque passe sont limitées au rectangle qui
+//!   couvre les panneaux, agrandi de la portée du flou ([`margin`]) — ce qui est hors de ce
+//!   rectangle n'arrive jamais jusqu'à un panneau. Un petit panneau ne fait plus flouter tout
+//!   l'écran ;
+//! - **départ au quart** pour un flou fort (4 niveaux et plus) : la première passe réduit la copie
+//!   au quart d'un coup (`fs_down4`).
 
+use crate::engine::gpu::order::{self, PxRect};
 use crate::engine::gpu::wgpu;
+
+/// Niveaux à partir desquels la première passe réduit directement au quart.
+const QUARTER_FROM: usize = 4;
+
+/// Ce qu'une chaîne de `levels` niveaux peut faire voyager d'un pixel à l'autre (en pixels de
+/// l'image), avec de la marge : chaque réduction lit un texel autour de lui, chaque remontée deux
+/// texels du niveau d'en dessous, et le verre lit le résultat filtré. La somme fait moins de
+/// `6 × 2^levels + 2`.
+pub fn margin(levels: usize) -> u32 {
+    (8u32 << levels.min(MAX_LEVELS)) + 8
+}
 
 /// Niveaux de réduction au plus : 6 niveaux, c'est déjà un flou de plus de 100 pixels.
 pub const MAX_LEVELS: usize = 6;
@@ -45,7 +66,8 @@ pub struct Blur {
     layout: wgpu::BindGroupLayout,
     pipeline_layout: wgpu::PipelineLayout,
     sampler: wgpu::Sampler,
-    pipelines: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline, wgpu::RenderPipeline)>,
+    /// Par format : réduction de moitié, remontée, réduction au quart.
+    pipelines: Vec<(wgpu::TextureFormat, [wgpu::RenderPipeline; 3])>,
     chain: Option<Chain>,
     /// Change à chaque fois que la chaîne est refaite : le groupe du verre qui lit son résultat
     /// est alors à refaire.
@@ -110,8 +132,9 @@ impl Blur {
             && size[1] >= 4
     }
 
-    /// Copie le fond et le floute sur `levels` niveaux. Rend le nombre de passes encodées.
-    /// `timestamp` : l'horodatage du début de la première passe.
+    /// Copie le fond autour des panneaux (`region`, pixels de l'image) et le floute sur `levels`
+    /// niveaux. Rend le nombre de passes encodées. `timestamp` : l'horodatage du début de la
+    /// première passe.
     #[allow(clippy::too_many_arguments)]
     pub fn run(
         &mut self,
@@ -121,30 +144,50 @@ impl Blur {
         format: wgpu::TextureFormat,
         size: [u32; 2],
         levels: usize,
+        region: PxRect,
         mut timestamp: Option<wgpu::RenderPassTimestampWrites<'_>>,
     ) -> usize {
         if self.chain.as_ref().is_none_or(|c| c.format != format || c.size != size) {
             self.chain = Some(self.make_chain(device, format, size));
             self.generation += 1;
         }
-        self.pipelines(device, format);
-        let (_, down, up) = self.pipelines.iter().find(|(f, _, _)| *f == format).expect("pipelines du flou");
+        self.pipelines(device, format, None);
+        let [down, up, down4] = &self.pipelines.iter().find(|(f, _)| *f == format).expect("pipelines du flou").1;
         let chain = self.chain.as_ref().expect("chaîne du flou");
         if chain.levels.len() < 2 {
             return 0;
         }
-        encoder.copy_texture_to_texture(
-            wgpu::TexelCopyTextureInfo { texture: backdrop, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-            wgpu::TexelCopyTextureInfo { texture: &chain.copy, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-            wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
-        );
         let levels = levels.clamp(1, chain.levels.len() - 1);
+        // Le rectangle utile : les panneaux et tout ce que le flou peut amener jusqu'à eux.
+        let m = margin(levels);
+        let area = order::intersect(
+            [region[0].saturating_sub(m), region[1].saturating_sub(m), region[2].saturating_add(m), region[3].saturating_add(m)],
+            [0, 0, size[0], size[1]],
+        );
+        if order::is_empty(area) {
+            return 0;
+        }
+        encoder.copy_texture_to_texture(
+            wgpu::TexelCopyTextureInfo { texture: backdrop, mip_level: 0, origin: wgpu::Origin3d { x: area[0], y: area[1], z: 0 }, aspect: wgpu::TextureAspect::All },
+            wgpu::TexelCopyTextureInfo { texture: &chain.copy, mip_level: 0, origin: wgpu::Origin3d { x: area[0], y: area[1], z: 0 }, aspect: wgpu::TextureAspect::All },
+            wgpu::Extent3d { width: area[2] - area[0], height: area[3] - area[1], depth_or_array_layers: 1 },
+        );
         let mut passes = 0;
-        let mut pass = |encoder: &mut wgpu::CommandEncoder, pipeline: &wgpu::RenderPipeline, group: &wgpu::BindGroup, target: &wgpu::TextureView, timestamp: Option<wgpu::RenderPassTimestampWrites<'_>>| {
+        let mut pass = |encoder: &mut wgpu::CommandEncoder, pipeline: &wgpu::RenderPipeline, group: &wgpu::BindGroup, level: usize, timestamp: Option<wgpu::RenderPassTimestampWrites<'_>>| {
+            let target = &chain.levels[level];
+            // Le rectangle utile à l'échelle de ce niveau, arrondi vers l'extérieur.
+            let shift = |v: u32, up: bool| if up { v.div_ceil(1 << level) } else { v >> level };
+            let x0 = shift(area[0], false).min(target.size[0]);
+            let y0 = shift(area[1], false).min(target.size[1]);
+            let x1 = shift(area[2], true).min(target.size[0]);
+            let y1 = shift(area[3], true).min(target.size[1]);
+            if x1 <= x0 || y1 <= y0 {
+                return;
+            }
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("YuyuFrame : flou"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: target,
+                    view: &target.view,
                     resolve_target: None,
                     depth_slice: None,
                     ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
@@ -154,20 +197,29 @@ impl Blur {
             });
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, group, &[]);
+            pass.set_scissor_rect(x0, y0, x1 - x0, y1 - y0);
             pass.draw(0..3, 0..1);
             passes += 1;
         };
-        for k in 0..levels {
-            pass(encoder, down, &chain.down[k], &chain.levels[k + 1].view, timestamp.take());
+        // Les réductions : au quart d'un coup pour un flou fort, sinon de moitié en moitié.
+        let first = if levels >= QUARTER_FROM && chain.levels.len() > 2 {
+            pass(encoder, down4, &chain.down[0], 2, timestamp.take());
+            2
+        } else {
+            0
+        };
+        for k in first..levels {
+            pass(encoder, down, &chain.down[k], k + 1, timestamp.take());
         }
         for k in (0..levels - 1).rev() {
-            pass(encoder, up, &chain.up[k], &chain.levels[k + 1].view, None);
+            pass(encoder, up, &chain.up[k], k + 1, None);
         }
         passes
     }
 
-    fn pipelines(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) {
-        if self.pipelines.iter().any(|(f, _, _)| *f == format) {
+    /// Prépare les pipelines du flou pour ce format (une fois par format).
+    pub fn pipelines(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat, cache: Option<&wgpu::PipelineCache>) {
+        if self.pipelines.iter().any(|(f, _)| *f == format) {
             return;
         }
         let make = |entry: &str| {
@@ -185,12 +237,11 @@ impl Blur {
                 depth_stencil: None,
                 multisample: Default::default(),
                 multiview_mask: None,
-                cache: None,
+                cache,
             })
         };
-        let down = make("fs_down");
-        let up = make("fs_up");
-        self.pipelines.push((format, down, up));
+        let pipelines = [make("fs_down"), make("fs_up"), make("fs_down4")];
+        self.pipelines.push((format, pipelines));
     }
 
     fn make_chain(&self, device: &wgpu::Device, format: wgpu::TextureFormat, size: [u32; 2]) -> Chain {

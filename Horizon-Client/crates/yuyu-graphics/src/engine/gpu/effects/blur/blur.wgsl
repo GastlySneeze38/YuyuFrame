@@ -43,6 +43,19 @@ fn fs_down(in: VsOut) -> @location(0) vec4<f32> {
     return sum / 8.0;
 }
 
+// Pour un flou fort : la copie réduite au quart d'un coup (quatre lectures filtrées couvrent
+// exactement les 4 × 4 pixels d'un texel du quart). Une passe et une écriture de moins ; la
+// différence avec deux réductions de moitié disparaît sous les niveaux suivants.
+@fragment
+fn fs_down4(in: VsOut) -> @location(0) vec4<f32> {
+    let o = params.half_texel * 2.0;
+    var sum = tap(in.uv + vec2<f32>(-o.x, -o.y));
+    sum += tap(in.uv + vec2<f32>(o.x, -o.y));
+    sum += tap(in.uv + vec2<f32>(-o.x, o.y));
+    sum += tap(in.uv + vec2<f32>(o.x, o.y));
+    return sum / 4.0;
+}
+
 @fragment
 fn fs_up(in: VsOut) -> @location(0) vec4<f32> {
     let o = params.half_texel * params.offset;

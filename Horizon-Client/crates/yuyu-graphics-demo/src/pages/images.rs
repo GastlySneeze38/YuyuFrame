@@ -158,7 +158,7 @@ pub fn draw(
     let mut gy = area.y + 2.0;
     gy += say(scene, texts, [gx, gy], "Atlas : 1 200 icônes de 64 px qui défilent", 8.5, Face::Strong, VIOLET)[1] + 2.0;
     let atlas = match stats {
-        Some(s) => format!("Atlas des images : {} texels de côté · {} sorties pour faire de la place", s.image_atlas, s.image_evictions),
+        Some(s) => format!("Atlas des images : {} page(s) de 1026 texels · {} sorties pour faire de la place", s.image_pages, s.image_evictions),
         None => "Moteur de repli : chaque icône est remplacée par sa couleur moyenne".to_string(),
     };
     let laid = texts.get(&atlas, &TextStyle::new(6.5, Face::Body), Some(gw));

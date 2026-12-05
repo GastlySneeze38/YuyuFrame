@@ -138,6 +138,12 @@ pub fn ask() -> bool {
     true
 }
 
+/// Le cache de pipelines de la carte graphique, à côté du journal : `<instance>/horizon/`.
+#[cfg(yuyu_gpu = "menu_blur")]
+fn pipeline_cache_path() -> std::path::PathBuf {
+    std::env::var_os("HORIZON_HOME").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from("horizon")).join("yuyuframe-pipelines.bin")
+}
+
 /// Dessine la scène en attente dans l'image que donne la porte. Appelé par la porte seulement.
 #[cfg(yuyu_gpu = "menu_blur")]
 pub fn draw(frame: yuyu_graphics::engine::gpu::GpuFrame<'_>) {
@@ -146,10 +152,25 @@ pub fn draw(frame: yuyu_graphics::engine::gpu::GpuFrame<'_>) {
         return;
     }
     state.pending = false;
+    let first = !state.opened;
     let State { scene, renderer, .. } = &mut *state;
-    let renderer = renderer.get_or_insert_with(|| yuyu_graphics::engine::gpu::GpuRenderer::new(frame.device));
+    let renderer = renderer.get_or_insert_with(|| {
+        let cache = std::fs::read(pipeline_cache_path()).ok();
+        yuyu_graphics::engine::gpu::GpuRenderer::with_pipeline_cache(frame.device, cache.as_deref())
+    });
     let timestamps = frame.device.features().contains(yuyu_graphics::engine::gpu::wgpu::Features::TIMESTAMP_QUERY);
     let stats = renderer.draw(frame, scene);
+    if first {
+        // Tous les pipelines viennent d'être préparés : le cache de la carte (Vulkan seulement)
+        // est gardé pour la partie suivante, écrit hors du fil de rendu.
+        if let Some(data) = renderer.pipeline_cache_data() {
+            std::thread::spawn(move || {
+                if let Err(e) = std::fs::write(pipeline_cache_path(), data) {
+                    log::warn(&format!("Cache des pipelines non écrit : {e}"));
+                }
+            });
+        }
+    }
     state.last = Some(stats);
     if !state.opened {
         state.opened = true;

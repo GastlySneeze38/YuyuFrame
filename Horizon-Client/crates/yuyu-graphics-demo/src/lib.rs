@@ -28,7 +28,7 @@ use std::collections::HashMap;
 
 use yuyu_graphics::layout::style::{column, grow, padding, row, text as text_style};
 use yuyu_graphics::layout::taffy::prelude::{length, AlignItems, JustifyContent, NodeId, Size, Style};
-use yuyu_graphics::{Color, DrawStats, Fill, Glass, Image, Layout, Quad, Rect, RemoteImages, Scene, Shadow, TextCache, TextStyle, Face};
+use yuyu_graphics::{Color, DrawStats, Face, Fill, Glass, Image, Layout, Quad, Rect, RemoteImages, Scene, SceneCache, Shadow, TextCache, TextStyle};
 
 use ui::{pad, push_text, CARD, LINE, MUTED, PANEL, TEXT, VIOLET};
 
@@ -94,6 +94,8 @@ pub struct Demo {
     counter: (f32, String),
     /// Le compteur a été écrit avec les statistiques du GPU.
     counter_gpu: bool,
+    /// Les vues qui ne changent pas (le panneau d'amis de la page Scène).
+    views: SceneCache,
 }
 
 impl Demo {
@@ -198,7 +200,7 @@ impl Demo {
         scene.push_clip(area);
         match page {
             Page::Quads => pages::quads::draw(scene, area, time),
-            Page::Scene => pages::scene::draw(scene, area, time, texts),
+            Page::Scene => pages::scene::draw(scene, area, time, texts, &mut self.views),
             Page::Text => pages::text::draw(scene, area, time, texts),
             Page::Images => pages::images::draw(scene, area, time, texts, &self.remote, &mut self.icons, &mut self.grid, info.stats),
             Page::Glass => pages::glass::draw(scene, area, time, texts, info.stats),
@@ -206,6 +208,7 @@ impl Demo {
         }
         scene.pop_clip();
         texts.end_frame();
+        self.views.end_frame();
     }
 }
 
@@ -245,16 +248,19 @@ mod tests {
                 assert!(scene.len() > 10, "{page:?}");
                 let texts = scene.items().iter().filter(|i| matches!(i, Primitive::Text(_))).count();
                 assert!(texts >= 4, "{page:?} : {texts} textes");
-                let (mut pushes, mut pops) = (0, 0);
+                let (mut pushes, mut pops, mut layers) = (0, 0, 0i32);
                 for item in scene.items() {
                     match item {
                         Primitive::Quad(q) => assert!(q.rect.x >= -40.0 && q.rect.y >= -40.0, "{page:?} {q:?}"),
                         Primitive::ClipPush(_) => pushes += 1,
                         Primitive::ClipPop => pops += 1,
+                        Primitive::LayerPush => layers += 1,
+                        Primitive::LayerPop => layers -= 1,
                         Primitive::Text(_) | Primitive::Image(_) | Primitive::Glass(_) => {}
                     }
                 }
                 assert_eq!(pushes, pops, "découpes équilibrées");
+                assert_eq!(layers, 0, "calques équilibrés");
             }
         }
     }

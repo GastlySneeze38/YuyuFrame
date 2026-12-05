@@ -22,8 +22,14 @@ mod shape;
 
 pub use cache::TextCache;
 #[cfg_attr(not(any(feature = "own-wgpu", game_crate = "wgpu")), allow(unused_imports))]
-pub(crate) use raster::rasterize;
+pub(crate) use raster::{rasterize, rasterize_many};
 pub use shape::layout;
+
+/// Charge les polices maintenant (elles le sont sinon au premier texte mis en forme) : la porte qui
+/// prépare le moteur à l'avance n'en laisse pas le coût à la première image.
+pub fn warm_up() {
+    drop(fonts::fonts());
+}
 
 use cosmic_text::LayoutGlyph;
 

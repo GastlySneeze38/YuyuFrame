@@ -40,7 +40,7 @@ pub use geometry::Rect;
 pub use image::{Image, ImageError, Remote, RemoteImages};
 pub use layout::Layout;
 pub use paint::{Border, Color, Fill, Shadow};
-pub use scene::{Clip, Glass, ImageQuad, Quad, Scene};
+pub use scene::{Clip, Glass, ImageQuad, Quad, Scene, SceneCache};
 pub use text::{Face, TextAlign, TextCache, TextLayout, TextStyle};
 
 /// Le moteur GPU est-il compilé dans cette bibliothèque (un wgpu lui a été donné) ?

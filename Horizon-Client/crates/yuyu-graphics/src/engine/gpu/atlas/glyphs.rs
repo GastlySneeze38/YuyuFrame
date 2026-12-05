@@ -1,134 +1,128 @@
-//! L'atlas des lettres : une texture d'une composante (la couverture), où chaque lettre est rendue
-//! une fois à sa taille en pixels puis envoyée au GPU par sa seule zone (`write_texture`).
+//! L'atlas des lettres : des pages d'une composante (la couverture), où chaque lettre est rendue
+//! une fois à sa taille en pixels par `swash` (l'organisation de glyphon), dans l'atlas en pages
+//! commun (`pages.rs`).
 //!
-//! Rangement par étagères (`etagere`, comme glyphon). Plein, il double de taille jusqu'à
-//! [`MAX_SIZE`], puis il est vidé : les lettres de l'image en cours sont rendues de nouveau (la
-//! scène est reprise par le moteur). Une lettre que la police ne donne pas en masque (emoji en
-//! couleur) n'y entre pas : elle n'est pas dessinée.
+//! Pages de 1024², 16 au plus (autant que l'ancien atlas de 4096²) ; une page s'ajoute avant
+//! qu'une lettre ne sorte. Une lettre que la police ne donne pas en masque (emoji en couleur), ou
+//! plus grande qu'une page, n'est pas dessinée.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use cosmic_text::{CacheKey, SwashContent};
-use etagere::{size2, BucketedAtlasAllocator};
+use cosmic_text::{CacheKey, SwashContent, SwashImage};
 
+use super::pages::{Pages, Place, Policy};
 use crate::engine::gpu::wgpu;
 
-const START_SIZE: u32 = 1024;
-const MAX_SIZE: u32 = 4096;
-/// Un texel vide autour de chaque lettre : rien ne déborde d'une lettre sur sa voisine.
-const PADDING: i32 = 1;
+const SIDE: u32 = 1024;
+const MAX_PAGES: u32 = 16;
+/// Lettres sans image retenues (espaces…) avant de vider la liste.
+const MAX_BLANKS: usize = 4096;
 
 /// Une lettre dans l'atlas.
 #[derive(Clone, Copy, Debug)]
 pub struct Entry {
-    pub origin: [u32; 2],
-    pub size: [u32; 2],
+    pub place: Place,
     /// Décalage du coin haut-gauche de l'image par rapport au point de la lettre (`swash`).
     pub left: i32,
     pub top: i32,
 }
 
 pub enum Lookup {
-    /// Rangée (ou rien à dessiner : une espace).
-    Found(Option<Entry>),
-    /// Plus de place : vider ou agrandir, puis reprendre la scène.
+    Found(Entry),
+    /// Pas encore dans l'atlas : à rendre ([`GlyphAtlas::render`]).
+    Missing,
+    /// Rien à dessiner : une espace, une lettre en couleur, une lettre plus grande qu'une page.
+    Blank,
+    /// Plus de place, même avec toutes les pages.
     Full,
 }
 
-pub struct Atlas {
-    texture: wgpu::Texture,
-    view: wgpu::TextureView,
-    size: u32,
-    allocator: BucketedAtlasAllocator,
-    entries: HashMap<CacheKey, Option<Entry>>,
+pub struct GlyphAtlas {
+    pages: Pages<CacheKey, [i32; 2]>,
+    blanks: HashSet<CacheKey>,
+    /// Les lettres rendues d'avance pour l'image en cours ([`GlyphAtlas::prefetch`]).
+    ready: HashMap<CacheKey, Option<SwashImage>>,
+    /// Gardé d'une image à l'autre : les clés à rendre d'avance.
+    wanted: Vec<CacheKey>,
 }
 
-impl Atlas {
+impl GlyphAtlas {
     pub fn new(device: &wgpu::Device) -> Self {
-        let (texture, view) = texture(device, START_SIZE);
-        Self { texture, view, size: START_SIZE, allocator: allocator(START_SIZE), entries: HashMap::new() }
+        Self {
+            pages: Pages::new(device, "yuyu-graphics lettres", wgpu::TextureFormat::R8Unorm, 1, SIDE, MAX_PAGES, Policy::GrowFirst),
+            blanks: HashSet::new(),
+            ready: HashMap::new(),
+            wanted: Vec::new(),
+        }
+    }
+
+    /// Rend d'un coup, sur plusieurs fils, celles des lettres `keys` qui ne sont pas encore dans
+    /// l'atlas : la première image d'un écran n'attend plus ses lettres une à une. Elles sont
+    /// rangées quand [`GlyphAtlas::render`] les demande.
+    pub fn prefetch(&mut self, keys: impl IntoIterator<Item = CacheKey>) {
+        self.wanted.clear();
+        for key in keys {
+            if !self.pages.contains(&key) && !self.blanks.contains(&key) && !self.ready.contains_key(&key) {
+                self.wanted.push(key);
+            }
+        }
+        self.wanted.sort_unstable();
+        self.wanted.dedup();
+        if self.wanted.is_empty() {
+            return;
+        }
+        let images = crate::text::rasterize_many(&self.wanted);
+        self.ready.extend(self.wanted.iter().copied().zip(images));
     }
 
     pub fn view(&self) -> &wgpu::TextureView {
-        &self.view
+        self.pages.view()
     }
 
-    pub fn size(&self) -> u32 {
-        self.size
+    pub fn pages(&self) -> u32 {
+        self.pages.pages()
     }
 
-    /// La place de la lettre `key`, rendue et envoyée si elle n'y est pas encore.
-    pub fn get(&mut self, queue: &wgpu::Queue, key: CacheKey) -> Lookup {
-        if let Some(entry) = self.entries.get(&key) {
-            return Lookup::Found(*entry);
+    pub fn generation(&self) -> u64 {
+        self.pages.generation
+    }
+
+    pub fn begin_frame(&mut self) {
+        self.pages.begin_frame();
+        // Ce qui a été rendu d'avance et n'a pas servi (lettre hors de la découpe) n'est pas
+        // gardé : ce n'est qu'un raccourci pour l'image en cours.
+        self.ready.clear();
+    }
+
+    /// La place de la lettre `key`, si elle est déjà rangée.
+    pub fn get(&mut self, key: CacheKey) -> Lookup {
+        if let Some((place, [left, top])) = self.pages.get(&key) {
+            return Lookup::Found(Entry { place, left, top });
         }
-        let Some(image) = crate::text::rasterize(key) else {
-            self.entries.insert(key, None);
-            return Lookup::Found(None);
+        if self.blanks.contains(&key) {
+            return Lookup::Blank;
+        }
+        Lookup::Missing
+    }
+
+    /// Rend la lettre `key` (ou prend celle rendue d'avance) et la range.
+    pub fn render(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, key: CacheKey) -> Lookup {
+        let image = self.ready.remove(&key).unwrap_or_else(|| crate::text::rasterize(key));
+        let usable = image.as_ref().filter(|i| {
+            let [w, h] = [i.placement.width, i.placement.height];
+            w > 0 && h > 0 && i.content == SwashContent::Mask && i.data.len() >= (w * h) as usize && w.max(h) + 2 < SIDE
+        });
+        let Some(image) = usable else {
+            if self.blanks.len() >= MAX_BLANKS {
+                self.blanks.clear();
+            }
+            self.blanks.insert(key);
+            return Lookup::Blank;
         };
-        let [w, h] = [image.placement.width, image.placement.height];
-        if w == 0 || h == 0 || image.content != SwashContent::Mask || image.data.len() < (w * h) as usize {
-            self.entries.insert(key, None);
-            return Lookup::Found(None);
-        }
-        if w + 2 * PADDING as u32 > self.size || h + 2 * PADDING as u32 > self.size {
-            // Une lettre plus grande que l'atlas : on ne la dessine pas plutôt que de tout vider.
-            self.entries.insert(key, None);
-            return Lookup::Found(None);
-        }
-        let Some(allocation) = self.allocator.allocate(size2(w as i32 + 2 * PADDING, h as i32 + 2 * PADDING)) else {
-            return Lookup::Full;
-        };
-        let origin = [(allocation.rectangle.min.x + PADDING) as u32, (allocation.rectangle.min.y + PADDING) as u32];
-        queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &self.texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d { x: origin[0], y: origin[1], z: 0 },
-                aspect: wgpu::TextureAspect::All,
-            },
-            &image.data[..(w * h) as usize],
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w), rows_per_image: Some(h) },
-            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
-        );
-        let entry = Entry { origin, size: [w, h], left: image.placement.left, top: image.placement.top };
-        self.entries.insert(key, Some(entry));
-        Lookup::Found(Some(entry))
-    }
-
-    /// Fait de la place : double la texture tant qu'elle n'a pas sa taille maximale, sinon la vide.
-    /// Rend vrai si la texture a été refaite (le groupe qui la lie est à refaire).
-    pub fn grow_or_clear(&mut self, device: &wgpu::Device) -> bool {
-        self.entries.clear();
-        if self.size < MAX_SIZE {
-            self.size *= 2;
-            let (texture, view) = texture(device, self.size);
-            self.texture = texture;
-            self.view = view;
-            self.allocator = allocator(self.size);
-            true
-        } else {
-            self.allocator.clear();
-            false
+        let (left, top) = (image.placement.left, image.placement.top);
+        match self.pages.insert(device, queue, key, [image.placement.width, image.placement.height], &image.data, [left, top]) {
+            Some(place) => Lookup::Found(Entry { place, left, top }),
+            None => Lookup::Full,
         }
     }
-}
-
-fn allocator(size: u32) -> BucketedAtlasAllocator {
-    BucketedAtlasAllocator::new(size2(size as i32, size as i32))
-}
-
-fn texture(device: &wgpu::Device, size: u32) -> (wgpu::Texture, wgpu::TextureView) {
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("yuyu-graphics lettres"),
-        size: wgpu::Extent3d { width: size, height: size, depth_or_array_layers: 1 },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::R8Unorm,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
-    let view = texture.create_view(&Default::default());
-    (texture, view)
 }

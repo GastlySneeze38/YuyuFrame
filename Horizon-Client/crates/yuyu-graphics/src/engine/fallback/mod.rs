@@ -53,6 +53,9 @@ pub fn paint(scene: &Scene, canvas: &mut dyn Canvas) -> usize {
                     counter.inner.pop_clip();
                 }
             }
+            // Le repli dessine dans l'ordre poussé : un calque qui suit sa règle (fond, image,
+            // texte) se dessine pareil.
+            Primitive::LayerPush | Primitive::LayerPop => {}
         }
     }
     // Une découpe laissée ouverte ne doit pas couper ce que le jeu dessine ensuite.
