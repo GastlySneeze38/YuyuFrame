@@ -69,6 +69,13 @@ impl Tools {
     pub fn deps_dir(&self) -> PathBuf {
         self.target_dir.join(TARGET).join("release").join("deps")
     }
+
+    /// Les macros procédurales construites par cargo : elles tournent dans le compilateur, donc
+    /// cargo les range côté hôte (sans le triplet), pas avec les crates de la cible. Qui relit les
+    /// métadonnées d'un mod (les copies de fonctions de la route engine) en a besoin aussi.
+    pub fn host_deps_dir(&self) -> PathBuf {
+        self.target_dir.join("release").join("deps")
+    }
 }
 
 /// Ce contre quoi les crates du mod se lient : le jeu, les mods dont il

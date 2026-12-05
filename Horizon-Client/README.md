@@ -96,7 +96,10 @@ En build de développement (`run-dev.bat`), le launcher relit ce dossier à chaq
 instance Horizon : modifier le client puis relancer la partie suffit. Il faut avoir accepté les mods
 natifs (Paramètres → Stockage) et laissé « Avec le client » dans l'engrenage à côté du choix
 d'instance, sur l'accueil (il n'y paraît pour Horizon que là où le client peut se charger). Dans le jeu :
-Maj droite ouvre l'écran, Échap le ferme, tout est noté dans `<instance>/horizon/yuyuframe.log`. Pour
+Maj droite ouvre l'écran, Échap le ferme, tout est noté dans `<instance>/horizon/yuyuframe.log`.
+L'écran est celui de tests de la bibliothèque graphique : ← → ou Tab changent de page (Quads, Scène,
+Texte), le pied dit quel moteur dessine. Le même écran, sans Horizon :
+`cargo run --release --manifest-path crates/Cargo.toml -p yuyu-graphics-preview` (F = repli). Pour
 la panique volontaire : `dev.panic_key=true` dans `<instance>/config/yuyuframe/client.properties`,
 puis P dans l'écran.
 

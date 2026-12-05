@@ -703,7 +703,7 @@ pub fn build(
     let mut patch_lib = None;
     if let (Some(tools), Some(patch)) = (engine, prepared_patch) {
         let extra: Vec<PathBuf> = match &registry_tools {
-            Some(Ok(t)) => vec![t.deps_dir()],
+            Some(Ok(t)) => vec![t.deps_dir(), t.host_deps_dir()],
             _ => Vec::new(),
         };
         match build_patch(rust, &ctx, &out, tools, &patch, &compiled, &template, &commit, &prebuilt, &extra) {
