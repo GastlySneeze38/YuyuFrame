@@ -1,0 +1,134 @@
+//! La scène : ce que le client veut voir à l'écran pour une image, indépendamment du moteur qui
+//! le dessinera.
+//!
+//! Les coordonnées sont en **pixels d'interface** (ceux du `DrawContext` du jeu), origine en haut à
+//! gauche ; la scène retient la taille de l'interface au moment où elle a été remplie, et chaque
+//! moteur en déduit son échelle. Les primitives sont dessinées dans l'ordre où elles ont été
+//! poussées : c'est l'ordre des calques.
+//!
+//! Une primitive par fichier ([`primitive`] en tient la liste). C'est ici que viendront les formes
+//! libres, les calques (opacité de groupe, transformation) et l'ordre calculé par chevauchement.
+
+mod clip;
+mod glass;
+mod image;
+mod primitive;
+mod quad;
+mod text;
+
+pub use clip::Clip;
+pub use glass::Glass;
+pub use image::ImageQuad;
+pub use primitive::Primitive;
+pub use quad::Quad;
+pub use text::TextRun;
+
+use std::sync::Arc;
+
+use crate::geometry::{clamp_radii, Rect};
+use crate::paint::Color;
+use crate::text::TextLayout;
+
+/// Ce que le client veut voir pour une image.
+#[derive(Clone, Debug, Default)]
+pub struct Scene {
+    /// La taille de l'interface, en pixels d'interface, quand la scène a été remplie.
+    size: [f32; 2],
+    items: Vec<Primitive>,
+}
+
+impl Scene {
+    pub fn new(size: [f32; 2]) -> Self {
+        Self { size, items: Vec::new() }
+    }
+
+    pub fn size(&self) -> [f32; 2] {
+        self.size
+    }
+
+    /// Vide la scène pour une nouvelle image, en gardant sa mémoire.
+    pub fn reset(&mut self, size: [f32; 2]) {
+        self.size = size;
+        self.items.clear();
+    }
+
+    pub fn push(&mut self, quad: Quad) {
+        if quad.rect.w > 0.0 && quad.rect.h > 0.0 && quad.rect.x.is_finite() && quad.rect.y.is_finite() {
+            self.items.push(Primitive::Quad(quad));
+        }
+    }
+
+    /// Un texte déjà mis en forme ([`crate::text::layout`]), son coin haut-gauche en `at`.
+    pub fn push_text(&mut self, at: [f32; 2], layout: &Arc<TextLayout>, color: Color) {
+        if !layout.glyphs.is_empty() && at[0].is_finite() && at[1].is_finite() && color.a > 0.0 {
+            self.items.push(Primitive::Text(TextRun { at, color, layout: layout.clone() }));
+        }
+    }
+
+    /// Une image ([`ImageQuad`]).
+    pub fn push_image(&mut self, image: ImageQuad) {
+        let r = image.rect;
+        if r.w > 0.0 && r.h > 0.0 && r.x.is_finite() && r.y.is_finite() && image.tint.a > 0.0 {
+            self.items.push(Primitive::Image(image));
+        }
+    }
+
+    /// Un panneau de verre ([`Glass`]).
+    pub fn push_glass(&mut self, glass: Glass) {
+        let r = glass.rect;
+        if r.w > 0.0 && r.h > 0.0 && r.x.is_finite() && r.y.is_finite() {
+            self.items.push(Primitive::Glass(glass));
+        }
+    }
+
+    /// Découpe ce qui suit à `rect`, jusqu'au [`Scene::pop_clip`] correspondant.
+    pub fn push_clip(&mut self, rect: Rect) {
+        self.push_clip_rounded(rect, 0.0);
+    }
+
+    /// Découpe ce qui suit à `rect` aux coins arrondis de `radius` (le moteur de repli découpe au
+    /// rectangle, sans les coins).
+    pub fn push_clip_rounded(&mut self, rect: Rect, radius: f32) {
+        let rect = if rect.x.is_finite() && rect.y.is_finite() && rect.w.is_finite() && rect.h.is_finite() {
+            Rect::new(rect.x, rect.y, rect.w.max(0.0), rect.h.max(0.0))
+        } else {
+            Rect::new(0.0, 0.0, 0.0, 0.0)
+        };
+        self.items.push(Primitive::ClipPush(Clip { rect, radii: clamp_radii([radius; 4], rect) }));
+    }
+
+    pub fn pop_clip(&mut self) {
+        self.items.push(Primitive::ClipPop);
+    }
+
+    /// Ajoute par-dessus les primitives d'une autre scène (de même taille d'interface).
+    pub fn extend(&mut self, other: &Scene) {
+        self.items.extend_from_slice(&other.items);
+    }
+
+    pub fn items(&self) -> &[Primitive] {
+        &self.items
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.items.len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::paint::Fill;
+
+    #[test]
+    fn une_primitive_vide_n_entre_pas() {
+        let mut scene = Scene::new([320.0, 240.0]);
+        scene.push(Quad::new(Rect::new(0.0, 0.0, 0.0, 10.0), Fill::Solid(Color::TRANSPARENT)));
+        scene.push(Quad::new(Rect::new(f32::NAN, 0.0, 5.0, 10.0), Fill::Solid(Color::TRANSPARENT)));
+        assert!(scene.is_empty());
+    }
+}
