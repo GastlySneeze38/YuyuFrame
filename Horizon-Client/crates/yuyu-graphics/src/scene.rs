@@ -6,6 +6,10 @@
 //! moteur en déduit son échelle. Les primitives sont dessinées dans l'ordre où elles ont été
 //! poussées : c'est l'ordre des calques.
 
+use std::sync::Arc;
+
+use crate::text::{TextLayout, TextRun};
+
 /// Le nombre maximal d'arrêts d'un dégradé ; au-delà, les suivants sont ignorés.
 pub const MAX_STOPS: usize = 8;
 
@@ -65,6 +69,24 @@ pub struct Rect {
 impl Rect {
     pub const fn new(x: f32, y: f32, w: f32, h: f32) -> Self {
         Self { x, y, w, h }
+    }
+
+    /// L'intersection de deux rectangles (vide si elles ne se touchent pas).
+    pub fn intersect(&self, other: &Rect) -> Rect {
+        let x0 = self.x.max(other.x);
+        let y0 = self.y.max(other.y);
+        let x1 = (self.x + self.w).min(other.x + other.w);
+        let y1 = (self.y + self.h).min(other.y + other.h);
+        Rect::new(x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0))
+    }
+
+    /// Le rectangle réduit de `by` de chaque côté.
+    pub fn inset(&self, by: f32) -> Rect {
+        Rect::new(self.x + by, self.y + by, (self.w - 2.0 * by).max(0.0), (self.h - 2.0 * by).max(0.0))
+    }
+
+    pub fn contains(&self, at: [f32; 2]) -> bool {
+        at[0] >= self.x && at[1] >= self.y && at[0] < self.x + self.w && at[1] < self.y + self.h
     }
 }
 
@@ -168,13 +190,18 @@ impl Quad {
 }
 
 /// Une primitive de la scène.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub enum Primitive {
     Quad(Quad),
+    Text(TextRun),
+    /// Ce qui suit, jusqu'au [`Primitive::ClipPop`] correspondant, est découpé à ce rectangle
+    /// (intersecté avec la découpe en cours).
+    ClipPush(Rect),
+    ClipPop,
 }
 
 /// Ce que le client veut voir pour une image.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default)]
 pub struct Scene {
     /// La taille de l'interface, en pixels d'interface, quand la scène a été remplie.
     size: [f32; 2],
@@ -200,6 +227,27 @@ impl Scene {
         if quad.rect.w > 0.0 && quad.rect.h > 0.0 && quad.rect.x.is_finite() && quad.rect.y.is_finite() {
             self.items.push(Primitive::Quad(quad));
         }
+    }
+
+    /// Un texte déjà mis en forme ([`crate::text::layout`]), son coin haut-gauche en `at`.
+    pub fn push_text(&mut self, at: [f32; 2], layout: &Arc<TextLayout>, color: Color) {
+        if !layout.glyphs.is_empty() && at[0].is_finite() && at[1].is_finite() && color.a > 0.0 {
+            self.items.push(Primitive::Text(TextRun { at, color, layout: layout.clone() }));
+        }
+    }
+
+    /// Découpe ce qui suit à `rect`, jusqu'au [`Scene::pop_clip`] correspondant.
+    pub fn push_clip(&mut self, rect: Rect) {
+        let rect = if rect.x.is_finite() && rect.y.is_finite() && rect.w.is_finite() && rect.h.is_finite() {
+            Rect::new(rect.x, rect.y, rect.w.max(0.0), rect.h.max(0.0))
+        } else {
+            Rect::new(0.0, 0.0, 0.0, 0.0)
+        };
+        self.items.push(Primitive::ClipPush(rect));
+    }
+
+    pub fn pop_clip(&mut self) {
+        self.items.push(Primitive::ClipPop);
     }
 
     /// Ajoute par-dessus les primitives d'une autre scène (de même taille d'interface).

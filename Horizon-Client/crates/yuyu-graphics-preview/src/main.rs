@@ -6,7 +6,8 @@
 //! de l'image, par-dessus ce qui est déjà dessiné (ici un faux monde : des bandes de couleur).
 //!
 //! `cargo run --release --manifest-path crates/Cargo.toml -p yuyu-graphics-preview`
-//! Touches : 1 à 4 = échelle de l'interface, F = moteur de repli (formes unies, comme sans porte).
+//! Touches : ← → ou Tab = page, 1 à 4 = échelle de l'interface, F = moteur de repli (formes unies
+//! et police à taille fixe, comme sans porte).
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -17,22 +18,30 @@ use winit::event::{ElementState, KeyEvent, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
+use yuyu_graphics::demo::{self, Demo, Page};
 use yuyu_graphics::fallback::{self, Canvas};
-use yuyu_graphics::gpu::{wgpu, GpuFrame, GpuRenderer};
-use yuyu_graphics::{Color, DoorCaps, Fill, Layer, Quad, Rect, Scene};
+use yuyu_graphics::gpu::{wgpu, DrawStats, GpuFrame, GpuRenderer};
+use yuyu_graphics::{Color, DoorCaps, Face, Fill, Layer, Quad, Rect, Scene, TextCache, TextStyle};
 
 fn main() {
-    // `--png <fichier> [repli]` : une image dessinée hors écran, sans fenêtre (pour vérifier le
-    // rendu sans rien afficher).
+    // `--png <fichier> [repli] [quads|scene|texte]` : une image dessinée hors écran, sans fenêtre
+    // (pour vérifier le rendu sans rien afficher).
     let args: Vec<String> = std::env::args().collect();
     if let Some(at) = args.iter().position(|a| a == "--png") {
         let path = args.get(at + 1).expect("--png <fichier>");
         let use_fallback = args.iter().any(|a| a == "repli");
-        pollster::block_on(snapshot(std::path::Path::new(path), use_fallback));
+        let page = if args.iter().any(|a| a == "scene") {
+            Page::Scene
+        } else if args.iter().any(|a| a == "texte") {
+            Page::Text
+        } else {
+            Page::Quads
+        };
+        pollster::block_on(snapshot(std::path::Path::new(path), use_fallback, page));
         return;
     }
     let event_loop = EventLoop::new().expect("boucle d'événements");
-    let mut app = App { gpu: None, started: Instant::now(), gui_scale: 2.0, fallback: false, frames: 0, last_title: Instant::now() };
+    let mut app = App { gpu: None, started: Instant::now(), gui_scale: 2.0, fallback: false, frames: 0, last_title: Instant::now(), demo: Demo::new(), stats: DrawStats::default() };
     event_loop.run_app(&mut app).expect("aperçu");
 }
 
@@ -44,6 +53,25 @@ struct App {
     fallback: bool,
     frames: u32,
     last_title: Instant,
+    demo: Demo,
+    stats: DrawStats,
+}
+
+/// La scène d'une image : le faux monde, puis l'écran de tests, par le GPU ou par le repli simulé.
+fn compose(demo: &mut Demo, gui: [f32; 2], time: f32, use_fallback: bool) -> Scene {
+    let mut scene = world(gui, time);
+    let footer = if use_fallback { "Moteur : repli · porte : aperçu (F)" } else { "Moteur : GPU · porte : aperçu (F)" };
+    if use_fallback {
+        let mut page = Scene::new(gui);
+        demo.draw(&mut page, gui, time, footer);
+        let mut flat = FlatCanvas { scene: Scene::new(gui), texts: TextCache::default() };
+        fallback::paint(&page, &mut flat);
+        flat.texts.end_frame();
+        scene.extend(&flat.scene);
+    } else {
+        demo.draw(&mut scene, gui, time, footer);
+    }
+    scene
 }
 
 struct Gpu {
@@ -53,9 +81,6 @@ struct Gpu {
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
     renderer: GpuRenderer,
-    /// Le second moteur, pour la scène du repli (sa scène n'est pas celle de `renderer`).
-    flat_renderer: GpuRenderer,
-    scene: Scene,
 }
 
 impl Gpu {
@@ -77,8 +102,7 @@ impl Gpu {
         config.view_formats = vec![config.format.remove_srgb_suffix()];
         surface.configure(&device, &config);
         let renderer = GpuRenderer::new(&device);
-        let flat_renderer = GpuRenderer::new(&device);
-        Self { window, surface, device, queue, config, renderer, flat_renderer, scene: Scene::default() }
+        Self { window, surface, device, queue, config, renderer }
     }
 
     fn resize(&mut self, size: PhysicalSize<u32>) {
@@ -87,22 +111,20 @@ impl Gpu {
         self.surface.configure(&self.device, &self.config);
     }
 
-    fn render(&mut self, gui_scale: f32, time: f32, use_fallback: bool) {
+    fn render(&mut self, demo: &mut Demo, gui_scale: f32, time: f32, use_fallback: bool) -> DrawStats {
         let frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame) | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
                 self.surface.configure(&self.device, &self.config);
-                return;
+                return DrawStats::default();
             }
-            _ => return,
+            _ => return DrawStats::default(),
         };
         let format = self.config.format.remove_srgb_suffix();
         let view = frame.texture.create_view(&wgpu::TextureViewDescriptor { format: Some(format), ..Default::default() });
         let size = [self.config.width, self.config.height];
         let gui = [size[0] as f32 / gui_scale, size[1] as f32 / gui_scale];
-
-        let mut world = world(gui, time);
-        yuyu_graphics::demo::quads_page(&mut self.scene, gui, time);
+        let scene = compose(demo, gui, time, use_fallback);
 
         let mut encoder = self.device.create_command_encoder(&Default::default());
         {
@@ -118,21 +140,13 @@ impl Gpu {
             });
         }
         let caps = DoorCaps { layer: Layer::AboveAll, backdrop: false };
-        // Un moteur ne dessine qu'une scène par image (son tampon est réécrit à chaque appel) :
-        // le monde et la page passent ensemble, sauf en repli où la page a son propre moteur.
-        if use_fallback {
-            // Le repli : la scène en formes unies, comme le dessinerait le DrawContext du jeu.
-            let mut flat = FlatCanvas { scene: Scene::new(gui) };
-            fallback::paint(&self.scene, &mut flat);
-            self.renderer.draw(GpuFrame { device: &self.device, queue: &self.queue, encoder: &mut encoder, target: &view, format, size, caps }, &world);
-            self.flat_renderer.draw(GpuFrame { device: &self.device, queue: &self.queue, encoder: &mut encoder, target: &view, format, size, caps }, &flat.scene);
-        } else {
-            world.extend(&self.scene);
-            self.renderer.draw(GpuFrame { device: &self.device, queue: &self.queue, encoder: &mut encoder, target: &view, format, size, caps }, &world);
-        }
+        // Un moteur ne dessine qu'une scène par image (ses tampons sont réécrits à chaque appel) :
+        // le monde et la page passent ensemble.
+        let stats = self.renderer.draw(GpuFrame { device: &self.device, queue: &self.queue, encoder: &mut encoder, target: &view, format, size, caps }, &scene);
         self.queue.submit([encoder.finish()]);
         self.window.pre_present_notify();
         self.queue.present(frame);
+        stats
     }
 }
 
@@ -151,7 +165,7 @@ fn world(gui: [f32; 2], time: f32) -> Scene {
 }
 
 /// Une image de 1280×720 à l'échelle 2, dessinée hors écran et écrite en PNG.
-async fn snapshot(path: &std::path::Path, use_fallback: bool) {
+async fn snapshot(path: &std::path::Path, use_fallback: bool, page: Page) {
     let instance = wgpu::Instance::default();
     let adapter = instance.request_adapter(&Default::default()).await.expect("carte graphique");
     let (device, queue) = adapter.request_device(&Default::default()).await.expect("device");
@@ -170,16 +184,9 @@ async fn snapshot(path: &std::path::Path, use_fallback: bool) {
     });
     let view = texture.create_view(&Default::default());
     let gui = [size[0] as f32 / 2.0, size[1] as f32 / 2.0];
-    let mut page = Scene::default();
-    yuyu_graphics::demo::quads_page(&mut page, gui, 1.0);
-    let mut scene = world(gui, 0.0);
-    if use_fallback {
-        let mut flat = FlatCanvas { scene: Scene::new(gui) };
-        fallback::paint(&page, &mut flat);
-        scene.extend(&flat.scene);
-    } else {
-        scene.extend(&page);
-    }
+    let mut demo = Demo::new();
+    demo.set_page(page);
+    let scene = compose(&mut demo, gui, 1.0, use_fallback);
     let mut renderer = GpuRenderer::new(&device);
     let mut encoder = device.create_command_encoder(&Default::default());
     let caps = DoorCaps { layer: Layer::AboveAll, backdrop: false };
@@ -201,7 +208,7 @@ async fn snapshot(path: &std::path::Path, use_fallback: bool) {
     device.poll(wgpu::PollType::wait_indefinitely()).expect("attente du GPU");
     let pixels = buffer.slice(..).get_mapped_range().expect("tampon relu").to_vec();
     std::fs::write(path, png(size[0], size[1], &pixels)).expect("écriture du PNG");
-    println!("{} : {} quads, {} appel(s) de dessin", path.display(), stats.quads, stats.draw_calls);
+    println!("{} : {} quads, {} lettres, {} appel(s) de dessin", path.display(), stats.quads, stats.glyphs, stats.draw_calls);
 }
 
 /// Un PNG RGBA 8 bits, sans compression (blocs « stored » de deflate) : assez pour un aperçu.
@@ -255,12 +262,31 @@ fn png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
 }
 
 /// Un faux `DrawContext` : les formes unies du repli, redessinées par le GPU sans arrondi, sans
-/// dégradé ni anticrénelage, comme le jeu les dessine.
+/// dégradé ni anticrénelage, comme le jeu les dessine ; le texte à une seule taille (8 pixels),
+/// comme la police du jeu.
 struct FlatCanvas {
     scene: Scene,
+    texts: TextCache,
+}
+
+impl FlatCanvas {
+    const FONT: TextStyle = TextStyle::new(8.0, Face::Body);
 }
 
 impl Canvas for FlatCanvas {
+    fn text(&mut self, text: &str, at: [f32; 2], argb: u32) {
+        let laid = self.texts.get(text, &Self::FONT, None);
+        self.scene.push_text([at[0], at[1] - 2.0], &laid, Color::argb(argb));
+    }
+    fn text_width(&mut self, text: &str) -> f32 {
+        self.texts.get(text, &Self::FONT, None).size[0]
+    }
+    fn push_clip(&mut self, rect: [f32; 4]) {
+        self.scene.push_clip(Rect::new(rect[0], rect[1], rect[2], rect[3]));
+    }
+    fn pop_clip(&mut self) {
+        self.scene.pop_clip();
+    }
     fn fill(&mut self, rect: [f32; 4], argb: u32) {
         self.scene.push(Quad::new(Rect::new(rect[0], rect[1], rect[2], rect[3]), Fill::Solid(Color::argb(argb))));
     }
@@ -312,16 +338,22 @@ impl ApplicationHandler for App {
             WindowEvent::KeyboardInput { event: KeyEvent { logical_key, state: ElementState::Pressed, .. }, .. } => match logical_key {
                 Key::Character(c) if ["1", "2", "3", "4"].contains(&c.as_str()) => self.gui_scale = c.parse().unwrap_or(2.0),
                 Key::Character(c) if c.eq_ignore_ascii_case("f") => self.fallback = !self.fallback,
+                Key::Named(NamedKey::ArrowRight | NamedKey::Tab) => self.demo.key(demo::Key::Next),
+                Key::Named(NamedKey::ArrowLeft) => self.demo.key(demo::Key::Previous),
                 Key::Named(NamedKey::Escape) => event_loop.exit(),
                 _ => {}
             },
             WindowEvent::RedrawRequested => {
-                gpu.render(self.gui_scale, self.started.elapsed().as_secs_f32(), self.fallback);
+                self.stats = gpu.render(&mut self.demo, self.gui_scale, self.started.elapsed().as_secs_f32(), self.fallback);
                 self.frames += 1;
                 if self.last_title.elapsed().as_secs_f32() >= 1.0 {
                     let fps = self.frames as f32 / self.last_title.elapsed().as_secs_f32();
                     let engine = if self.fallback { "repli" } else { "GPU" };
-                    gpu.window.set_title(&format!("yuyu-graphics — aperçu ({engine}, échelle {}, {fps:.0} i/s)", self.gui_scale));
+                    let s = self.stats;
+                    gpu.window.set_title(&format!(
+                        "yuyu-graphics — aperçu ({engine}, échelle {}, {fps:.0} i/s, {} quads, {} lettres, {} appels)",
+                        self.gui_scale, s.quads, s.glyphs, s.draw_calls
+                    ));
                     self.frames = 0;
                     self.last_title = Instant::now();
                 }

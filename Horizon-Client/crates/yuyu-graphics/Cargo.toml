@@ -17,6 +17,14 @@ own-wgpu = ["dep:wgpu"]
 [dependencies]
 # Même version que le jeu : sur mobile et dans l'aperçu, c'est elle qui dessine.
 wgpu = { version = "30.0.1", optional = true }
+# Le texte : mise en forme (retour à la ligne, polices de secours, bidirectionnel) et rendu des
+# lettres par swash. Sans les polices du système : seules les nôtres, embarquées (fonts/).
+cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash"] }
+# L'atlas des lettres (rangement par étagères, comme glyphon).
+etagere = "0.3"
+# La mise en page (flexbox, grille) : la version de content-core, dont le code de mise en page
+# rejoindra cette bibliothèque (feuille-de-route.md, phase 3).
+taffy = "0.14.0"
 
 # Les paquets que le launcher prend dans le jeu au lieu de les construire (route « registry »,
 # `registry.rs`) : la bibliothèque doit dessiner avec le `device` du jeu, donc avec SON wgpu. Absent

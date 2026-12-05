@@ -5,9 +5,19 @@
 //! qu'Horizon ajouterait) remplit ce contrat et appelle [`GpuRenderer::draw`] ; rien d'autre dans la
 //! bibliothèque ne sait d'où vient le GPU.
 //!
+//! **L'ordre des calques** (bibliotheque-graphique.md § Le regroupement des dessins, le modèle de
+//! GPUI) : la scène est parcourue dans l'ordre où le client l'a remplie, et découpée en **séries**
+//! de même sorte (quads, lettres) et de même découpe. Chaque série est un seul appel de dessin
+//! instancié. Une liste par-dessus un panneau passe donc par-dessus son texte aussi : rien ne
+//! dessine les lettres dans un lot à part.
+//!
 //! Règles de performance (bibliotheque-graphique.md § Les règles de performance) : un pipeline par
-//! format de cible, créé une fois ; un tampon d'instances gardé et seulement agrandi (par deux) ;
-//! un envoi par image ; aucune passe quand la scène est vide.
+//! sorte et par format de cible, créé une fois ; des tampons d'instances gardés d'une image à
+//! l'autre et seulement agrandis (par deux) ; un envoi par tampon et par image ; une seule passe ;
+//! rien quand la scène est vide. Les lettres sont rendues une fois, à leur taille en pixels, et
+//! gardées dans un atlas (envoi par zone).
+
+mod atlas;
 
 /// Le wgpu avec lequel dessiner : celui du jeu sur PC (branché par le launcher), sinon celui de la
 /// fonctionnalité `own-wgpu`. Une porte nomme ses types par ce chemin, pour être sûre de parler du
@@ -15,7 +25,9 @@
 pub use wgpu;
 
 use crate::door::DoorCaps;
-use crate::scene::{Fill, Primitive, Quad, Scene, MAX_STOPS};
+use crate::scene::{Color, Fill, Primitive, Quad, Rect, Scene, MAX_STOPS};
+use crate::text::TextRun;
+use atlas::{Atlas, Lookup};
 
 /// Ce qu'une porte donne à la bibliothèque pour dessiner une image.
 pub struct GpuFrame<'a> {
@@ -36,120 +48,120 @@ pub struct GpuFrame<'a> {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DrawStats {
     pub quads: usize,
+    pub glyphs: usize,
     pub draw_calls: usize,
 }
 
 /// Les `f32` d'une instance de quad, alignés comme `Quad` dans `quad.wgsl` (256 octets).
 const QUAD_FLOATS: usize = 64;
-const QUAD_BYTES: u64 = (QUAD_FLOATS * 4) as u64;
+/// Les `f32` d'une lettre, alignés comme `Glyph` dans `glyph.wgsl` (48 octets).
+const GLYPH_FLOATS: usize = 12;
 
-/// Le moteur GPU : ses pipelines et ses tampons, gardés d'une image à l'autre.
-pub struct GpuRenderer {
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Kind {
+    Quads,
+    Glyphs,
+}
+
+/// Une série : des instances consécutives d'une sorte, sous une même découpe (en pixels).
+#[derive(Clone, Copy, Debug)]
+struct Batch {
+    kind: Kind,
+    start: u32,
+    end: u32,
+    scissor: [u32; 4],
+}
+
+/// Un pipeline instancié : son shader, ses pipelines par format, son tampon d'instances.
+struct Instanced {
+    label: &'static str,
     shader: wgpu::ShaderModule,
     layout: wgpu::BindGroupLayout,
     pipeline_layout: wgpu::PipelineLayout,
     pipelines: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
-    globals: wgpu::Buffer,
     instances: wgpu::Buffer,
-    /// En quads.
+    /// En instances.
     capacity: u64,
-    group: wgpu::BindGroup,
-    /// Préparées une fois, réutilisées : aucune allocation par image en régime normal.
-    staging: Vec<f32>,
+    floats: usize,
+    group: Option<wgpu::BindGroup>,
 }
 
-impl GpuRenderer {
-    pub fn new(device: &wgpu::Device) -> Self {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("yuyu-graphics quad"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("quad.wgsl").into()),
-        });
+impl Instanced {
+    fn new(device: &wgpu::Device, label: &'static str, source: &'static str, floats: usize, texture: bool) -> Self {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(label), source: wgpu::ShaderSource::Wgsl(source.into()) });
         let visibility = wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT;
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("yuyu-graphics quad"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
+        let mut entries = vec![
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility,
+                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility,
+                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None },
+                count: None,
+            },
+        ];
+        if texture {
+            entries.push(wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
                 },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Storage { read_only: true },
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-            ],
-        });
+                count: None,
+            });
+        }
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some(label), entries: &entries });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("yuyu-graphics quad"),
+            label: Some(label),
             bind_group_layouts: &[Some(&layout)],
             ..Default::default()
         });
-        let globals = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("yuyu-graphics globals"),
-            size: 16,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
         let capacity = 64;
-        let instances = Self::instance_buffer(device, capacity);
-        let group = Self::bind_group(device, &layout, &globals, &instances);
-        Self {
-            shader,
-            layout,
-            pipeline_layout,
-            pipelines: Vec::new(),
-            globals,
-            instances,
-            capacity,
-            group,
-            staging: Vec::new(),
+        let instances = instance_buffer(device, label, capacity, floats);
+        Self { label, shader, layout, pipeline_layout, pipelines: Vec::new(), instances, capacity, floats, group: None }
+    }
+
+    /// Agrandit le tampon pour `count` instances ; rend vrai s'il a été refait.
+    fn reserve(&mut self, device: &wgpu::Device, count: u64) -> bool {
+        if count <= self.capacity {
+            return false;
         }
+        while self.capacity < count {
+            self.capacity *= 2;
+        }
+        self.instances = instance_buffer(device, self.label, self.capacity, self.floats);
+        self.group = None;
+        true
     }
 
-    fn instance_buffer(device: &wgpu::Device, capacity: u64) -> wgpu::Buffer {
-        device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("yuyu-graphics quads"),
-            size: capacity * QUAD_BYTES,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        })
+    fn bind(&mut self, device: &wgpu::Device, globals: &wgpu::Buffer, texture: Option<&wgpu::TextureView>) {
+        if self.group.is_some() {
+            return;
+        }
+        let mut entries = vec![
+            wgpu::BindGroupEntry { binding: 0, resource: globals.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 1, resource: self.instances.as_entire_binding() },
+        ];
+        if let Some(view) = texture {
+            entries.push(wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(view) });
+        }
+        self.group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(self.label), layout: &self.layout, entries: &entries }));
     }
 
-    fn bind_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, globals: &wgpu::Buffer, instances: &wgpu::Buffer) -> wgpu::BindGroup {
-        device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("yuyu-graphics quad"),
-            layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: globals.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: instances.as_entire_binding() },
-            ],
-        })
-    }
-
-    fn pipeline(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) -> &wgpu::RenderPipeline {
-        if let Some(i) = self.pipelines.iter().position(|(f, _)| *f == format) {
-            return &self.pipelines[i].1;
+    fn pipeline(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) {
+        if self.pipelines.iter().any(|(f, _)| *f == format) {
+            return;
         }
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("yuyu-graphics quad"),
+            label: Some(self.label),
             layout: Some(&self.pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &self.shader,
-                entry_point: Some("vs_main"),
-                buffers: &[],
-                compilation_options: Default::default(),
-            },
+            vertex: wgpu::VertexState { module: &self.shader, entry_point: Some("vs_main"), buffers: &[], compilation_options: Default::default() },
             fragment: Some(wgpu::FragmentState {
                 module: &self.shader,
                 entry_point: Some("fs_main"),
@@ -167,7 +179,51 @@ impl GpuRenderer {
             cache: None,
         });
         self.pipelines.push((format, pipeline));
-        &self.pipelines.last().expect("pipeline ajouté").1
+    }
+
+    fn get(&self, format: wgpu::TextureFormat) -> &wgpu::RenderPipeline {
+        &self.pipelines.iter().find(|(f, _)| *f == format).expect("pipeline préparé").1
+    }
+}
+
+fn instance_buffer(device: &wgpu::Device, label: &str, capacity: u64, floats: usize) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size: capacity * (floats as u64) * 4,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+/// Le moteur GPU : ses pipelines, ses tampons et son atlas, gardés d'une image à l'autre.
+pub struct GpuRenderer {
+    globals: wgpu::Buffer,
+    quads: Instanced,
+    glyphs: Instanced,
+    atlas: Atlas,
+    /// Préparés une fois, réutilisés : aucune allocation par image en régime normal.
+    quad_staging: Vec<f32>,
+    glyph_staging: Vec<f32>,
+    batches: Vec<Batch>,
+}
+
+impl GpuRenderer {
+    pub fn new(device: &wgpu::Device) -> Self {
+        let globals = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("yuyu-graphics globals"),
+            size: 16,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        Self {
+            globals,
+            quads: Instanced::new(device, "yuyu-graphics quads", include_str!("quad.wgsl"), QUAD_FLOATS, false),
+            glyphs: Instanced::new(device, "yuyu-graphics glyphs", include_str!("glyph.wgsl"), GLYPH_FLOATS, true),
+            atlas: Atlas::new(device),
+            quad_staging: Vec::new(),
+            glyph_staging: Vec::new(),
+            batches: Vec::new(),
+        }
     }
 
     /// Dessine la scène dans l'image que donne la porte.
@@ -179,29 +235,37 @@ impl GpuRenderer {
         let gui = scene.size();
         let scale = if gui[0] > 0.0 { frame.size[0] as f32 / gui[0] } else { 1.0 };
 
-        self.staging.clear();
-        for item in scene.items() {
-            match item {
-                Primitive::Quad(quad) => encode(quad, &mut self.staging),
+        // Un atlas plein est vidé (ou agrandi) et la scène reprise : les lettres déjà placées dans
+        // cette image pointeraient sinon vers des places réattribuées.
+        let mut tries = 0;
+        while !self.encode(frame.queue, scene, scale, frame.size) {
+            tries += 1;
+            if tries > 2 {
+                break;
+            }
+            if self.atlas.grow_or_clear(frame.device) {
+                self.glyphs.group = None;
             }
         }
-        let count = (self.staging.len() / QUAD_FLOATS) as u64;
-        if count > self.capacity {
-            while self.capacity < count {
-                self.capacity *= 2;
-            }
-            self.instances = Self::instance_buffer(frame.device, self.capacity);
-            self.group = Self::bind_group(frame.device, &self.layout, &self.globals, &self.instances);
-        }
+
+        let quad_count = (self.quad_staging.len() / QUAD_FLOATS) as u64;
+        let glyph_count = (self.glyph_staging.len() / GLYPH_FLOATS) as u64;
+        self.quads.reserve(frame.device, quad_count);
+        self.glyphs.reserve(frame.device, glyph_count);
         let srgb = if frame.format.is_srgb() { 1.0 } else { 0.0 };
         let globals = [frame.size[0] as f32, frame.size[1] as f32, srgb, scale];
         frame.queue.write_buffer(&self.globals, 0, &floats_to_bytes(&globals));
-        frame.queue.write_buffer(&self.instances, 0, &floats_to_bytes(&self.staging));
+        if quad_count > 0 {
+            frame.queue.write_buffer(&self.quads.instances, 0, &floats_to_bytes(&self.quad_staging));
+        }
+        if glyph_count > 0 {
+            frame.queue.write_buffer(&self.glyphs.instances, 0, &floats_to_bytes(&self.glyph_staging));
+        }
+        self.quads.bind(frame.device, &self.globals, None);
+        self.glyphs.bind(frame.device, &self.globals, Some(self.atlas.view()));
+        self.quads.pipeline(frame.device, frame.format);
+        self.glyphs.pipeline(frame.device, frame.format);
 
-        let device = frame.device;
-        let format = frame.format;
-        self.pipeline(device, format);
-        let pipeline = &self.pipelines.iter().find(|(f, _)| *f == format).expect("pipeline préparé").1;
         let attachments = [Some(wgpu::RenderPassColorAttachment {
             view: frame.target,
             resolve_target: None,
@@ -213,21 +277,131 @@ impl GpuRenderer {
             color_attachments: &attachments,
             ..Default::default()
         });
-        pass.set_pipeline(pipeline);
-        pass.set_bind_group(0, &self.group, &[]);
-        pass.draw(0..6, 0..count as u32);
-        DrawStats { quads: count as usize, draw_calls: 1 }
+        let mut draw_calls = 0;
+        let mut current: Option<Kind> = None;
+        for batch in &self.batches {
+            if batch.end <= batch.start || batch.scissor[2] == 0 || batch.scissor[3] == 0 {
+                continue;
+            }
+            let pipe = match batch.kind {
+                Kind::Quads => &self.quads,
+                Kind::Glyphs => &self.glyphs,
+            };
+            if current != Some(batch.kind) {
+                pass.set_pipeline(pipe.get(frame.format));
+                pass.set_bind_group(0, pipe.group.as_ref().expect("groupe préparé"), &[]);
+                current = Some(batch.kind);
+            }
+            let [x, y, w, h] = batch.scissor;
+            pass.set_scissor_rect(x, y, w, h);
+            pass.draw(0..6, batch.start..batch.end);
+            draw_calls += 1;
+        }
+        DrawStats { quads: quad_count as usize, glyphs: glyph_count as usize, draw_calls }
+    }
+
+    /// Remplit les tampons et les séries. Rend faux si l'atlas est plein (à refaire).
+    fn encode(&mut self, queue: &wgpu::Queue, scene: &Scene, scale: f32, size: [u32; 2]) -> bool {
+        self.quad_staging.clear();
+        self.glyph_staging.clear();
+        self.batches.clear();
+        let full = [0, 0, size[0], size[1]];
+        let mut clips: Vec<[u32; 4]> = Vec::new();
+        let mut clip_rects: Vec<Rect> = Vec::new();
+        for item in scene.items() {
+            let scissor = clips.last().copied().unwrap_or(full);
+            match item {
+                Primitive::Quad(quad) => {
+                    let index = (self.quad_staging.len() / QUAD_FLOATS) as u32;
+                    encode_quad(quad, &mut self.quad_staging);
+                    extend(&mut self.batches, Kind::Quads, index, scissor);
+                }
+                Primitive::Text(run) => {
+                    let before = (self.glyph_staging.len() / GLYPH_FLOATS) as u32;
+                    if !self.encode_text(queue, run, scale) {
+                        return false;
+                    }
+                    let after = (self.glyph_staging.len() / GLYPH_FLOATS) as u32;
+                    for index in before..after {
+                        extend(&mut self.batches, Kind::Glyphs, index, scissor);
+                    }
+                }
+                Primitive::ClipPush(rect) => {
+                    let rect = clip_rects.last().map_or(*rect, |outer| outer.intersect(rect));
+                    clip_rects.push(rect);
+                    clips.push(to_scissor(rect, scale, size));
+                }
+                Primitive::ClipPop => {
+                    clip_rects.pop();
+                    clips.pop();
+                }
+            }
+        }
+        true
+    }
+
+    /// Les lettres d'un texte : rendues et rangées dans l'atlas au besoin. Faux si l'atlas est plein.
+    fn encode_text(&mut self, queue: &wgpu::Queue, run: &TextRun, scale: f32) -> bool {
+        let color = run.color;
+        for placed in &run.layout.glyphs {
+            let physical = placed.glyph.physical((run.at[0] * scale, (run.at[1] + placed.baseline) * scale), scale);
+            let entry = match self.atlas.get(queue, physical.cache_key) {
+                Lookup::Found(Some(entry)) => entry,
+                // Une espace, ou une lettre que la police ne sait pas rendre en masque.
+                Lookup::Found(None) => continue,
+                Lookup::Full => return false,
+            };
+            let x = (physical.x + entry.left) as f32;
+            let y = (physical.y - entry.top) as f32;
+            self.glyph_staging.extend_from_slice(&[
+                x,
+                y,
+                entry.size[0] as f32,
+                entry.size[1] as f32,
+                entry.origin[0] as f32,
+                entry.origin[1] as f32,
+                0.0,
+                0.0,
+                color.r,
+                color.g,
+                color.b,
+                color.a,
+            ]);
+        }
+        true
     }
 }
 
+/// Ajoute l'instance `index` à la dernière série si elle la prolonge, sinon ouvre une série.
+fn extend(batches: &mut Vec<Batch>, kind: Kind, index: u32, scissor: [u32; 4]) {
+    if let Some(last) = batches.last_mut() {
+        if last.kind == kind && last.scissor == scissor && last.end == index {
+            last.end = index + 1;
+            return;
+        }
+    }
+    batches.push(Batch { kind, start: index, end: index + 1, scissor });
+}
+
+/// Une découpe en pixels d'interface → un rectangle de découpe du GPU, dans la cible.
+fn to_scissor(rect: Rect, scale: f32, size: [u32; 2]) -> [u32; 4] {
+    let clamp_x = |v: f32| (v.max(0.0) as u32).min(size[0]);
+    let clamp_y = |v: f32| (v.max(0.0) as u32).min(size[1]);
+    let x0 = clamp_x((rect.x * scale).floor());
+    let y0 = clamp_y((rect.y * scale).floor());
+    let x1 = clamp_x(((rect.x + rect.w) * scale).ceil());
+    let y1 = clamp_y(((rect.y + rect.h) * scale).ceil());
+    [x0, y0, x1.saturating_sub(x0), y1.saturating_sub(y0)]
+}
+
 /// Les `f32` d'un quad, dans l'ordre de `Quad` dans `quad.wgsl`.
-fn encode(quad: &Quad, out: &mut Vec<f32>) {
+fn encode_quad(quad: &Quad, out: &mut Vec<f32>) {
     let start = out.len();
     let r = quad.rect;
     out.extend_from_slice(&[r.x, r.y, r.w, r.h]);
     out.extend_from_slice(&quad.clamped_radii());
     let border = quad.border.filter(|b| b.width > 0.0);
-    let color = |c: crate::scene::Color| [c.r, c.g, c.b, c.a];
+    let color = |c: Color| [c.r, c.g, c.b, c.a];
     out.extend_from_slice(&border.map_or([0.0; 4], |b| color(b.color)));
     let shadow = quad.shadow.filter(|s| s.color.a > 0.0);
     out.extend_from_slice(&shadow.map_or([0.0; 4], |s| color(s.color)));
@@ -279,10 +453,39 @@ mod tests {
             .radius(1.0)
             .border(1.0, Color::argb(0xFFFFFFFF))
             .shadow(Shadow { offset: [1.0, 2.0], blur: 4.0, spread: 1.0, color: Color::argb(0x80000000) });
-        encode(&quad, &mut out);
+        encode_quad(&quad, &mut out);
         assert_eq!(out.len(), QUAD_FLOATS);
         assert_eq!(&out[0..4], &[1.0, 2.0, 3.0, 4.0]);
         assert_eq!(out[19], MAX_STOPS as f32, "arrêts limités");
         assert_eq!(&out[20..24], &[1.0, 2.0, 0.0, 1.0]);
+    }
+
+    #[test]
+    fn les_series_suivent_l_ordre_des_calques() {
+        let full = [0, 0, 100, 100];
+        let mut batches = Vec::new();
+        // panneau, son texte, une liste par-dessus, le texte de la liste
+        extend(&mut batches, Kind::Quads, 0, full);
+        extend(&mut batches, Kind::Glyphs, 0, full);
+        extend(&mut batches, Kind::Glyphs, 1, full);
+        extend(&mut batches, Kind::Quads, 1, full);
+        extend(&mut batches, Kind::Quads, 2, full);
+        extend(&mut batches, Kind::Glyphs, 2, full);
+        let kinds: Vec<(Kind, u32, u32)> = batches.iter().map(|b| (b.kind, b.start, b.end)).collect();
+        assert_eq!(kinds, [(Kind::Quads, 0, 1), (Kind::Glyphs, 0, 2), (Kind::Quads, 1, 3), (Kind::Glyphs, 2, 3)]);
+    }
+
+    #[test]
+    fn une_decoupe_coupe_la_serie() {
+        let mut batches = Vec::new();
+        extend(&mut batches, Kind::Quads, 0, [0, 0, 100, 100]);
+        extend(&mut batches, Kind::Quads, 1, [10, 10, 20, 20]);
+        assert_eq!(batches.len(), 2);
+    }
+
+    #[test]
+    fn la_decoupe_reste_dans_la_cible() {
+        assert_eq!(to_scissor(Rect::new(-10.0, 5.0, 50.0, 500.0), 2.0, [80, 60]), [0, 10, 80, 50]);
+        assert_eq!(to_scissor(Rect::new(100.0, 100.0, 10.0, 10.0), 1.0, [80, 60]), [80, 60, 0, 0]);
     }
 }

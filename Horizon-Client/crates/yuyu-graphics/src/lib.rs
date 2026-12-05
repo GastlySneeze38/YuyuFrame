@@ -3,7 +3,10 @@
 //!
 //! Conception complète : docs/client-horizon/bibliotheque-graphique.md. En résumé :
 //!
-//! - le client pousse des **primitives** dans une [`Scene`], dans l'ordre de ses calques ;
+//! - le client place ses boîtes avec [`Layout`] (Taffy), met son texte en forme avec [`text`]
+//!   (cosmic-text, nos polices embarquées) ;
+//! - il pousse des **primitives** dans une [`Scene`] (rectangles, texte, découpes), dans l'ordre de
+//!   ses calques ;
 //! - un **moteur** dessine la scène :
 //!   - le moteur GPU ([`gpu`]), quand une **porte** lui donne le GPU du jeu pour l'image en cours
 //!     ([`gpu::GpuFrame`] : le contrat, la seule entrée du GPU) ;
@@ -21,13 +24,17 @@
 pub mod demo;
 pub mod door;
 pub mod fallback;
+pub mod layout;
 pub mod scene;
+pub mod text;
 
 #[cfg(any(feature = "own-wgpu", game_crate = "wgpu"))]
 pub mod gpu;
 
 pub use door::{DoorCaps, Layer};
+pub use layout::Layout;
 pub use scene::{Border, Color, Fill, Quad, Rect, Scene, Shadow};
+pub use text::{Face, TextAlign, TextCache, TextLayout, TextStyle};
 
 /// Le moteur GPU est-il compilé dans cette bibliothèque (un wgpu lui a été donné) ?
 pub const HAS_GPU: bool = cfg!(any(feature = "own-wgpu", game_crate = "wgpu"));

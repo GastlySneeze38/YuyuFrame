@@ -4,9 +4,12 @@
 //! Il sert quand aucune porte ne donne le GPU (accroche disparue sur ce build, sortie HDR, porte
 //! qui ne s'ouvre plus) : le rendu est proche, pas identique. Coins arrondis en éventails de
 //! triangles, contour par superposition, ombre en quelques couches translucides, dégradés réduits à
-//! leur couleur moyenne (sauf un dégradé vertical sans coins, que le jeu sait faire).
+//! leur couleur moyenne (sauf un dégradé vertical sans coins, que le jeu sait faire). Le texte est
+//! redessiné ligne par ligne avec la police du jeu, à sa taille à elle : les lignes restent à leur
+//! place, les lettres n'ont ni notre police ni notre taille.
 
 use crate::scene::{Fill, Primitive, Quad, Rect, Scene};
+use crate::text::{TextAlign, TextRun};
 
 /// Ce que le jeu sait dessiner, en pixels d'interface. Côté mod, c'est le `DrawContext`.
 pub trait Canvas {
@@ -15,17 +18,73 @@ pub trait Canvas {
     fn quad(&mut self, points: [[f32; 2]; 4], argb: u32);
     /// Un dégradé vertical, de `top` en haut à `bottom` en bas.
     fn fill_gradient(&mut self, rect: [f32; 4], top: u32, bottom: u32);
+    /// Une ligne de texte avec la police du jeu, coin haut-gauche en `at`.
+    fn text(&mut self, text: &str, at: [f32; 2], argb: u32) {
+        let _ = (text, at, argb);
+    }
+    /// La largeur d'une ligne avec la police du jeu.
+    fn text_width(&mut self, text: &str) -> f32 {
+        text.chars().count() as f32 * 6.0
+    }
+    /// La hauteur des lettres de la police du jeu.
+    fn text_height(&self) -> f32 {
+        8.0
+    }
+    /// Découpe ce qui suit à `rect` (déjà intersecté avec la découpe en cours).
+    fn push_clip(&mut self, rect: [f32; 4]) {
+        let _ = rect;
+    }
+    fn pop_clip(&mut self) {}
 }
 
 /// Dessine toute la scène. Rend le nombre de formes envoyées au jeu.
 pub fn paint(scene: &Scene, canvas: &mut dyn Canvas) -> usize {
     let mut counter = Counting { inner: canvas, shapes: 0 };
+    let mut clips: Vec<Rect> = Vec::new();
     for item in scene.items() {
         match item {
             Primitive::Quad(quad) => paint_quad(quad, &mut counter),
+            Primitive::Text(run) => paint_text(run, &mut counter),
+            Primitive::ClipPush(rect) => {
+                let rect = clips.last().map_or(*rect, |outer| outer.intersect(rect));
+                clips.push(rect);
+                counter.inner.push_clip([rect.x, rect.y, rect.w, rect.h]);
+            }
+            Primitive::ClipPop => {
+                if clips.pop().is_some() {
+                    counter.inner.pop_clip();
+                }
+            }
         }
     }
+    // Une découpe laissée ouverte ne doit pas couper ce que le jeu dessine ensuite.
+    for _ in clips {
+        counter.inner.pop_clip();
+    }
     counter.shapes
+}
+
+fn paint_text(run: &TextRun, canvas: &mut Counting<'_>) {
+    let argb = run.color.to_argb();
+    let glyph_height = canvas.inner.text_height();
+    for line in &run.layout.lines {
+        let text = line.text.trim_end();
+        if text.is_empty() {
+            continue;
+        }
+        // Les lignes gardent leur place ; dans la ligne, la police du jeu n'a pas notre largeur,
+        // donc l'alignement est refait avec sa largeur à elle.
+        let width = canvas.inner.text_width(text);
+        let box_width = run.layout.size[0];
+        let x = match run.layout.style.align {
+            TextAlign::Left => line.x,
+            TextAlign::Center => (box_width - width) / 2.0,
+            TextAlign::Right => box_width - width,
+        };
+        let y = line.top + (line.height - glyph_height) / 2.0;
+        canvas.shapes += 1;
+        canvas.inner.text(text, [(run.at[0] + x).round(), (run.at[1] + y).round()], argb);
+    }
 }
 
 struct Counting<'a> {

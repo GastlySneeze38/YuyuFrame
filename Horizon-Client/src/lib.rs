@@ -121,6 +121,8 @@ impl Hooks for YuyuFrame {
             if event.key == "key.keyboard.p" && settings::flag(settings::DEV_PANIC_KEY) {
                 panic!("panique volontaire (touche P, réglage {})", settings::DEV_PANIC_KEY);
             }
+            // Les flèches et Tab changent de page de l'écran de tests.
+            screen::key(&event.key);
             Flow::Continue
         })
     }
