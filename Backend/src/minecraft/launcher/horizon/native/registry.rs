@@ -295,6 +295,12 @@ pub(super) fn compile(
         for feature in &rewritten.features {
             args.push(format!("--cfg\nfeature=\"{feature}\""));
         }
+        // Les brackets retenus pour ce build (`client.rs`), sur la crate du mod seulement.
+        if root {
+            for cfg in &bundle.cfgs {
+                args.push(format!("--cfg\n{cfg}"));
+            }
+        }
         let text = args.join("\n");
         // Nommé par son contenu : cargo voit un argument différent quand il
         // change, et recompile.

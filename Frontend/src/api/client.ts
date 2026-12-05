@@ -244,6 +244,13 @@ export interface AgentStatus {
   /** Version de Java exigée par l'agent, pour l'expliquer sans la coder en
    *  dur ici. */
   min_java: number
+  /** Les options du client intégré (onglet Paramètres du jeu, onglet Options
+   *  des mods, lien d'options) s'appliquent ici : celles de l'agent Java. Faux
+   *  sur Horizon, dont le client n'a pas encore d'options. Absent d'un
+   *  launcher plus ancien : lire `available`. */
+  options?: boolean
+  /** Instance Horizon : le client intégré y est le client Horizon. */
+  horizon?: boolean
 }
 
 /** L'avis du compte connecté. `comment` vide = note seule, non publiée sur

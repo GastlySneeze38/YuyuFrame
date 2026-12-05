@@ -44,9 +44,22 @@ pub enum AgentBlock {
     Loader,
     /// L'installation du launcher n'a pas les fichiers de l'agent.
     Files,
-    /// Une instance Horizon : le jeu est réécrit en Rust, il n'y a pas de
-    /// JVM où charger un agent.
+    /// Une instance Horizon là où le client YuyuFrame pour Horizon ne se
+    /// charge pas encore : pas de JVM pour l'agent, et le client Horizon
+    /// (`horizon/native/client.rs`) n'existe que sur Windows pour l'instant
+    /// (lié dans le moteur sur téléphone à partir de la phase 5).
     Horizon,
+}
+
+/// Si le client YuyuFrame pour Horizon peut être de la partie : un mod natif
+/// compilé par le launcher, donc là où les mods natifs existent (Windows).
+///
+/// **Builds de développement seulement, pour l'instant** : le client n'a encore
+/// rien à offrir (phase 1 de docs/client-horizon/feuille-de-route.md), et le
+/// proposer aux joueurs leur ferait télécharger le compilateur (~510 Mo) pour
+/// un écran vide. À ouvrir quand il aura ses premiers modules.
+fn horizon_client_available() -> bool {
+    cfg!(all(target_os = "windows", debug_assertions))
 }
 
 /// `true` si un profil de mixins couvre cette version.
@@ -67,7 +80,7 @@ pub fn version_supported(version_id: &str) -> bool {
 /// moddé, dont on sait d'avance qu'il partira en Java 8.
 pub fn blocked_by(version_id: &str, loader: Option<&str>) -> Option<AgentBlock> {
     if loader == Some(super::horizon::LOADER) {
-        return Some(AgentBlock::Horizon);
+        return (!horizon_client_available()).then_some(AgentBlock::Horizon);
     }
     if !version_supported(version_id) {
         return Some(AgentBlock::Version);

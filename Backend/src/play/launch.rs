@@ -328,6 +328,11 @@ pub async fn launch_game(
                     connect_server: connect_server.as_deref(),
                     window_size,
                     pinned: &instance.loader_version,
+                    // Le même choix que le client intégré d'une partie Java,
+                    // là où le client Horizon existe (`agent_compat`).
+                    with_client: use_agent.unwrap_or(true)
+                        && launcher::agent_blocked_by(&instance.mc_version, Some(&instance.loader)).is_none(),
+                    run_id: &run_id,
                 },
                 cancel_rx,
             )
@@ -600,14 +605,25 @@ pub struct AgentStatus {
     /// Version de Java qu'exige l'agent, pour l'expliquer sans la coder en
     /// dur dans l'interface.
     pub min_java: u32,
+    /// `true` si les options du client intégré (onglet Paramètres du jeu,
+    /// onglet Options des mods, lien d'options) s'appliquent : celles de
+    /// l'agent Java. Le client Horizon n'a pas encore de modules, donc pas
+    /// d'options à régler depuis le launcher.
+    pub options: bool,
+    /// `true` sur une instance Horizon : le client intégré y est le client
+    /// Horizon (`horizon/native/client.rs`), pas l'agent Java.
+    pub horizon: bool,
 }
 
 #[tauri::command]
 pub fn launcher_agent_status(mc_version: String, loader: Option<String>) -> AgentStatus {
     let block = launcher::agent_blocked_by(&mc_version, loader.as_deref());
+    let horizon = loader.as_deref() == Some(launcher::horizon::LOADER);
     AgentStatus {
         available: block.is_none(),
         block,
         min_java: launcher::AGENT_MIN_JAVA,
+        options: block.is_none() && !horizon,
+        horizon,
     }
 }

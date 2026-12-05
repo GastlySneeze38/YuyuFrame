@@ -3,9 +3,11 @@
 Le client en jeu de YuyuFrame (modules, menu, éditeur de HUD) pour Horizon, le Minecraft 26.3 réécrit
 en Rust. C'est le pendant de `Minecraft-Client/` (l'agent Java).
 
-**État : squelette, rien ne tourne encore (2026-12-04).** Conception et ordre de travail :
-[`docs/client-horizon/`](../../docs/client-horizon/README.md), en particulier la
-[feuille de route](../../docs/client-horizon/feuille-de-route.md).
+**État : phase 1 codée (2026-12-05), pas encore essayée en jeu.** Le launcher le compile et
+l'ajoute aux instances Horizon, **en build de développement seulement**. Une touche (Maj droite)
+ouvre un écran vide, avec journal, réglages, canal avec le launcher et protection contre les
+paniques. Conception et ordre de travail : [`docs/client-horizon/`](../../docs/client-horizon/README.md),
+en particulier la [feuille de route](../../docs/client-horizon/feuille-de-route.md).
 
 ## Ce que c'est
 
@@ -20,7 +22,12 @@ Horizon-Client/
 ├── horizon-mod.toml      l'identité du mod (id, version) et le build épinglé ([native])
 ├── Cargo.toml            yuyu-horizon-mod : la crate du mod, la seule qui parle à Horizon
 ├── src/
-│   ├── lib.rs            l'entrée : enregistre le client auprès du jeu
+│   ├── lib.rs            l'entrée : les accroches du jeu, chacune passée par guard::run
+│   ├── guard.rs          catch_unwind : une accroche qui panique est notée et coupée
+│   ├── log.rs            le journal, <instance>/horizon/yuyuframe.log
+│   ├── settings.rs       config/yuyuframe/client.properties
+│   ├── channel.rs        le fil du canal avec le launcher (ready, token)
+│   ├── screen.rs         l'écran ouvert par la touche
 │   └── brackets/         les implémentations des points d'accroche, choisies par build
 └── crates/               les crates pures, leur propre workspace, sans Horizon
     ├── yuyu-hook-points/ les points d'accroche : ce qu'on veut faire dans le jeu, pas comment
@@ -28,7 +35,7 @@ Horizon-Client/
     ├── yuyu-client/      le client lui-même : les modules, l'interface, les réglages
     ├── yuyu-graphics/    la bibliothèque graphique, qui dessine toute l'interface (faite pour
     │                     être publiée)
-    └── yuyu-platform/    ce qui dépend du système (canal avec le launcher, fichiers)
+    └── yuyu-platform/    ce qui dépend du système : journal, réglages (.properties), canal
 ```
 
 ## Les règles
@@ -61,26 +68,47 @@ La crate du mod dépend de `.horizon/sdk/api/crates/horizon-mod-api` : le source
 - ou laisser `cargo horizon-mod` (l'outil des auteurs de mods d'Horizon) le faire : n'importe
   laquelle de ses commandes, lancée dans ce dossier, va chercher le SDK du build épinglé.
 
-Sans ce dossier, seules les crates pures se compilent.
+Ce dossier ne sert qu'à l'éditeur (complétion, erreurs à la frappe) : la vraie compilation est
+celle du launcher, qui n'en a pas besoin. En attendant, la référence exacte de l'API du build est le
+code généré que le launcher garde :
+`%APPDATA%\YuyuFrame\horizon\native\gen\<commit12>\target\release\build\horizon-mod-vocab-*\out\mod_api_generated.rs`,
+et le source du build dans `%APPDATA%\YuyuFrame\horizon\native\source\<commit>\`.
 
 ## Vérifier
+
+Les crates pures, sans SDK :
 
 ```
 cargo test --manifest-path crates/Cargo.toml
 ```
 
-Compile et teste les crates pures, sans SDK. La crate du mod, elle, ne se compile qu'avec
-`.horizon/sdk/` en place, et le vrai build est celui du launcher (`minecraft/launcher/horizon/native/`).
+Le mod entier, par la chaîne du launcher (depuis `Launcher-Yuyuframe/Backend`, compilateur et SDK
+déjà installés par un lancement Horizon ; `YF_NATIVE_BASE` = un dossier qui contient
+`.build-commit`, le commit visé) :
+
+```
+cargo test --lib compile_le_client -- --ignored --nocapture
+```
+
+## Essayer en jeu
+
+En build de développement (`run-dev.bat`), le launcher relit ce dossier à chaque lancement d'une
+instance Horizon : modifier le client puis relancer la partie suffit. Il faut avoir accepté les mods
+natifs (Paramètres → Stockage) et laissé « avec le client intégré » sur l'accueil. Dans le jeu :
+Maj droite ouvre l'écran, Échap le ferme, tout est noté dans `<instance>/horizon/yuyuframe.log`. Pour
+la panique volontaire : `dev.panic_key=true` dans `<instance>/config/yuyuframe/client.properties`,
+puis P dans l'écran.
 
 ## Questions ouvertes
 
 À trancher au début des phases concernées :
 
 1. **Le wgpu du jeu dans `yuyu-graphics`** (phase 2). La bibliothèque doit utiliser exactement le wgpu
-   du jeu (`mod_render::wgpu`, 30.0.1 dans le fork), sinon elle ne peut pas se servir de son
-   `device`. Deux pistes : passer par le réexport de `mod_render`, ou déclarer `wgpu = "=30.0.1"`
-   et vérifier que le launcher le lie à la copie du jeu (`facade_crates`).
-2. **`capabilities = []`** dans `horizon-mod.toml` : à confirmer au premier build par le launcher.
+   du jeu (`mod_render::wgpu`), sinon elle ne peut pas se servir de son `device`. Déclarer
+   `wgpu` dans `yuyu-graphics` ne marche pas : la route « registry » compilerait sa propre copie,
+   un autre type que celui du jeu. Le wgpu du jeu passera donc par la crate du mod.
+2. **`capabilities = []`** dans `horizon-mod.toml` : le launcher l'accepte (2026-12-05) ; reste à
+   voir si le jeu l'accepte au chargement.
 3. **Le partage du code de `content-core`** (phase 3) : les dépendances d'un mod natif ne doivent pas
    sortir de son dossier. Les crates partagées avec la DLL de l'agent Java devront être jointes au
    mod au moment où le launcher le prépare.

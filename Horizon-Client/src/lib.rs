@@ -7,18 +7,108 @@
 //!   `surface.json` (docs/client-horizon/brackets.md) ;
 //! - `yuyu_client` : le client lui-même (modules, interface), qui ne connaît que les points
 //!   d'accroche (`yuyu_hook_points`) ;
-//! - `yuyu_graphics` : la bibliothèque graphique.
+//! - `yuyu_graphics` : la bibliothèque graphique ;
+//! - `yuyu_platform` : journal, réglages, canal avec le launcher.
 //!
-//! Règle : toute entrée du jeu dans notre code passe par `catch_unwind`, pour qu'une panique
-//! coupe l'accroche fautive sans fermer le jeu (feuille de route, phase 1.4).
+//! Règle : **toute entrée du jeu dans notre code passe par [`guard::run`]**, pour qu'une panique
+//! coupe l'accroche fautive sans fermer le jeu.
 
 mod brackets;
+mod channel;
+mod guard;
+mod log;
+mod screen;
+mod settings;
 
-use mod_api::{self, Hooks};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use guard::Hook;
+use mod_api::{
+    self, ClientHost, ClientTickPreEvent, Config, ConfigKind, ConfigLoadingEvent, ConfigReloadingEvent, Flow,
+    HostSide, Hooks, KeyRegistration, RegisterConfigsEvent, Registrar, RegistrationContext, ScreenKeyPressedPreEvent,
+    ScreenRenderPostEvent,
+};
+
+/// L'identifiant du mod, celui de `horizon-mod.toml`.
+const MOD_ID: &str = "yuyuframe";
 
 /// Le client, tel que le jeu le voit.
 #[derive(Default)]
-struct YuyuFrame;
+struct YuyuFrame {
+    /// L'écran était ouvert au tick précédent : sert à noter sa fermeture (Échap) au journal.
+    screen_open: AtomicBool,
+}
+
+impl YuyuFrame {
+    fn config(&self, config: &mod_api::ConfigFile) {
+        if config.mod_id == MOD_ID && config.file == settings::FILE {
+            settings::load(&config.text);
+        }
+    }
+}
 
 #[mod_api::horizon_mod]
-impl Hooks for YuyuFrame {}
+impl Hooks for YuyuFrame {
+    fn register(&self, registrar: &mut dyn Registrar, _: &RegistrationContext) {
+        guard::run(Hook::Register, (), || {
+            let mut key = KeyRegistration::new(screen::KEY_ID, screen::DEFAULT_KEY);
+            // Le libellé est une clé de traduction ; sans traduction, le jeu l'affiche tel quel.
+            key.label = "YuyuFrame : ouvrir le menu".into();
+            registrar.register_key_mapping(key);
+            log::info("Touche du menu déclarée (Maj droite par défaut, réglable dans les commandes)");
+        })
+    }
+
+    fn register_configs(&self, _: HostSide, event: &mut RegisterConfigsEvent<'_>) {
+        guard::run(Hook::RegisterConfigs, (), || {
+            let mut config = Config::new(MOD_ID, ConfigKind::Client, settings::DEFAULT);
+            config.file = settings::FILE.into();
+            event.configs.push(config);
+        })
+    }
+
+    fn config_loading(&self, _: HostSide, event: &mut ConfigLoadingEvent<'_>) {
+        guard::run(Hook::ConfigLoading, (), || self.config(event.config))
+    }
+
+    fn config_reloading(&self, _: HostSide, event: &mut ConfigReloadingEvent<'_>) {
+        guard::run(Hook::ConfigLoading, (), || self.config(event.config))
+    }
+
+    fn client_tick_pre(&self, host: &mut dyn ClientHost, _: &mut ClientTickPreEvent) {
+        guard::run(Hook::ClientTick, (), || {
+            channel::start();
+            if host.consume_click(MOD_ID, screen::KEY_ID) {
+                if host.mod_screen_open(screen::ID) {
+                    log::info("Écran YuyuFrame ouvert");
+                } else {
+                    log::info("Écran YuyuFrame refusé par le jeu (un autre écran est ouvert)");
+                }
+            }
+            let open = host.mod_screen() == Some(screen::ID);
+            if self.screen_open.swap(open, Ordering::Relaxed) && !open {
+                log::info("Écran YuyuFrame fermé");
+            }
+        })
+    }
+
+    fn screen_render_post(&self, host: &dyn ClientHost, event: &mut ScreenRenderPostEvent<'_>) {
+        guard::run(Hook::ScreenRender, (), || {
+            if host.mod_screen() == Some(screen::ID) {
+                screen::draw(&mut *event.draw);
+            }
+        })
+    }
+
+    fn screen_key_pressed_pre(&self, host: &dyn ClientHost, event: &mut ScreenKeyPressedPreEvent<'_>) -> Flow {
+        guard::run(Hook::ScreenKey, Flow::Continue, || {
+            if host.mod_screen() != Some(screen::ID) {
+                return Flow::Continue;
+            }
+            if event.key == "key.keyboard.p" && settings::flag(settings::DEV_PANIC_KEY) {
+                panic!("panique volontaire (touche P, réglage {})", settings::DEV_PANIC_KEY);
+            }
+            Flow::Continue
+        })
+    }
+}

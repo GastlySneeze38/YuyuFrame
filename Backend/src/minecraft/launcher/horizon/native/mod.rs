@@ -19,6 +19,7 @@
 //! celui de l'instance — on le propose, sans jamais l'imposer.
 
 pub mod build;
+pub mod client;
 pub mod engine;
 pub mod inject;
 pub mod registry;
@@ -88,8 +89,9 @@ fn publish(app: &tauri::AppHandle, game_dir: &Path, report: &Report) {
 }
 
 /// Au lancement, entre l'installation d'Horizon et la préparation de ses
-/// ressources : compile les mods natifs allumés de l'instance et rend le
-/// dossier du jeu assemblé à lancer, ou `None` s'il n'y a rien à charger.
+/// ressources : compile les mods natifs allumés de l'instance — et le client
+/// YuyuFrame si `with_client` (`client.rs`) — et rend le dossier du jeu
+/// assemblé à lancer, ou `None` s'il n'y a rien à charger.
 #[allow(clippy::too_many_arguments)]
 pub async fn prepare(
     app: &tauri::AppHandle,
@@ -100,10 +102,11 @@ pub async fn prepare(
     game_dir: &Path,
     instance_id: &str,
     console: &str,
+    with_client: bool,
     cancel: &watch::Receiver<bool>,
 ) -> Result<Option<PathBuf>> {
     let dir = game_dir.to_path_buf();
-    let (mods, unreadable) = tokio::task::spawn_blocking(move || build::enabled_mods(&dir))
+    let (mut mods, unreadable) = tokio::task::spawn_blocking(move || build::enabled_mods(&dir))
         .await
         .map_err(|e| anyhow!("{e}"))?;
     let mut report = Report {
@@ -114,6 +117,22 @@ pub async fn prepare(
         builds: HashMap::new(),
         not_allowed: false,
     };
+    // Le client YuyuFrame passe par la même chaîne que les mods du joueur. Un
+    // mod du dossier qui porterait son identifiant lui laisse la place.
+    if with_client {
+        match tokio::task::spawn_blocking(client::bundle).await.map_err(|e| anyhow!("{e}"))? {
+            Some(Ok(bundle)) => {
+                mods.retain(|(_, b)| b.id != client::ID);
+                mods.push((PathBuf::from(format!("{}.hmod", client::ID)), bundle));
+            }
+            Some(Err(e)) => report.left_out.push(LeftOut {
+                id: client::ID.into(),
+                file: format!("{}.hmod", client::ID),
+                reason: Reason::Unreadable { error: e.to_string() },
+            }),
+            None => {}
+        }
+    }
     if mods.is_empty() {
         if report.left_out.is_empty() {
             let _ = std::fs::remove_file(report_path(game_dir));
@@ -125,7 +144,8 @@ pub async fn prepare(
     if !allowed(app).await {
         report.not_allowed = true;
         publish(app, game_dir, &report);
-        log_to_console(app, console, "[Horizon] Mods natifs pas encore autorisés : partie lancée sans eux", "err");
+        let what = if mods.iter().any(|(_, b)| b.any_build) { "Client YuyuFrame et mods natifs" } else { "Mods natifs" };
+        log_to_console(app, console, &format!("[Horizon] {what} pas encore autorisés (Paramètres → Stockage) : partie lancée sans eux"), "err");
         return Ok(None);
     }
 
@@ -163,12 +183,21 @@ pub async fn prepare(
     let prebuilt = sdk::prebuilt(&sdk.runtime())?;
 
     // Ce que chaque mod donne contre ce build ; `surface.json` n'est lu que si
-    // un mod est fait pour un autre build.
-    let needs_surface = mods.iter().any(|(_, b)| b.made_for != commit && b.engine.is_none());
+    // un mod est fait pour un autre build, ou pour les brackets du client.
+    let needs_surface = mods.iter().any(|(_, b)| (b.made_for != commit && b.engine.is_none()) || b.any_build);
     let surface = if needs_surface { sdk::surface(client, &sdk.index).await.ok() } else { None };
     let api_deps = sdk.api().join("deps");
     let mut accepted: Vec<build::Bundle> = Vec::new();
     for (path, mut bundle) in mods {
+        if bundle.any_build {
+            // Sans `surface.json`, tous les points tombent à `none` : le
+            // client démarre quand même, avec moins de modules.
+            client::choose_brackets(&mut bundle, surface.as_ref().unwrap_or(&HashMap::new()));
+            let missing: Vec<&str> = bundle.cfgs.iter().filter(|c| c.ends_with("=\"none\"")).map(String::as_str).collect();
+            if !missing.is_empty() {
+                log_to_console(app, console, &format!("[Horizon] Client YuyuFrame : points sans bracket sur ce build : {}", missing.join(", ")), "err");
+            }
+        }
         match build::judge(&mut bundle, &commit, surface.as_ref(), &prebuilt, &api_deps) {
             Ok(()) => accepted.push(bundle),
             Err(reason) => report.left_out.push(LeftOut {
@@ -255,7 +284,12 @@ pub async fn prepare(
                 tools.as_ref(),
                 &|id, n, total| {
                     let at = 66 + ((n - 1) * 3 / total.max(1)) as u64;
-                    set_progress_monotonic(&app, &floor, at, 100, &format!("Compilation des mods natifs — {id} ({n}/{total})"));
+                    let label = if id == client::ID {
+                        format!("Préparation du client YuyuFrame pour ce build d'Horizon ({n}/{total})")
+                    } else {
+                        format!("Compilation des mods natifs — {id} ({n}/{total})")
+                    };
+                    set_progress_monotonic(&app, &floor, at, 100, &label);
                 },
                 &|| *cancel.borrow(),
             )

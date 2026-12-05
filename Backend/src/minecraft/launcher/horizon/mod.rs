@@ -167,6 +167,13 @@ pub struct HorizonLaunch<'a> {
     /// Sans objet sur téléphone : le moteur est celui de l'APK.
     #[cfg_attr(any(target_os = "android", target_os = "ios"), allow(dead_code))]
     pub pinned: &'a str,
+    /// Jouer avec le client YuyuFrame (`native/client.rs`), comme le client
+    /// intégré d'une partie Java. Sur téléphone, il sera lié dans le moteur.
+    #[cfg_attr(any(target_os = "android", target_os = "ios"), allow(dead_code))]
+    pub with_client: bool,
+    /// La clé de la partie (`state::instance_of`), pour le canal du jeu.
+    #[cfg_attr(any(target_os = "android", target_os = "ios"), allow(dead_code))]
+    pub run_id: &'a str,
 }
 
 /// Les versions d'Horizon, pour l'onglet Installation. Sur Android, une seule :
@@ -264,6 +271,7 @@ async fn desktop_launch(app: tauri::AppHandle, run: HorizonLaunch<'_>, cancel: w
         run.game_dir,
         run.instance_id,
         run.console_label,
+        run.with_client,
         &cancel,
     )
     .await
@@ -362,6 +370,17 @@ async fn desktop_launch(app: tauri::AppHandle, run: HorizonLaunch<'_>, cancel: w
         cmd.arg("--session-file").arg(path);
     }
 
+    // Canal du jeu (`play::game_link`), comme pour une partie Java : « prêt »,
+    // jeton du compte YuyuFrame. Seul le client YuyuFrame s'y connecte, donc
+    // seulement s'il est de la partie. Créé avant le lancement pour que son
+    // nom soit dans l'environnement du jeu, servi après.
+    let game_link = if run.with_client { crate::play::game_link::open() } else { None };
+    if let Some(link) = &game_link {
+        cmd.env(crate::play::game_link::PIPE_ENV, link.name());
+    }
+    // Partagé avec le canal : le premier des deux qui sait le jeu prêt le dit.
+    let ready = Arc::new(AtomicBool::new(false));
+
     let spawned = cmd.spawn();
     let mut child = match spawned {
         Ok(child) => child,
@@ -377,6 +396,15 @@ async fn desktop_launch(app: tauri::AppHandle, run: HorizonLaunch<'_>, cancel: w
     if let Some(id) = run.session_id {
         beat(id, child.id(), app.clone(), stop.clone());
     }
+    let game_link = game_link.map(|link| {
+        link.serve(child.id(), crate::play::game_link::Context {
+            state: app.state::<crate::state::SharedState>().inner().clone(),
+            app: app.clone(),
+            instance_id: run.instance_id.to_string(),
+            run_id: run.run_id.to_string(),
+            ready_sent: ready.clone(),
+        })
+    });
 
     // Prêt quand la fenêtre du jeu se montre. Horizon n'a pas de marqueur à
     // nous : la v0.2.97 écrivait sur sa sortie standard dès l'ouverture, les
@@ -385,7 +413,6 @@ async fn desktop_launch(app: tauri::AppHandle, run: HorizonLaunch<'_>, cancel: w
     // l'interface. On guette donc les deux : la première ligne de la sortie
     // standard (anciennes versions), ou la ligne qui annonce le premier écran
     // (« loading screen shown », « first frame ») sur l'une ou l'autre.
-    let ready = Arc::new(AtomicBool::new(false));
     let last_error = Arc::new(std::sync::Mutex::new(String::new()));
     let signal_ready = {
         let (app, instance, ready) = (app.clone(), run.instance_id.to_string(), ready.clone());
@@ -437,6 +464,9 @@ async fn desktop_launch(app: tauri::AppHandle, run: HorizonLaunch<'_>, cancel: w
         }
     };
     stop.store(true, Ordering::Relaxed);
+    if let Some(link) = game_link {
+        link.abort();
+    }
     if let Some(path) = &session_file {
         let _ = tokio::fs::remove_file(path).await;
     }

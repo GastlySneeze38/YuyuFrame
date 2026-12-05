@@ -231,7 +231,8 @@ export function OptionsTab({ instance }: { instance: Instance }) {
     let alive = true
     api.launch
       .agentStatus(instance.mc_version, instance.loader)
-      .then((s) => { if (alive) setAgentBlocked(!s.available) })
+      // Les options de l'agent Java : sans objet sur Horizon (`options`).
+      .then((s) => { if (alive) setAgentBlocked(!(s.options ?? s.available)) })
       .catch(() => { if (alive) setAgentBlocked(false) })
     return () => { alive = false }
   }, [instance.mc_version, instance.loader])

@@ -67,6 +67,12 @@ pub struct Bundle {
     /// Il a des paquets que le jeu ne fournit pas : cargo le construit
     /// (décidé par `judge`).
     pub registry: bool,
+    /// Il se compile contre n'importe quel build : ses brackets s'adaptent
+    /// (le client YuyuFrame, `client.rs`). La compilation reste la
+    /// vérification finale.
+    pub any_build: bool,
+    /// Des `--cfg` de plus pour sa crate racine (les brackets retenus).
+    pub cfgs: Vec<String>,
 }
 
 impl Bundle {
@@ -193,17 +199,23 @@ pub fn read_bundle(path: &Path) -> Result<Bundle> {
         entry.read_to_end(&mut data)?;
         files.push((name, data));
     }
+    bundle_from_files(files, sha256).map_err(|e| anyhow!("{} : {e}", path.display()))
+}
+
+/// Un mod natif depuis ses fichiers (chemins relatifs déjà vérifiés) : ceux
+/// d'un `.hmod`, ou le source du client embarqué dans le launcher.
+pub(super) fn bundle_from_files(files: Vec<(String, Vec<u8>)>, sha256: String) -> Result<Bundle> {
     let manifest_text = files
         .iter()
         .find(|(n, _)| n == "horizon-mod.toml")
         .map(|(_, b)| String::from_utf8_lossy(b).into_owned())
-        .ok_or_else(|| anyhow!("{} n'a pas de horizon-mod.toml", path.display()))?;
-    let manifest: toml::Table = manifest_text.parse().map_err(|e| anyhow!("{} : {e}", path.display()))?;
+        .ok_or_else(|| anyhow!("pas de horizon-mod.toml"))?;
+    let manifest: toml::Table = manifest_text.parse().map_err(|e| anyhow!("horizon-mod.toml : {e}"))?;
     let get = |key: &str| manifest.get(key).and_then(|v| v.as_str()).unwrap_or_default().to_string();
     let native = manifest
         .get("native")
         .and_then(|n| n.as_table())
-        .ok_or_else(|| anyhow!("{} n'est pas un mod natif", path.display()))?;
+        .ok_or_else(|| anyhow!("ce n'est pas un mod natif"))?;
     let made_for = native.get("horizon").and_then(|v| v.as_str()).unwrap_or_default().to_string();
     let engine = if ["mixin", "module", "bridge", "loop", "state"].iter().any(|k| native.contains_key(*k)) {
         Some("modifie le code du jeu")
@@ -226,11 +238,11 @@ pub fn read_bundle(path: &Path) -> Result<Bundle> {
         .iter()
         .find(|(n, _)| n == "Cargo.toml")
         .map(|(_, b)| String::from_utf8_lossy(b).into_owned())
-        .ok_or_else(|| anyhow!("{} n'a pas de Cargo.toml", path.display()))?;
-    let cargo: toml::Table = cargo_text.parse().map_err(|e| anyhow!("{} : {e}", path.display()))?;
+        .ok_or_else(|| anyhow!("pas de Cargo.toml"))?;
+    let cargo: toml::Table = cargo_text.parse().map_err(|e| anyhow!("Cargo.toml : {e}"))?;
     let id = get("id");
     if id.is_empty() || !id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_') || id.len() > 64 {
-        return Err(anyhow!("{} : identifiant de mod invalide", path.display()));
+        return Err(anyhow!("identifiant de mod invalide"));
     }
     let inject = super::inject::rows(&manifest, &id);
     Ok(Bundle {
@@ -246,6 +258,8 @@ pub fn read_bundle(path: &Path) -> Result<Bundle> {
         cargo,
         depends,
         registry: false,
+        any_build: false,
+        cfgs: Vec::new(),
     })
 }
 
@@ -343,7 +357,7 @@ pub fn judge(bundle: &mut Bundle, commit: &str, surface: Option<&HashMap<String,
         .map(|(name, _)| name)
         .collect();
     bundle.registry = !missing.is_empty();
-    if bundle.made_for == commit {
+    if bundle.made_for == commit || bundle.any_build {
         return Ok(());
     }
     // Fait pour un autre build : il va ici si tout ce qu'il utilise y est
@@ -1157,6 +1171,8 @@ mod tests {
             cargo: toml::Table::new(),
             depends: Vec::new(),
             registry: false,
+            any_build: false,
+            cfgs: Vec::new(),
         };
         let text = entry_source(template, &bundle, "abc", &["mod_points::listeners::tick(\"appleskin_hzn\", 0, \"a\", crate::f)".to_string()]);
         assert!(text.contains("        mod_points::listeners::tick(\"appleskin_hzn\", 0, \"a\", crate::f),\n"));
