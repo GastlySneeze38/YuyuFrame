@@ -70,6 +70,11 @@ impl Toolchain {
     pub fn program(&self, program: &Path) -> std::process::Command {
         let mut cmd = self.base(program);
         cmd.env("RUSTC", self.rustc()).env("CARGO_HOME", super::root().join("cargo-home"));
+        // cargo lit les `.cargo/config.toml` du dossier courant et de ses parents : hérité du
+        // launcher, ce serait n'importe où (en dev, `Backend/`, dont la config envoie la
+        // compilation sur un autre disque et dont la racine du monorepo a des `[patch]`). Notre
+        // dossier par défaut ; un appelant qui en veut un autre le pose après.
+        cmd.current_dir(super::root());
         cmd
     }
 

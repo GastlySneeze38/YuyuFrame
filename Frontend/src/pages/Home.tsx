@@ -7,6 +7,7 @@ import { P2P_ENABLED } from '@/config/features'
 import { api } from '@/api/client'
 import { skinPreview } from '@/lib/skinCache'
 import { useStore, useStorePick } from '@/stores/useStore'
+import { setLaunchStep, useLaunchStatus } from '@/stores/useLaunchStatus'
 import { useSupportWatch } from '@/stores/useSupportWatch'
 import { useCrashWatch } from '@/stores/useCrashWatch'
 import { loaderColor } from '@/lib/loader'
@@ -207,12 +208,13 @@ export default function Home() {
 
   const gameRunning = !!selectedInstanceId && isInstanceRunning(selectedInstanceId)
 
-  const [progressByInstance, setProgressByInstance] = useState<Record<string, LaunchProgress>>({})
+  // L'étape de chaque lancement vit dans un magasin global, alimenté par `App.tsx` : quitter
+  // l'accueil pendant un lancement ne la perd plus (voir `stores/useLaunchStatus.ts`).
+  const progressByInstance = useLaunchStatus((s) => s.steps)
   const [cancellingByInstance, setCancellingByInstance] = useState<Record<string, true>>({})
   const progress = selectedInstanceId ? progressByInstance[selectedInstanceId] ?? null : null
   const cancelling = !!selectedInstanceId && !!cancellingByInstance[selectedInstanceId]
-  const setProgress = (id: string, value: LaunchProgress | null) =>
-    setProgressByInstance((prev) => withEntry(prev, id, value))
+  const setProgress = (id: string, value: LaunchProgress | null) => setLaunchStep(id, value)
   const setCancelling = (id: string, value: boolean) =>
     setCancellingByInstance((prev) => withEntry(prev, id, value ? true : null))
   const [showInstanceSwitch, setShowInstanceSwitch] = useState(false)
@@ -474,8 +476,7 @@ export default function Home() {
   }, [showHomeServers, mcVersionForSuggestions])
 
   useTauriEvent<DownloadProgress>('download_progress', ({ instance_id, ...value }) => {
-    setProgress(instance_id, value)
-    // Palier exact émis par le backend une fois tous les téléchargements
+    // L'étape elle-même est rangée par `useLaunchStatusEvents` (App.tsx). Palier exact émis par le backend une fois tous les téléchargements
     // finis (voir DOWNLOAD_PHASE_PERCENT côté Rust) — démarre la phase 2.
     if (value.current === 60 && value.total === 100 && !phase2StartRef.current[instance_id]) {
       startPhase2(instance_id)
@@ -521,8 +522,7 @@ export default function Home() {
     const start = phase2StartRef.current[instance_id]
     if (start) recordLaunchPhaseDuration(instance_id, Date.now() - start)
     clearPhase2(instance_id)
-    setProgress(instance_id, { current: 100, total: 100, message: t('home.minecraftReady') })
-    setTimeout(() => setProgress(instance_id, null), 900)
+    // « Minecraft est prêt », puis « En jeu » : `useLaunchStatusEvents` (App.tsx).
   })
 
   useTauriEvent<{ instance_id: string; message: string }>('launch_error', ({ instance_id, message }) => {

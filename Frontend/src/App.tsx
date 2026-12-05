@@ -25,6 +25,7 @@ import { useModalQueue } from '@/stores/useModalQueue'
 import { accountPending, serverReachable, setAccountPending } from '@/lib/onboardingAccount'
 import { useSupportWatch, POLL_MS as SUPPORT_POLL_MS } from '@/stores/useSupportWatch'
 import { useCrashWatch } from '@/stores/useCrashWatch'
+import { setLaunchStep, useLaunchStatusEvents } from '@/stores/useLaunchStatus'
 import { useCosmetics } from '@/stores/useCosmetics'
 import { listenFriendEvents, useFriends } from '@/stores/useFriends'
 import { useDemo } from '@/stores/useDevFlags'
@@ -382,6 +383,8 @@ export default function App() {
   // un seul traitement — sinon l'un des deux finit par oublier une étape.
   const onGameState = ({ running, instance_id }: { running: boolean; instance_id: string }) => {
     setInstanceRunning(instance_id, running)
+    // Aussi par la boîte aux lettres (`replayMissedEvents`), où l'écouteur du magasin ne passe pas.
+    if (!running) setLaunchStep(instance_id, null)
     // Le Rust remonte déjà la fenêtre à la fin d'une partie (voir
     // `restore_after_game`) : cet appel n'est qu'un filet pour les fenêtres
     // masquées autrement, et il ne coûte rien quand elle est déjà visible.
@@ -412,6 +415,8 @@ export default function App() {
   // `game_state`, le store gardait `running: true` indéfiniment et le bouton
   // "EN JEU..." restait bloqué jusqu'à un F5 complet qui réinitialise le store.
   useTauriEvent<{ running: boolean; instance_id: string }>('game_state', onGameState)
+  // L'étape de chaque lancement, gardée quel que soit l'écran (`stores/useLaunchStatus.ts`).
+  useLaunchStatusEvents()
 
   // Le compte Minecraft a été changé depuis le jeu (liste déroulante du client
   // intégré) : c'est le même geste que sur l'écran Comptes, l'interface suit.

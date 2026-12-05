@@ -193,7 +193,12 @@ pub fn ensure_gen(rust: &Toolchain, source: &Path, commit: &str) -> Result<PathB
     }
     let mut cmd = rust.program(&rust.cargo());
     cmd.arg("build").arg("--release").arg("--manifest-path").arg(dir.join("Cargo.toml"));
+    // Son dossier de compilation à lui, quoi que dise une config cargo : c'est là qu'on le cherche.
+    cmd.env("CARGO_TARGET_DIR", dir.join("target"));
     run(cmd, "Construction de l'outil des mods natifs")?;
+    if !exe.is_file() {
+        return Err(anyhow!("Construction de l'outil des mods natifs : {} introuvable après la compilation", exe.display()));
+    }
     std::fs::write(dir.join(MARK), recipe)?;
     Ok(exe)
 }
