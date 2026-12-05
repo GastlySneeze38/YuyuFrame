@@ -13,6 +13,7 @@
 //! quad est dans `quad.rs`).
 
 mod canvas;
+mod path;
 mod quad;
 
 pub use canvas::Canvas;
@@ -61,6 +62,9 @@ pub fn paint(scene: &Scene, canvas: &mut dyn Canvas) -> usize {
             // texte) se dessine pareil. Son opacité et sa transformation s'appliquent comme sur le
             // GPU, sauf à la taille des lettres (la police du jeu a la sienne).
             Primitive::LayerPush(style) => layers.push(style),
+            // Le repli n'a pas de flou : le monde se dessine comme le reste.
+            Primitive::WorldEnd => {}
+            Primitive::Path(run) => path::paint_path(run, &layer, &mut counter),
             Primitive::LayerPop => layers.pop(),
         }
     }

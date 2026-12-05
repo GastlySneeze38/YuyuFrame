@@ -324,3 +324,119 @@ fn pixel_art_net_neuf_morceaux_et_icone_reduite() {
         }
     }
 }
+
+#[test]
+#[ignore = "demande une carte graphique"]
+fn le_verre_voit_le_monde_de_la_scene_et_porte_son_relief() {
+    let (device, queue) = device();
+    let pane = Rect::new(200.0, 100.0, 200.0, 140.0);
+    let glass = || Glass::new(pane).radius(16.0).tint(Color::argb(0x10000000)).blur(4.0);
+    // Sans monde : le verre floute l'image du jeu (le monde de `render`).
+    let plain = {
+        let mut scene = Scene::new([SIZE[0] as f32, SIZE[1] as f32]);
+        scene.push_glass(glass());
+        render(&device, &queue, &scene)
+    };
+    // Avec un monde rouge uni posé par la scène : le verre le voit rouge.
+    let with_world = {
+        let mut scene = Scene::new([SIZE[0] as f32, SIZE[1] as f32]);
+        scene.push(Quad::new(Rect::new(0.0, 0.0, 640.0, 360.0), Fill::Solid(Color::argb(0xFFD02020))));
+        scene.end_world();
+        scene.push_glass(glass());
+        render(&device, &queue, &scene)
+    };
+    let at = |p: &[u8], x: u32, y: u32| [0, 1, 2].map(|c| p[((y * SIZE[0] + x) * 4 + c) as usize]);
+    let center = at(&with_world, 300, 170);
+    assert!(center[0] > 170 && center[1] < 60, "le verre montre le monde de la scène : {center:?}");
+    assert_ne!(at(&plain, 300, 170), center);
+    // Le liseré : le coin haut-gauche éclairé est plus clair que le coin haut-droite, à l'ombre.
+    let lit = at(&with_world, 230, 101);
+    let unlit = at(&with_world, 370, 101);
+    assert!(lit[1] > unlit[1] + 20, "coin éclairé {lit:?}, coin à l'ombre {unlit:?}");
+}
+
+#[test]
+#[ignore = "demande une carte graphique"]
+fn un_chemin_trace_et_un_titre_a_contour() {
+    use std::sync::Arc;
+    let (device, queue) = device();
+    let mut scene = Scene::new([SIZE[0] as f32, SIZE[1] as f32]);
+    scene.push(Quad::new(Rect::new(0.0, 0.0, 640.0, 360.0), Fill::Solid(Color::argb(0xFF000000))));
+    // Un « V » tracé de 6 pixels, bouts ronds.
+    let v = Arc::new(crate::scene::Path::new().move_to([0.0, 0.0]).line_to([30.0, 60.0]).line_to([60.0, 0.0]));
+    scene.push_path([20.0, 20.0], &v, crate::scene::PathStyle::stroke(6.0).round(), Color::argb(0xFFFFFFFF));
+    // Un triangle plein.
+    let tri = Arc::new(crate::scene::Path::polygon(&[[0.0, 0.0], [40.0, 0.0], [20.0, 30.0]]));
+    scene.push_path([120.0, 20.0], &tri, crate::scene::PathStyle::fill(), Color::argb(0xFF00FF00));
+    // Un titre à contour rouge.
+    let laid = Arc::new(crate::text::layout("YU", &crate::text::TextStyle::new(40.0, crate::text::Face::Display), None));
+    let outline = Arc::new(crate::text::outline(&laid));
+    scene.push_text_outlined([200.0, 20.0], &laid, Color::argb(0xFFFFFFFF), &outline, Color::argb(0xFFFF0000), 2.0);
+    let pixels = render(&device, &queue, &scene);
+    let at = |x: u32, y: u32| [0, 1, 2].map(|c| pixels[((y * SIZE[0] + x) * 4 + c) as usize]);
+    assert_eq!(at(50, 80), [255; 3], "la pointe du V");
+    assert_eq!(at(50, 40), [0; 3], "le creux du V");
+    assert_eq!(at(140, 25), [0, 255, 0], "dans le triangle");
+    assert_eq!(at(125, 45), [0; 3], "hors du triangle");
+    let red = (200..300).flat_map(|x| (20..80).map(move |y| (x, y))).filter(|&(x, y)| { let p = at(x, y); p[0] > 200 && p[1] < 60 }).count();
+    let white = (200..300).flat_map(|x| (20..80).map(move |y| (x, y))).filter(|&(x, y)| at(x, y) == [255; 3]).count();
+    assert!(red > 60 && white > 100, "un contour rouge ({red}) autour de lettres blanches ({white})");
+}
+
+#[test]
+#[ignore = "demande une carte graphique"]
+fn multiplier_assombrit_et_ecran_eclaircit() {
+    let (device, queue) = device();
+    let mut scene = Scene::new([SIZE[0] as f32, SIZE[1] as f32]);
+    scene.push(Quad::new(Rect::new(0.0, 0.0, 640.0, 360.0), Fill::Solid(Color::argb(0xFF808080))));
+    scene.push(Quad::new(Rect::new(10.0, 10.0, 40.0, 40.0), Fill::Solid(Color::argb(0xFFFF0000))).blend(crate::paint::Blend::Multiply));
+    scene.push(Quad::new(Rect::new(60.0, 10.0, 40.0, 40.0), Fill::Solid(Color::argb(0xFF0000FF))).blend(crate::paint::Blend::Screen));
+    scene.push(Quad::new(Rect::new(110.0, 10.0, 40.0, 40.0), Fill::Solid(Color::argb(0xFF00FF00))));
+    let pixels = render(&device, &queue, &scene);
+    let at = |x: u32, y: u32| [0, 1, 2].map(|c| pixels[((y * SIZE[0] + x) * 4 + c) as usize]);
+    assert_eq!(at(30, 30), [128, 0, 0], "gris × rouge");
+    assert_eq!(at(80, 30), [128, 128, 255], "écran : gris éclairci, bleu plein");
+    assert_eq!(at(130, 30), [0, 255, 0], "par-dessus, comme avant");
+}
+
+#[test]
+#[ignore = "demande une carte graphique"]
+fn la_clarte_du_fond_se_relit_en_differe() {
+    let (device, queue) = device();
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size: wgpu::Extent3d { width: SIZE[0], height: SIZE[1], depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = texture.create_view(&Default::default());
+    // Le monde : blanc à gauche, noir à droite.
+    let mut world = Scene::new([SIZE[0] as f32, SIZE[1] as f32]);
+    world.push(Quad::new(Rect::new(0.0, 0.0, 320.0, 360.0), Fill::Solid(Color::argb(0xFFFFFFFF))));
+    world.push(Quad::new(Rect::new(320.0, 0.0, 320.0, 360.0), Fill::Solid(Color::argb(0xFF000000))));
+    let mut painter = GpuRenderer::new(&device);
+    let mut renderer = GpuRenderer::new(&device);
+    renderer.want_backdrop_tone(true);
+    let ui = {
+        let mut s = Scene::new([SIZE[0] as f32, SIZE[1] as f32]);
+        s.push(Quad::new(Rect::new(0.0, 0.0, 1.0, 1.0), Fill::Solid(Color::TRANSPARENT)));
+        s
+    };
+    for _ in 0..4 {
+        let mut encoder = device.create_command_encoder(&Default::default());
+        let caps = DoorCaps { layer: Layer::AboveAll, backdrop: false };
+        painter.draw(GpuFrame { device: &device, queue: &queue, encoder: &mut encoder, target: &view, format, size: SIZE, caps, backdrop: None }, &world);
+        let caps = DoorCaps { layer: Layer::AboveAll, backdrop: true };
+        renderer.draw(GpuFrame { device: &device, queue: &queue, encoder: &mut encoder, target: &view, format, size: SIZE, caps, backdrop: Some(&texture) }, &ui);
+        queue.submit([encoder.finish()]);
+        device.poll(wgpu::PollType::wait_indefinitely()).expect("attente du GPU");
+    }
+    let tone = renderer.backdrop_tone().expect("clarté relue");
+    assert!(tone.is_light([0.1, 0.1, 0.2, 0.5]), "{}", tone.luminance([0.1, 0.1, 0.2, 0.5]));
+    assert!(tone.luminance([0.7, 0.1, 0.2, 0.5]) < 0.05);
+}

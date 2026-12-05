@@ -28,11 +28,14 @@ pub struct ImageQuad {
     /// pixel net, jamais réduit d'avance.
     pub pixelated: bool,
     pub slice: Option<NineSlice>,
+    /// La partie de l'image à dessiner, en pixels de l'image (un sprite d'une planche, une lettre
+    /// d'une police en image) ; `None` : toute l'image.
+    pub source: Option<Rect>,
 }
 
 impl ImageQuad {
     pub fn new(rect: Rect, image: &Image) -> Self {
-        Self { rect, image: image.clone(), radii: [0.0; 4], tint: Color::rgba(255, 255, 255, 255), pixelated: false, slice: None }
+        Self { rect, image: image.clone(), radii: [0.0; 4], tint: Color::rgba(255, 255, 255, 255), pixelated: false, slice: None, source: None }
     }
 
     pub fn radius(mut self, radius: f32) -> Self {
@@ -42,6 +45,12 @@ impl ImageQuad {
 
     pub fn tint(mut self, tint: Color) -> Self {
         self.tint = tint;
+        self
+    }
+
+    /// Seulement la partie `source` de l'image (pixels de l'image).
+    pub fn source(mut self, source: Rect) -> Self {
+        self.source = Some(source);
         self
     }
 

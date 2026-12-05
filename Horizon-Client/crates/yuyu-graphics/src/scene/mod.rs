@@ -18,6 +18,7 @@ mod clip;
 mod glass;
 mod image;
 mod layer;
+mod path;
 mod primitive;
 mod quad;
 mod text;
@@ -27,6 +28,8 @@ pub use clip::Clip;
 pub use glass::Glass;
 pub use image::{ImageQuad, NineSlice};
 pub use layer::{Composed, LayerStack, LayerStyle};
+pub use path::{Cap, Join, Path, PathCmd, PathRun, PathStyle};
+
 pub use primitive::Primitive;
 pub use quad::{Quad, Shape};
 pub use text::TextRun;
@@ -43,11 +46,25 @@ pub struct Scene {
     /// La taille de l'interface, en pixels d'interface, quand la scène a été remplie.
     size: [f32; 2],
     items: Vec<Primitive>,
+    /// Les zones de clic, dans l'ordre où elles ont été posées ([`Scene::push_hit`]).
+    hits: Vec<Hit>,
+    /// Pendant le remplissage : les découpes et les calques ouverts, pour placer les zones de clic
+    /// comme le moteur placera ce qu'elles couvrent.
+    open_clips: Vec<Rect>,
+    open_layers: LayerStack,
+}
+
+/// Une zone de clic : un numéro choisi par le client, et ce qu'elle couvre à l'écran (découpe et
+/// calque déjà appliqués).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hit {
+    pub id: u64,
+    pub rect: Rect,
 }
 
 impl Scene {
     pub fn new(size: [f32; 2]) -> Self {
-        Self { size, items: Vec::new() }
+        Self { size, ..Self::default() }
     }
 
     pub fn size(&self) -> [f32; 2] {
@@ -58,6 +75,33 @@ impl Scene {
     pub fn reset(&mut self, size: [f32; 2]) {
         self.size = size;
         self.items.clear();
+        self.hits.clear();
+        self.open_clips.clear();
+        self.open_layers.clear();
+    }
+
+    /// Une zone de clic `id` sur `rect`, posée **dans l'ordre du dessin** : à un point, c'est la
+    /// dernière posée qui l'emporte ([`Scene::hit_at`]), exactement comme le dernier dessiné est
+    /// au-dessus. La découpe et le calque en cours s'y appliquent (une ligne d'une liste qui
+    /// défile n'est cliquable que dans la liste, une modale qui entre est cliquable où on la voit).
+    /// Plus besoin de tenir à part qui est au-dessus de qui (`UiHitTest`, `UiOverlayStack`).
+    pub fn push_hit(&mut self, id: u64, rect: Rect) {
+        let mut rect = self.open_layers.current().transform.rect(rect);
+        if let Some(clip) = self.open_clips.last() {
+            rect = rect.intersect(clip);
+        }
+        if rect.w > 0.0 && rect.h > 0.0 {
+            self.hits.push(Hit { id, rect });
+        }
+    }
+
+    /// La zone de clic au-dessus de toutes sous le point `at` (pixels d'interface).
+    pub fn hit_at(&self, at: [f32; 2]) -> Option<u64> {
+        self.hits.iter().rev().find(|h| h.rect.contains(at)).map(|h| h.id)
+    }
+
+    pub fn hits(&self) -> &[Hit] {
+        &self.hits
     }
 
     pub fn push(&mut self, quad: Quad) {
@@ -77,6 +121,22 @@ impl Scene {
     pub fn push_text_shadowed(&mut self, at: [f32; 2], layout: &Arc<TextLayout>, color: Color, shadow: Color, offset: [f32; 2]) {
         self.push_run([at[0] + offset[0], at[1] + offset[1]], layout, shadow, true);
         self.push_run(at, layout, color, false);
+    }
+
+    /// Un texte avec un contour (le titre « doublé » du client Java, `DisplayTitle`) : le tour de
+    /// ses lettres tracé à `outline`, de `width` pixels d'interface, puis le texte par-dessus. Le
+    /// contour est donné par [`crate::text::outline`] (à garder tant que le texte ne change pas).
+    pub fn push_text_outlined(&mut self, at: [f32; 2], layout: &Arc<TextLayout>, color: Color, outline: &Arc<Path>, outline_color: Color, width: f32) {
+        self.push_path(at, outline, PathStyle::stroke(width * 2.0).round(), outline_color);
+        self.push_text(at, layout, color);
+    }
+
+    /// Un chemin, décalé de `at`, rempli ou tracé ([`PathStyle`]).
+    pub fn push_path(&mut self, at: [f32; 2], path: &Arc<Path>, style: PathStyle, color: Color) {
+        if path.commands().is_empty() || !at[0].is_finite() || !at[1].is_finite() || color.a <= 0.0 {
+            return;
+        }
+        self.items.push(Primitive::Path(PathRun { path: path.clone(), at, style, color }));
     }
 
     fn push_run(&mut self, at: [f32; 2], layout: &Arc<TextLayout>, color: Color, single_color: bool) {
@@ -120,10 +180,15 @@ impl Scene {
         } else {
             Rect::new(0.0, 0.0, 0.0, 0.0)
         };
-        self.items.push(Primitive::ClipPush(Clip { rect, radii: clamp_radii([radius; 4], rect) }));
+        let clip = Clip { rect, radii: clamp_radii([radius; 4], rect) };
+        let placed = self.open_layers.current().clip(&clip).rect;
+        let placed = self.open_clips.last().map_or(placed, |outer| outer.intersect(&placed));
+        self.open_clips.push(placed);
+        self.items.push(Primitive::ClipPush(clip));
     }
 
     pub fn pop_clip(&mut self) {
+        self.open_clips.pop();
         self.items.push(Primitive::ClipPop);
     }
 
@@ -139,7 +204,7 @@ impl Scene {
     /// calque qui suit la règle se dessine pareil des deux côtés. Les calques imbriqués ne font
     /// qu'un avec celui qui les contient.
     pub fn push_layer(&mut self) {
-        self.items.push(Primitive::LayerPush(LayerStyle::default()));
+        self.push_layer_styled(LayerStyle::default());
     }
 
     /// Un calque avec une opacité et une transformation ([`LayerStyle`]) : tout ce qu'il contient
@@ -150,16 +215,39 @@ impl Scene {
     /// le temps de l'animation, net dès que le zoom revient à 1. Un zoom qui doit **durer** se fait
     /// en mettant le texte en forme à la bonne taille, pas par un calque.
     pub fn push_layer_styled(&mut self, style: LayerStyle) {
+        self.open_layers.push(&style);
         self.items.push(Primitive::LayerPush(style));
     }
 
     pub fn pop_layer(&mut self) {
+        self.open_layers.pop();
         self.items.push(Primitive::LayerPop);
+    }
+
+    /// Ce qui a été poussé jusqu'ici est **le monde** : un fond posé par le client (le panorama
+    /// de l'écran-titre derrière un écran ouvert hors d'une partie, le `WorldBackdrop` du client
+    /// Java), que le verre voit flouté derrière lui comme l'image du jeu. Le moteur GPU le dessine
+    /// avant de flouter, puis le reste par-dessus. Une fois par scène, au début ; un second appel
+    /// est sans effet. La porte doit donner pour fond la texture où elle dessine (c'est le cas de
+    /// toutes les nôtres) ; le moteur de repli dessine le monde comme le reste.
+    pub fn end_world(&mut self) {
+        if !self.items.iter().any(|i| matches!(i, Primitive::WorldEnd)) {
+            self.items.push(Primitive::WorldEnd);
+        }
+    }
+
+    /// La place du marqueur du monde, s'il y en a un.
+    pub fn world_end(&self) -> Option<usize> {
+        self.items.iter().position(|i| matches!(i, Primitive::WorldEnd))
     }
 
     /// Ajoute par-dessus les primitives d'une autre scène (de même taille d'interface).
     pub fn extend(&mut self, other: &Scene) {
         self.items.extend_from_slice(&other.items);
+        // Ses zones de clic, placées dans la découpe et le calque ouverts ici.
+        for hit in &other.hits {
+            self.push_hit(hit.id, hit.rect);
+        }
     }
 
     pub fn items(&self) -> &[Primitive] {
@@ -179,6 +267,27 @@ impl Scene {
 mod tests {
     use super::*;
     use crate::paint::Fill;
+
+    #[test]
+    fn la_zone_de_clic_au_dessus_l_emporte() {
+        let mut scene = Scene::new([320.0, 240.0]);
+        scene.push_hit(1, Rect::new(0.0, 0.0, 200.0, 200.0));
+        // Une liste découpée : sa ligne déborde, mais n'est cliquable que dans la liste.
+        scene.push_clip(Rect::new(10.0, 10.0, 50.0, 50.0));
+        scene.push_hit(2, Rect::new(10.0, 40.0, 50.0, 40.0));
+        scene.pop_clip();
+        // Une modale qui entre en glissant de 100 vers la droite.
+        scene.push_layer_styled(LayerStyle::new().offset(100.0, 0.0));
+        scene.push_hit(3, Rect::new(0.0, 100.0, 40.0, 40.0));
+        scene.pop_layer();
+        assert_eq!(scene.hit_at([20.0, 50.0]), Some(2));
+        assert_eq!(scene.hit_at([20.0, 70.0]), Some(1), "la ligne est coupée par sa liste");
+        assert_eq!(scene.hit_at([110.0, 110.0]), Some(3), "la modale est cliquable où on la voit");
+        assert_eq!(scene.hit_at([10.0, 110.0]), Some(1));
+        assert_eq!(scene.hit_at([300.0, 10.0]), None);
+        scene.reset([320.0, 240.0]);
+        assert_eq!(scene.hit_at([20.0, 50.0]), None);
+    }
 
     #[test]
     fn une_primitive_vide_n_entre_pas() {

@@ -31,6 +31,7 @@ mod checks;
 mod effects;
 mod kinds;
 mod order;
+mod paths;
 mod prepare;
 mod timing;
 mod upload;
@@ -45,11 +46,14 @@ pub use super::stats::DrawStats;
 use std::time::Instant;
 
 use super::door::DoorCaps;
-use crate::scene::Scene;
+use crate::paint::Blend;
+use crate::scene::{Primitive, Scene};
 use atlas::glyphs::GlyphAtlas;
 use atlas::images::ImageAtlas;
 use batch::{Batch, Kind};
 use effects::blur::{self, Blur};
+use effects::tone::ToneReader;
+pub use effects::tone::Tone;
 use kinds::instanced::{self, Instanced, Texture};
 use kinds::shader;
 use order::Orders;
@@ -103,6 +107,17 @@ pub struct GpuRenderer {
     sorted: [Vec<u32>; 4],
     batches: Vec<Batch>,
     grid: Orders,
+    /// Le moteur du « monde » de la scène ([`crate::Scene::end_world`]) : à part, avec ses propres
+    /// tampons, parce que deux envois dans le même tampon avant la soumission de l'image se
+    /// marcheraient dessus. Créé au premier monde.
+    world: Option<Box<GpuRenderer>>,
+    /// Les chemins rendus en masque, gardés tant qu'ils servent.
+    paths: paths::PathCache,
+    /// Le mode de fusion de chaque quad, dans l'ordre de la scène (presque toujours `Normal`).
+    quad_blends: Vec<crate::paint::Blend>,
+    /// La clarté du fond, relue seulement quand elle est demandée ([`GpuRenderer::want_backdrop_tone`]).
+    tone: Option<ToneReader>,
+    tone_wanted: bool,
 }
 
 impl GpuRenderer {
@@ -127,7 +142,7 @@ impl GpuRenderer {
         Self {
             pipes: [
                 pipe("yuyu-graphics verre", kinds::glass::SHADER, Texture::Filtered),
-                pipe("yuyu-graphics quads", kinds::quad::SHADER, Texture::None),
+                pipe("yuyu-graphics quads", kinds::quad::SHADER, Texture::None).with_blends(),
                 pipe("yuyu-graphics images", kinds::image::SHADER, Texture::AtlasFiltered),
                 pipe("yuyu-graphics glyphs", kinds::glyph::SHADER, Texture::AtlasFiltered),
             ],
@@ -147,6 +162,11 @@ impl GpuRenderer {
             sorted: Default::default(),
             batches: Vec::new(),
             grid: Orders::default(),
+            world: None,
+            paths: Default::default(),
+            quad_blends: Vec::new(),
+            tone: None,
+            tone_wanted: false,
         }
     }
 
@@ -170,18 +190,62 @@ impl GpuRenderer {
 
     /// Ce que le cache de pipelines a appris, à garder sur le disque pour la partie suivante
     /// ([`GpuRenderer::with_pipeline_cache`]). `None` sans cache.
+    /// Demande (ou non) la clarté du fond : relue toutes les quelques images, en différé, tant que
+    /// c'est demandé ([`GpuRenderer::backdrop_tone`]). Ne coûte rien quand rien ne la demande.
+    pub fn want_backdrop_tone(&mut self, on: bool) {
+        self.tone_wanted = on;
+    }
+
+    /// La dernière clarté du fond relue, s'il y en a une (une ou deux images de retard).
+    pub fn backdrop_tone(&self) -> Option<&Tone> {
+        self.tone.as_ref().and_then(|t| t.last.as_ref())
+    }
+
     pub fn pipeline_cache_data(&self) -> Option<Vec<u8>> {
         self.cache.as_ref().and_then(|c| c.get_data())
     }
 
-    /// Dessine la scène dans l'image que donne la porte.
+    /// Dessine la scène dans l'image que donne la porte. Le monde de la scène
+    /// ([`Scene::end_world`]) est dessiné d'abord, puis le reste : le verre voit le monde flouté.
     pub fn draw(&mut self, frame: GpuFrame<'_>, scene: &Scene) -> DrawStats {
+        let items = scene.items();
+        let Some(end) = scene.world_end() else {
+            return self.draw_items(frame, items, scene.size());
+        };
+        let mut world_stats = DrawStats::default();
+        if end > 0 {
+            let world = self.world.get_or_insert_with(|| Box::new(GpuRenderer::new(frame.device)));
+            let first = GpuFrame {
+                device: frame.device,
+                queue: frame.queue,
+                encoder: &mut *frame.encoder,
+                target: frame.target,
+                format: frame.format,
+                size: frame.size,
+                caps: DoorCaps { backdrop: false, ..frame.caps },
+                backdrop: None,
+            };
+            world_stats = world.draw_items(first, &items[..end], scene.size());
+        }
+        let mut stats = self.draw_items(frame, &items[end + 1..], scene.size());
+        stats.quads += world_stats.quads;
+        stats.glyphs += world_stats.glyphs;
+        stats.images += world_stats.images;
+        stats.draw_calls += world_stats.draw_calls;
+        stats.cpu_ms += world_stats.cpu_ms;
+        stats.gpu_ms = match (stats.gpu_ms, world_stats.gpu_ms) {
+            (Some(a), Some(b)) => Some(a + b),
+            (a, b) => a.or(b),
+        };
+        stats
+    }
+
+    fn draw_items(&mut self, frame: GpuFrame<'_>, items: &[Primitive], gui: [f32; 2]) -> DrawStats {
         let started = Instant::now();
-        if scene.is_empty() || frame.size.contains(&0) {
+        if items.is_empty() || frame.size.contains(&0) {
             return DrawStats::default();
         }
         // Échelle interface → pixels : la scène a été remplie en pixels d'interface.
-        let gui = scene.size();
         let scale = if gui[0] > 0.0 { frame.size[0] as f32 / gui[0] } else { 1.0 };
         self.prepare(frame.device, frame.format);
         if self.timer.is_none() && !self.timer_tried {
@@ -190,11 +254,16 @@ impl GpuRenderer {
         }
         let timing = self.timer.as_mut().is_some_and(Timer::begin);
         let backdrop = frame.backdrop.filter(|b| frame.caps.backdrop && Blur::accepts(b, frame.format, frame.size));
+        if let (true, Some(backdrop)) = (self.tone_wanted, backdrop) {
+            let sampler = self.sampler.clone();
+            self.tone.get_or_insert_with(|| ToneReader::new(frame.device, sampler)).step(frame.device, frame.encoder, backdrop, frame.size);
+        }
 
         // Les instances dans l'ordre de la scène, puis rangées par numéro, puis les séries.
         self.glyph_atlas.begin_frame();
         self.image_atlas.begin_frame();
-        let encoded = self.encode(frame.device, frame.queue, scene, scale, frame.size, backdrop.is_some());
+        self.paths.begin_frame();
+        let encoded = self.encode(frame.device, frame.queue, items, scale, frame.size, backdrop.is_some());
         for k in 0..4 {
             batch::sort(&self.orders[k], &mut self.perms[k], &mut self.sorted[k]);
         }
@@ -268,6 +337,25 @@ impl GpuRenderer {
                 pass.set_pipeline(pipe.get(frame.format));
                 pass.set_bind_group(0, group, &[offsets[batch.kind.index()]]);
                 current = Some(batch.kind);
+            }
+            if batch.kind == Kind::Quads && self.quad_blends.iter().any(|b| *b != Blend::Normal) {
+                // Des quads en multiplier ou en écran : la série se coupe là où le mode change.
+                let perm = &self.perms[Kind::Quads.index()];
+                let blend_of = |i: u32| self.quad_blends[perm[i as usize] as usize];
+                let mut start = batch.start;
+                while start < batch.end {
+                    let blend = blend_of(start);
+                    let mut end = start + 1;
+                    while end < batch.end && blend_of(end) == blend {
+                        end += 1;
+                    }
+                    pass.set_pipeline(pipe.get_blend(frame.format, blend));
+                    pass.draw(0..6, start..end);
+                    draw_calls += 1;
+                    start = end;
+                }
+                pass.set_pipeline(pipe.get(frame.format));
+                continue;
             }
             pass.draw(0..6, batch.start..batch.end);
             draw_calls += 1;

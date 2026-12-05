@@ -11,7 +11,7 @@ use super::batch::Kind;
 use super::kinds::{self, ClipData, NO_CLIP};
 use super::order::{self, PxRect, EMPTY};
 use super::{wgpu, GpuRenderer, FLOATS};
-use crate::scene::{Clip, Composed, ImageQuad, LayerStack, Primitive, Quad, Scene, TextRun};
+use crate::scene::{Clip, Composed, ImageQuad, LayerStack, Primitive, Quad, TextRun};
 
 /// Ce qu'un encodage a compté.
 #[derive(Default)]
@@ -51,11 +51,12 @@ struct Ctx {
 
 impl GpuRenderer {
     /// Remplit les instances (dans l'ordre de la scène) et leurs numéros d'ordre.
-    pub(super) fn encode(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scene: &Scene, scale: f32, size: [u32; 2], glass_ready: bool) -> Encoded {
+    pub(super) fn encode(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, items: &[Primitive], scale: f32, size: [u32; 2], glass_ready: bool) -> Encoded {
         for k in 0..4 {
             self.staging[k].clear();
             self.orders[k].clear();
         }
+        self.quad_blends.clear();
         self.grid.reset(size);
         let mut encoded = Encoded::default();
         let full = [0, 0, size[0], size[1]];
@@ -63,7 +64,6 @@ impl GpuRenderer {
         let mut layer = Layer::default();
         let mut styles = LayerStack::new();
         let mut prefetched = false;
-        let items = scene.items();
         for (index, item) in items.iter().enumerate() {
             let (clip_pixels, clip) = clips.last().map_or((full, NO_CLIP), |c| (c.pixels, c.data));
             let composed = styles.current();
@@ -85,7 +85,9 @@ impl GpuRenderer {
                         continue;
                     }
                     encoded.max_blur = encoded.max_blur.max(glass.blur * scale);
-                    encoded.glass_region = order::union(encoded.glass_region, bounds);
+                    // La réfraction du bord lit le fond jusqu'à BEND_REACH pixels au-delà du panneau.
+                    let reach = order::to_pixels(r.x, r.y, r.w, r.h, kinds::glass::BEND_REACH / scale, scale, size);
+                    encoded.glass_region = order::union(encoded.glass_region, reach);
                     kinds::glass::encode(&glass, &clip, &mut self.staging[Kind::Glass.index()]);
                     let order = self.order(bounds, &mut layer);
                     self.orders[Kind::Glass.index()].push(order);
@@ -108,6 +110,14 @@ impl GpuRenderer {
                         layer.bounds = EMPTY;
                     }
                     layer.depth += 1;
+                }
+                // Le monde est dessiné à part, avant ([`GpuRenderer::draw`]).
+                Primitive::WorldEnd => {}
+                Primitive::Path(run) => {
+                    if let Some((image, rect)) = self.paths.get(run, &composed, scale) {
+                        let quad = ImageQuad::new(rect, &image).tint(composed.color(run.color));
+                        self.push_image_quad(device, queue, &quad, &ctx, &mut layer);
+                    }
                 }
                 Primitive::LayerPop => {
                     styles.pop();
@@ -157,8 +167,8 @@ impl GpuRenderer {
         if order::is_empty(bounds) {
             return;
         }
-        // En neuf morceaux, l'image garde sa taille : ses bords doivent rester nets.
-        let raster = image.image.raster_size([r.w * scale, r.h * scale], image.pixelated || image.slice.is_some());
+        // En neuf morceaux ou en partie, l'image garde sa taille : ses bords et ses morceaux restent nets.
+        let raster = image.image.raster_size([r.w * scale, r.h * scale], image.pixelated || image.slice.is_some() || image.source.is_some());
         match self.image_atlas.get(device, queue, &image.image, raster) {
             images::Lookup::Found(place) => {
                 kinds::image::encode(image, place, &ctx.clip, &mut self.staging[Kind::Images.index()]);
@@ -180,6 +190,7 @@ impl GpuRenderer {
             return;
         }
         kinds::quad::encode(quad, &ctx.clip, &mut self.staging[Kind::Quads.index()]);
+        self.quad_blends.push(quad.blend);
         let order = self.order(bounds, layer);
         self.orders[Kind::Quads.index()].push(order);
     }

@@ -259,7 +259,7 @@ mod tests {
                         Primitive::ClipPop => pops += 1,
                         Primitive::LayerPush(_) => layers += 1,
                         Primitive::LayerPop => layers -= 1,
-                        Primitive::Text(_) | Primitive::Image(_) | Primitive::Glass(_) => {}
+                        Primitive::Text(_) | Primitive::Image(_) | Primitive::Glass(_) | Primitive::WorldEnd | Primitive::Path(_) => {}
                     }
                 }
                 assert_eq!(pushes, pops, "découpes équilibrées");

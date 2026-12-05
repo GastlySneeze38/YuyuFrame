@@ -65,10 +65,9 @@ fn shape(fonts: &mut Fonts, spans: &[Span], plain: &str, style: &TextStyle, size
         buffer.set_ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(usize::from(style.max_lines))));
     }
     buffer.set_size(max_width, None);
-    let source: String;
-    if spans.is_empty() {
+    let source: String = if spans.is_empty() {
         buffer.set_text(plain, &base, Shaping::Advanced, align);
-        source = plain.to_string();
+        plain.to_string()
     } else {
         // Le numéro du morceau (plus un) voyage dans les lettres : couleur et lien se relisent dans
         // nos morceaux, aux valeurs exactes.
@@ -85,8 +84,8 @@ fn shape(fonts: &mut Fonts, spans: &[Span], plain: &str, style: &TextStyle, size
             (span.text.as_str(), attrs)
         });
         buffer.set_rich_text(rich, &base, Shaping::Advanced, align);
-        source = spans.iter().map(|s| s.text.as_str()).collect();
-    }
+        spans.iter().map(|s| s.text.as_str()).collect()
+    };
 
     let span_of = |metadata: usize| metadata.checked_sub(1).and_then(|i| spans.get(i));
     let mut glyphs = Vec::new();
@@ -115,7 +114,7 @@ fn shape(fonts: &mut Fonts, spans: &[Span], plain: &str, style: &TextStyle, size
             let covered = &run.glyphs[deco.glyph_range.clone()];
             let x0 = covered.iter().map(|g| g.x).fold(f32::INFINITY, f32::min);
             let x1 = covered.iter().map(|g| g.x + g.w).fold(f32::NEG_INFINITY, f32::max);
-            if !(x1 > x0) {
+            if x1.is_nan() || x0.is_nan() || x1 <= x0 {
                 continue;
             }
             let color = covered.first().and_then(|g| span_of(g.metadata)).and_then(|s| s.color);

@@ -5,7 +5,7 @@
 use std::f32::consts::TAU;
 
 use crate::geometry::{clamp_radii, Rect};
-use crate::paint::{Border, Color, Fill, Shadow};
+use crate::paint::{Blend, Border, Color, Fill, Shadow};
 
 /// La forme d'un quad. Le client Java les cuisait en images (`MissionShapes`, spinner, onde) ;
 /// ici elles sont calculées au pixel, nettes à toute taille et animables sans coût.
@@ -37,11 +37,12 @@ pub struct Quad {
     pub border: Option<Border>,
     pub shadow: Option<Shadow>,
     pub shape: Shape,
+    pub blend: Blend,
 }
 
 impl Quad {
     pub fn new(rect: Rect, fill: Fill) -> Self {
-        Self { rect, radii: [0.0; 4], fill, border: None, shadow: None, shape: Shape::Rect }
+        Self { rect, radii: [0.0; 4], fill, border: None, shadow: None, shape: Shape::Rect, blend: Blend::Normal }
     }
 
     /// Un arc d'anneau de centre `center` et de rayon extérieur `radius` (une jauge de
@@ -82,6 +83,12 @@ impl Quad {
             Shape::Arc { round_caps, .. } | Shape::Segment { round_caps, .. } => *round_caps = false,
             _ => {}
         }
+        self
+    }
+
+    /// Multiplier ou écran plutôt que par-dessus (le moteur de repli pose toujours par-dessus).
+    pub fn blend(mut self, blend: Blend) -> Self {
+        self.blend = blend;
         self
     }
 

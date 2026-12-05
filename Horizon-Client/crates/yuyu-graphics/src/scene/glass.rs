@@ -8,7 +8,8 @@ use crate::paint::{Border, Color, Fill};
 ///
 /// Le flou est **partagé** par tous les panneaux de l'image (une seule chaîne de flou, la plus
 /// forte demandée) et ne voit que **l'image du jeu** : ce que la scène a dessiné avant le panneau
-/// n'est pas flouté dessous (bibliotheque-graphique.md § Le verre). Sans fond lisible (porte qui
+/// n'est pas flouté dessous (bibliotheque-graphique.md § Le verre), sauf le « monde » de la scène
+/// ([`super::Scene::end_world`]). Sans fond lisible (porte qui
 /// ne le permet pas, moteur de repli), le panneau est dessiné opaque ([`Glass::opaque`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Glass {
@@ -23,11 +24,14 @@ pub struct Glass {
     pub border: Option<Border>,
     /// L'opacité du panneau entier (fondu d'un calque) : 1 sauf pendant une transition.
     pub opacity: f32,
+    /// Le relief du verre (réfraction du bord, liseré de lumière, ombre du biseau), de 0 (plat) à 1
+    /// (celui du client Java, par défaut).
+    pub relief: f32,
 }
 
 impl Glass {
     pub fn new(rect: Rect) -> Self {
-        Self { rect, radii: [0.0; 4], tint: Color::argb(0x66181622), blur: 12.0, saturation: 1.25, border: None, opacity: 1.0 }
+        Self { rect, radii: [0.0; 4], tint: Color::argb(0x66181622), blur: 12.0, saturation: 1.25, border: None, opacity: 1.0, relief: 1.0 }
     }
 
     pub fn radius(mut self, radius: f32) -> Self {
@@ -37,6 +41,11 @@ impl Glass {
 
     pub fn tint(mut self, tint: Color) -> Self {
         self.tint = tint;
+        self
+    }
+
+    pub fn relief(mut self, relief: f32) -> Self {
+        self.relief = relief;
         self
     }
 

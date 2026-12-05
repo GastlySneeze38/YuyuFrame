@@ -1,5 +1,5 @@
 //! Le verre dépoli : un rectangle arrondi qui lit le flou partagé de l'image (`effects/blur`),
-//! un peu saturé, sous un voile (`glass.wgsl`).
+//! un peu saturé, sous un voile, avec le relief du verre du client Java (`glass.wgsl`).
 
 use super::{rgba, ClipData};
 use crate::scene::Glass;
@@ -8,6 +8,11 @@ pub const SHADER: &str = include_str!("glass.wgsl");
 
 /// Les `f32` d'un panneau de verre, alignés comme `Glass` dans `glass.wgsl` (112 octets).
 pub const FLOATS: usize = 28;
+
+/// Portée de la réfraction hors du panneau, en pixels de la cible : le bord lit le fond jusqu'à
+/// cette distance au-delà de lui (`GlassRim.BEND_REACH_PX` du client Java). Le flou s'étend
+/// d'autant autour des panneaux.
+pub const BEND_REACH: f32 = 32.0;
 
 pub fn encode(glass: &Glass, clip: &ClipData, out: &mut Vec<f32>) {
     let start = out.len();
@@ -19,7 +24,8 @@ pub fn encode(glass: &Glass, clip: &ClipData, out: &mut Vec<f32>) {
     out.extend_from_slice(&border.map_or([0.0; 4], |b| rgba(b.color)));
     let saturation = if glass.saturation.is_finite() { glass.saturation.clamp(0.0, 3.0) } else { 1.0 };
     let opacity = if glass.opacity.is_finite() { glass.opacity.clamp(0.0, 1.0) } else { 1.0 };
-    out.extend_from_slice(&[border.map_or(0.0, |b| b.width), saturation, opacity, 0.0]);
+    let relief = if glass.relief.is_finite() { glass.relief.clamp(0.0, 1.0) } else { 1.0 };
+    out.extend_from_slice(&[border.map_or(0.0, |b| b.width), saturation, opacity, relief]);
     out.extend_from_slice(clip);
     debug_assert_eq!(out.len() - start, FLOATS);
 }

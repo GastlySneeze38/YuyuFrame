@@ -5,5 +5,8 @@
 //! tourner sur tous les builds, PC et mobile. Le test `tests/couches.rs` le vérifie.
 //!
 //! À venir (docs/client-horizon/feuille-de-route.md) : le registre des modules et leurs
-//! réglages (phase 1.4), l'écran ouvert par une touche (phase 1.5), `UiTheme`, `UiLayout`, les
-//! composants et la pile de calques (phase 3), les modules (phase 4).
+//! réglages (phase 1.4), l'écran ouvert par une touche (phase 1.5), les composants (phase 3),
+//! les modules (phase 4). Le socle de l'interface est dans [`ui`] (thème, animations, entrées,
+//! pile des éléments flottants, défilement, focus).
+
+pub mod ui;

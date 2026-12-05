@@ -1,4 +1,5 @@
-//! Les effets qui travaillent sur l'image entière, avant la passe de l'interface : pour l'instant le
-//! flou partagé du verre. C'est ici que viendront les calques hors écran (opacité de groupe).
+//! Les effets qui travaillent sur l'image entière, avant la passe de l'interface : le flou partagé
+//! du verre ([`blur`]) et la clarté du fond, relue en différé ([`tone`]).
 
 pub mod blur;
+pub mod tone;

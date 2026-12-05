@@ -15,7 +15,22 @@ pub fn encode(image: &ImageQuad, place: Place, clip: &ClipData, out: &mut Vec<f3
     let start = out.len();
     let r = image.rect;
     out.extend_from_slice(&[r.x, r.y, r.w, r.h]);
-    out.extend_from_slice(&[place.origin[0] as f32, place.origin[1] as f32, place.size[0] as f32, place.size[1] as f32]);
+    // La zone lue : toute la place de l'image, ou la partie demandée (bornée à l'image), en texels
+    // de la place (qui peut ne pas être à la taille naturelle).
+    let native = image.image.size().map(|v| v.max(1) as f32);
+    let ratio = [place.size[0] as f32 / native[0], place.size[1] as f32 / native[1]];
+    let [ox, oy] = place.origin.map(|v| v as f32);
+    let uv = match image.source {
+        Some(s) => {
+            let x0 = s.x.clamp(0.0, native[0]);
+            let y0 = s.y.clamp(0.0, native[1]);
+            let x1 = (s.x + s.w).clamp(x0, native[0]);
+            let y1 = (s.y + s.h).clamp(y0, native[1]);
+            [ox + x0 * ratio[0], oy + y0 * ratio[1], (x1 - x0) * ratio[0], (y1 - y0) * ratio[1]]
+        }
+        None => [ox, oy, place.size[0] as f32, place.size[1] as f32],
+    };
+    out.extend_from_slice(&uv);
     out.extend_from_slice(&rgba(image.tint));
     out.extend_from_slice(&image.clamped_radii());
     let flag = |b: bool| if b { 1.0 } else { 0.0 };

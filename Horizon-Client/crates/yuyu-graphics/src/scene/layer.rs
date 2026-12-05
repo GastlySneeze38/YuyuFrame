@@ -146,7 +146,7 @@ impl Composed {
 }
 
 /// La pile des calques ouverts pendant le parcours d'une scène.
-#[derive(Default)]
+#[derive(Clone, Debug, Default)]
 pub struct LayerStack {
     stack: Vec<Composed>,
 }

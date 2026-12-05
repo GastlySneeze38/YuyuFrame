@@ -7,6 +7,7 @@
 //! dynamique), 2 = une texture (facultative), 3 = un échantillonneur (avec une texture filtrée).
 
 use crate::engine::gpu::wgpu;
+use crate::paint::Blend;
 
 /// La texture d'un pipeline.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -25,6 +26,9 @@ pub struct Instanced {
     layout: wgpu::BindGroupLayout,
     pipeline_layout: wgpu::PipelineLayout,
     pipelines: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
+    /// Les pipelines des modes de fusion, pour les sortes qui en ont ([`Instanced::with_blends`]).
+    variants: Vec<(wgpu::TextureFormat, Blend, wgpu::RenderPipeline)>,
+    blends: bool,
     /// À refaire quand le tampon ou la texture change.
     pub group: Option<wgpu::BindGroup>,
 }
@@ -74,7 +78,7 @@ impl Instanced {
             bind_group_layouts: &[Some(&layout)],
             ..Default::default()
         });
-        Self { label, shader, layout, pipeline_layout, pipelines: Vec::new(), group: None }
+        Self { label, shader, layout, pipeline_layout, pipelines: Vec::new(), variants: Vec::new(), blends: false, group: None }
     }
 
     /// Lie les globales, la fenêtre des instances et la texture, si ce n'est pas déjà fait.
@@ -102,12 +106,38 @@ impl Instanced {
         self.group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(self.label), layout: &self.layout, entries: &entries }));
     }
 
-    /// Prépare le pipeline pour une cible de ce format (une fois par format).
+    /// Prépare le pipeline pour une cible de ce format (une fois par format), et ceux des modes de
+    /// fusion si la sorte les a ([`Instanced::with_blends`]).
     pub fn pipeline(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat, cache: Option<&wgpu::PipelineCache>) {
         if self.pipelines.iter().any(|(f, _)| *f == format) {
             return;
         }
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        if self.blends {
+            for blend in [Blend::Multiply, Blend::Screen] {
+                let pipeline = self.make(device, format, blend_state(blend), cache);
+                self.variants.push((format, blend, pipeline));
+            }
+        }
+        let pipeline = self.make(device, format, wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING, cache);
+        self.pipelines.push((format, pipeline));
+    }
+
+    /// Cette sorte a aussi les pipelines des modes de fusion (les quads).
+    pub fn with_blends(mut self) -> Self {
+        self.blends = true;
+        self
+    }
+
+    /// Le pipeline d'un mode de fusion (celui par défaut pour `Normal`).
+    pub fn get_blend(&self, format: wgpu::TextureFormat, blend: Blend) -> &wgpu::RenderPipeline {
+        if blend == Blend::Normal {
+            return self.get(format);
+        }
+        self.variants.iter().find(|(f, b, _)| *f == format && *b == blend).map_or_else(|| self.get(format), |(_, _, p)| p)
+    }
+
+    fn make(&self, device: &wgpu::Device, format: wgpu::TextureFormat, blend: wgpu::BlendState, cache: Option<&wgpu::PipelineCache>) -> wgpu::RenderPipeline {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(self.label),
             layout: Some(&self.pipeline_layout),
             vertex: wgpu::VertexState { module: &self.shader, entry_point: Some("vs_main"), buffers: &[], compilation_options: Default::default() },
@@ -116,7 +146,7 @@ impl Instanced {
                 entry_point: Some("fs_main"),
                 targets: &[Some(wgpu::ColorTargetState {
                     format,
-                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    blend: Some(blend),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
                 compilation_options: Default::default(),
@@ -126,13 +156,26 @@ impl Instanced {
             multisample: Default::default(),
             multiview_mask: None,
             cache,
-        });
-        self.pipelines.push((format, pipeline));
+        })
     }
 
     pub fn get(&self, format: wgpu::TextureFormat) -> &wgpu::RenderPipeline {
         &self.pipelines.iter().find(|(f, _)| *f == format).expect("pipeline préparé").1
     }
+}
+
+/// L'état de fusion d'un mode, couleurs prémultipliées.
+fn blend_state(blend: Blend) -> wgpu::BlendState {
+    use wgpu::{BlendComponent, BlendFactor, BlendOperation};
+    let alpha = BlendComponent { src_factor: BlendFactor::One, dst_factor: BlendFactor::OneMinusSrcAlpha, operation: BlendOperation::Add };
+    let color = match blend {
+        Blend::Normal => return wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING,
+        // dessous × forme + dessous × (1 − alpha) : la forme opaque multiplie, transparente laisse.
+        Blend::Multiply => BlendComponent { src_factor: BlendFactor::Dst, dst_factor: BlendFactor::OneMinusSrcAlpha, operation: BlendOperation::Add },
+        // forme + dessous × (1 − forme) = 1 − (1 − forme)(1 − dessous).
+        Blend::Screen => BlendComponent { src_factor: BlendFactor::One, dst_factor: BlendFactor::OneMinusSrc, operation: BlendOperation::Add },
+    };
+    wgpu::BlendState { color, alpha }
 }
 
 /// L'échantillonneur linéaire, bords bloqués, des images et du verre.

@@ -10,7 +10,7 @@ use super::{layout, TextStyle};
 /// taille, une ou deux vérifications rattrapent ce que l'approche manque (crénage, arrondis).
 pub fn fit(text: &str, style: &TextStyle, max_width: f32, min_size: f32) -> TextStyle {
     let mut out = *style;
-    if !(max_width > 0.0) || !(style.size > 0.0) {
+    if max_width.is_nan() || max_width <= 0.0 || style.size.is_nan() || style.size <= 0.0 {
         return out;
     }
     let min_size = min_size.clamp(1.0, style.size);

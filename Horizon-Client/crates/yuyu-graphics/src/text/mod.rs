@@ -15,15 +15,19 @@
 //!   taille puis tout multiplier par l'échelle donne le même placement que mettre en forme à la
 //!   taille finale.
 
+mod bitmap;
 mod cache;
 mod fallback;
 mod fit;
+mod outline;
 mod fonts;
 mod raster;
 mod shape;
 
+pub use bitmap::BitmapFont;
 pub use cache::TextCache;
 pub use fit::fit;
+pub use outline::outline;
 #[cfg_attr(not(any(feature = "own-wgpu", game_crate = "wgpu")), allow(unused_imports))]
 pub(crate) use raster::{rasterize, rasterize_many};
 pub use shape::{layout, layout_rich};

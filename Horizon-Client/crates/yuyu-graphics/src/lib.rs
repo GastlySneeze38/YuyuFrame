@@ -30,6 +30,7 @@ pub mod engine;
 pub mod geometry;
 pub mod image;
 pub mod layout;
+pub mod model;
 pub mod paint;
 pub mod scene;
 pub mod text;
@@ -39,7 +40,7 @@ pub use engine::stats::DrawStats;
 pub use geometry::{Rect, Transform};
 pub use image::{Image, ImageError, Remote, RemoteImages};
 pub use layout::Layout;
-pub use paint::{Border, Color, Fill, Shadow};
+pub use paint::{Blend, Border, Color, Fill, Shadow};
 pub use scene::{Clip, Glass, ImageQuad, LayerStyle, NineSlice, Quad, Scene, SceneCache, Shape};
 pub use text::{Decoration, Face, Span, TextAlign, TextCache, TextLayout, TextStyle};
 
