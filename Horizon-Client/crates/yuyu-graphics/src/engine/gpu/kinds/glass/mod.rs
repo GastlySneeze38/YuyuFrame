@@ -18,7 +18,8 @@ pub fn encode(glass: &Glass, clip: &ClipData, out: &mut Vec<f32>) {
     let border = glass.border.filter(|b| b.width > 0.0);
     out.extend_from_slice(&border.map_or([0.0; 4], |b| rgba(b.color)));
     let saturation = if glass.saturation.is_finite() { glass.saturation.clamp(0.0, 3.0) } else { 1.0 };
-    out.extend_from_slice(&[border.map_or(0.0, |b| b.width), saturation, 0.0, 0.0]);
+    let opacity = if glass.opacity.is_finite() { glass.opacity.clamp(0.0, 1.0) } else { 1.0 };
+    out.extend_from_slice(&[border.map_or(0.0, |b| b.width), saturation, opacity, 0.0]);
     out.extend_from_slice(clip);
     debug_assert_eq!(out.len() - start, FLOATS);
 }

@@ -36,12 +36,12 @@ pub mod text;
 
 pub use engine::door::{DoorCaps, Layer};
 pub use engine::stats::DrawStats;
-pub use geometry::Rect;
+pub use geometry::{Rect, Transform};
 pub use image::{Image, ImageError, Remote, RemoteImages};
 pub use layout::Layout;
 pub use paint::{Border, Color, Fill, Shadow};
-pub use scene::{Clip, Glass, ImageQuad, Quad, Scene, SceneCache};
-pub use text::{Face, TextAlign, TextCache, TextLayout, TextStyle};
+pub use scene::{Clip, Glass, ImageQuad, LayerStyle, NineSlice, Quad, Scene, SceneCache, Shape};
+pub use text::{Decoration, Face, Span, TextAlign, TextCache, TextLayout, TextStyle};
 
 /// Le moteur GPU est-il compilé dans cette bibliothèque (un wgpu lui a été donné) ?
 pub const HAS_GPU: bool = cfg!(any(feature = "own-wgpu", game_crate = "wgpu"));

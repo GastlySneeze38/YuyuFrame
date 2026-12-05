@@ -24,13 +24,13 @@ use yuyu_graphics_demo::{Demo, FrameInfo, Page};
 use yuyu_graphics::{Color, DoorCaps, Face, Fill, Layer, Quad, Rect, Scene, TextCache, TextStyle};
 
 fn main() {
-    // `--png <fichier> [repli] [avance] [quads|scene|texte|images|verre|echelle]` : une image dessinée hors
+    // `--png <fichier> [repli] [avance] [quads|formes|scene|texte|images|verre|echelle]` : une image dessinée hors
     // écran, sans fenêtre (pour vérifier le rendu sans rien afficher).
     let args: Vec<String> = std::env::args().collect();
     if let Some(at) = args.iter().position(|a| a == "--png") {
         let path = args.get(at + 1).expect("--png <fichier>");
         let use_fallback = args.iter().any(|a| a == "repli");
-        let names = [("scene", Page::Scene), ("texte", Page::Text), ("images", Page::Images), ("verre", Page::Glass), ("echelle", Page::Scale)];
+        let names = [("formes", Page::Shapes), ("scene", Page::Scene), ("texte", Page::Text), ("images", Page::Images), ("verre", Page::Glass), ("echelle", Page::Scale)];
         let page = names.iter().find(|(name, _)| args.iter().any(|a| a == name)).map_or(Page::Quads, |(_, page)| *page);
         let advance = args.iter().any(|a| a == "avance");
         pollster::block_on(snapshot(std::path::Path::new(path), use_fallback, page, advance));

@@ -36,6 +36,7 @@ use ui::{pad, push_text, CARD, LINE, MUTED, PANEL, TEXT, VIOLET};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     Quads,
+    Shapes,
     Scene,
     Text,
     Images,
@@ -44,11 +45,12 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Page; 6] = [Page::Quads, Page::Scene, Page::Text, Page::Images, Page::Glass, Page::Scale];
+    pub const ALL: [Page; 7] = [Page::Quads, Page::Shapes, Page::Scene, Page::Text, Page::Images, Page::Glass, Page::Scale];
 
     pub fn title(self) -> &'static str {
         match self {
             Page::Quads => "Quads",
+            Page::Shapes => "Formes",
             Page::Scene => "Scène",
             Page::Text => "Texte",
             Page::Images => "Images",
@@ -200,6 +202,7 @@ impl Demo {
         scene.push_clip(area);
         match page {
             Page::Quads => pages::quads::draw(scene, area, time),
+            Page::Shapes => pages::shapes::draw(scene, area, time, texts),
             Page::Scene => pages::scene::draw(scene, area, time, texts, &mut self.views),
             Page::Text => pages::text::draw(scene, area, time, texts),
             Page::Images => pages::images::draw(scene, area, time, texts, &self.remote, &mut self.icons, &mut self.grid, info.stats),
@@ -254,7 +257,7 @@ mod tests {
                         Primitive::Quad(q) => assert!(q.rect.x >= -40.0 && q.rect.y >= -40.0, "{page:?} {q:?}"),
                         Primitive::ClipPush(_) => pushes += 1,
                         Primitive::ClipPop => pops += 1,
-                        Primitive::LayerPush => layers += 1,
+                        Primitive::LayerPush(_) => layers += 1,
                         Primitive::LayerPop => layers -= 1,
                         Primitive::Text(_) | Primitive::Image(_) | Primitive::Glass(_) => {}
                     }
@@ -288,7 +291,7 @@ mod tests {
         assert_eq!(demo.page(), Page::Scale);
         demo.key(Key::Next);
         demo.key(Key::Next);
-        assert_eq!(demo.page(), Page::Scene);
+        assert_eq!(demo.page(), Page::Shapes);
     }
 
     #[test]

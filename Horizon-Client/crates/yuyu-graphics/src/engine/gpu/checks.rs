@@ -123,7 +123,8 @@ fn un_atlas_plein_ajoute_une_page_sans_rien_perdre() {
     let images: Vec<_> = (0..4u8).map(|i| crate::image::Image::from_rgba(600, 600, vec![i * 60; 600 * 600 * 4]).expect("image")).collect();
     let mut scene = Scene::new([300.0, 180.0]);
     for (i, image) in images.iter().enumerate() {
-        scene.push_image(crate::scene::ImageQuad::new(Rect::new(i as f32 * 70.0, 0.0, 60.0, 60.0), image));
+        // En pixel art : rangées à leur taille, sans réduction d'avance.
+        scene.push_image(crate::scene::ImageQuad::new(Rect::new(i as f32 * 70.0, 0.0, 60.0, 60.0), image).pixelated());
     }
     let mut encoder = device.create_command_encoder(&Default::default());
     let caps = DoorCaps { layer: Layer::AboveAll, backdrop: false };
@@ -133,4 +134,193 @@ fn un_atlas_plein_ajoute_une_page_sans_rien_perdre() {
     assert_eq!(stats.images, 4, "aucune image remplacée par sa couleur moyenne");
     assert!(stats.image_pages >= 2, "{stats:?}");
     assert_eq!(stats.draw_calls, 1, "les quatre images en un appel, sur plusieurs pages");
+}
+
+#[test]
+#[ignore = "demande une carte graphique"]
+fn un_calque_zoome_dessine_comme_la_forme_deja_zoomee() {
+    let (device, queue) = device();
+    let quad = |rect: Rect, radius: f32, border: f32| {
+        Quad::new(rect, Fill::Linear { angle: 0.4, stops: vec![(0.0, Color::argb(0xFF8B5CF6)), (1.0, Color::argb(0xFF22D3EE))] })
+            .radius(radius)
+            .border(border, Color::argb(0xC0FFFFFF))
+            .shadow(crate::paint::Shadow { offset: [0.0, 3.0], blur: 8.0, spread: 1.0, color: Color::argb(0x90000000) })
+    };
+    let in_layer = {
+        let mut scene = Scene::new([SIZE[0] as f32, SIZE[1] as f32]);
+        scene.push_layer_styled(crate::scene::LayerStyle::new().opacity(0.6).zoom(1.5, [100.0, 100.0], [20.0, -10.0]));
+        scene.push(quad(Rect::new(60.0, 60.0, 80.0, 50.0), 10.0, 2.0));
+        scene.push_glass(Glass::new(Rect::new(160.0, 60.0, 60.0, 40.0)).radius(8.0));
+        scene.pop_layer();
+        render(&device, &queue, &scene)
+    };
+    let already = {
+        let mut scene = Scene::new([SIZE[0] as f32, SIZE[1] as f32]);
+        // p' = 1,5·p + (100·(1 − 1,5) + 20, 100·(1 − 1,5) − 10) = 1,5·p + (−30, −60)
+        let mut q = quad(Rect::new(60.0, 30.0, 120.0, 75.0), 15.0, 3.0);
+        q.fill = q.fill.faded(0.6);
+        q.border = q.border.map(|b| crate::paint::Border { color: b.color.with_alpha(b.color.a * 0.6), ..b });
+        q.shadow = q.shadow.map(|s| crate::paint::Shadow { offset: [0.0, 4.5], blur: 12.0, spread: 1.5, color: s.color.with_alpha(s.color.a * 0.6) });
+        scene.push(q);
+        let mut glass = Glass::new(Rect::new(210.0, 30.0, 90.0, 60.0)).radius(12.0);
+        glass.opacity = 0.6;
+        scene.push_glass(glass);
+        render(&device, &queue, &scene)
+    };
+    assert!(worst(&in_layer, &already, Rect::new(0.0, 0.0, SIZE[0] as f32, SIZE[1] as f32)) <= 1);
+}
+
+#[test]
+#[ignore = "demande une carte graphique"]
+fn un_texte_decale_est_le_meme_texte() {
+    let (device, queue) = device();
+    let layout = std::sync::Arc::new(crate::text::layout("Décalé, pas flou", &crate::text::TextStyle::new(18.0, crate::text::Face::Body), None));
+    let white = Color::argb(0xFFFFFFFF);
+    let in_layer = {
+        let mut scene = Scene::new([SIZE[0] as f32, SIZE[1] as f32]);
+        scene.push_layer_styled(crate::scene::LayerStyle::new().offset(30.0, 12.0));
+        scene.push_text([20.0, 20.0], &layout, white);
+        scene.pop_layer();
+        render(&device, &queue, &scene)
+    };
+    let already = {
+        let mut scene = Scene::new([SIZE[0] as f32, SIZE[1] as f32]);
+        scene.push_text([50.0, 32.0], &layout, white);
+        render(&device, &queue, &scene)
+    };
+    assert_eq!(worst(&in_layer, &already, Rect::new(0.0, 0.0, SIZE[0] as f32, SIZE[1] as f32)), 0);
+    // Zoomé : les lettres sont dessinées (agrandies), pas perdues.
+    let zoomed = {
+        let mut scene = Scene::new([SIZE[0] as f32, SIZE[1] as f32]);
+        scene.push_layer_styled(crate::scene::LayerStyle::new().zoom(1.3, [20.0, 20.0], [0.0, 0.0]));
+        scene.push_text([20.0, 20.0], &layout, white);
+        scene.pop_layer();
+        render(&device, &queue, &scene)
+    };
+    let world_only = render(&device, &queue, &Scene::new([SIZE[0] as f32, SIZE[1] as f32]));
+    // Au repos le texte s'arrête à 20 + largeur ; zoomé de 1,3 autour de son coin, il va jusqu'à
+    // 20 + 1,3 × largeur.
+    let end = 20.0 + layout.size[0];
+    let beyond = Rect::new(end + 2.0, 20.0, layout.size[0] * 0.25, layout.size[1] * 1.3);
+    let rest = {
+        let mut scene = Scene::new([SIZE[0] as f32, SIZE[1] as f32]);
+        scene.push_text([20.0, 20.0], &layout, white);
+        render(&device, &queue, &scene)
+    };
+    assert_eq!(worst(&rest, &world_only, beyond), 0, "le texte au repos ne va pas jusque-là");
+    assert!(worst(&zoomed, &world_only, beyond) > 100, "la fin du texte zoomé dépasse là où le texte au repos s'arrête");
+}
+
+#[test]
+#[ignore = "demande une carte graphique"]
+fn un_emoji_est_dessine_en_couleur_et_un_texte_riche_en_plusieurs() {
+    let (device, queue) = device();
+    let style = crate::text::TextStyle::new(28.0, crate::text::Face::Body);
+    let emoji = std::sync::Arc::new(crate::text::layout("😀", &style, None));
+    if emoji.glyphs.first().is_none_or(|g| g.glyph.glyph_id == 0) {
+        return; // pas de police d'émojis sur cette machine
+    }
+    let mut scene = Scene::new([SIZE[0] as f32, SIZE[1] as f32]);
+    scene.push(Quad::new(Rect::new(0.0, 0.0, 640.0, 360.0), Fill::Solid(Color::argb(0xFF000000))));
+    scene.push_text([20.0, 20.0], &emoji, Color::argb(0xFFFFFFFF));
+    let spans = [crate::text::Span::new("rouge ").color(Color::argb(0xFFFF0000)), crate::text::Span::new("vert").color(Color::argb(0xFF00FF00))];
+    let rich = std::sync::Arc::new(crate::text::layout_rich(&spans, &style, None));
+    scene.push_text([20.0, 100.0], &rich, Color::argb(0xFFFFFFFF));
+    let pixels = render(&device, &queue, &scene);
+    let at = |x: u32, y: u32| &pixels[((y * SIZE[0] + x) * 4) as usize..][..4];
+    // Le visage jaune : du rouge et du vert, peu de bleu.
+    let yellow = (20..60).flat_map(|x| (20..60).map(move |y| (x, y))).filter(|&(x, y)| {
+        let p = at(x, y);
+        p[0] > 180 && p[1] > 120 && p[2] < 90
+    });
+    assert!(yellow.count() > 50, "l'émoji est en couleur");
+    let row = |y0: u32| (20..200).flat_map(move |x| (y0..y0 + 30).map(move |y| (x, y)));
+    assert!(row(100).any(|(x, y)| at(x, y)[0] > 200 && at(x, y)[1] < 60), "du rouge");
+    assert!(row(100).any(|(x, y)| at(x, y)[1] > 200 && at(x, y)[0] < 60), "du vert");
+}
+
+#[test]
+#[ignore = "demande une carte graphique"]
+fn les_formes_et_les_degrades_tombent_ou_il_faut() {
+    use std::f32::consts::{FRAC_PI_2, PI};
+    let (device, queue) = device();
+    let white = Fill::Solid(Color::argb(0xFFFFFFFF));
+    let mut scene = Scene::new([SIZE[0] as f32, SIZE[1] as f32]);
+    scene.push(Quad::new(Rect::new(0.0, 0.0, 640.0, 360.0), Fill::Solid(Color::argb(0xFF000000))));
+    // Un demi-anneau qui part du haut et tourne vers la droite (sens des aiguilles d'une montre).
+    scene.push(Quad::arc([60.0, 60.0], 40.0, 10.0, -FRAC_PI_2, PI, white.clone()));
+    scene.push(Quad::diamond(Rect::new(120.0, 20.0, 80.0, 80.0), white.clone()));
+    scene.push(Quad::segment([220.0, 30.0], [300.0, 90.0], 6.0, white.clone()));
+    let corners = Fill::Corners([Color::argb(0xFFFF0000), Color::argb(0xFF00FF00), Color::argb(0xFF0000FF), Color::argb(0xFFFFFFFF)]);
+    scene.push(Quad::new(Rect::new(20.0, 140.0, 100.0, 100.0), corners));
+    let conic = Fill::Conic { center: [0.5, 0.5], angle: 0.0, stops: vec![(0.0, Color::argb(0xFF000000)), (1.0, Color::argb(0xFFFFFFFF))] };
+    scene.push(Quad::new(Rect::new(140.0, 140.0, 100.0, 100.0), conic));
+    let between = Fill::LinearBetween { from: [0.0, 0.0], to: [0.0, 1.0], stops: vec![(0.0, Color::argb(0xFFFF0000)), (1.0, Color::argb(0xFF0000FF))] };
+    scene.push(Quad::new(Rect::new(260.0, 140.0, 100.0, 100.0), between));
+    let pixels = render(&device, &queue, &scene);
+    let at = |x: u32, y: u32| [0, 1, 2].map(|c| pixels[((y * SIZE[0] + x) * 4 + c) as usize]);
+    // Anneau : à droite (dans le demi-tour) plein, à gauche vide, au centre vide.
+    assert_eq!(at(95, 60), [255; 3], "bord droit de l'anneau");
+    assert_eq!(at(25, 60), [0; 3], "le bord gauche n'est pas dans le demi-tour");
+    assert_eq!(at(60, 60), [0; 3], "le trou");
+    // Losange : centre plein, coin du rectangle vide.
+    assert_eq!(at(160, 60), [255; 3]);
+    assert_eq!(at(125, 25), [0; 3]);
+    // Trait : son milieu plein, hors du trait vide.
+    assert_eq!(at(260, 60), [255; 3]);
+    assert_eq!(at(260, 35), [0; 3]);
+    // Quatre coins : rouge en haut à gauche, bleu en bas à droite.
+    let tl = at(21, 141);
+    assert!(tl[0] > 240 && tl[1] < 20 && tl[2] < 20, "{tl:?}");
+    let br = at(118, 238);
+    assert!(br[2] > 240 && br[0] < 20, "{br:?}");
+    // Conique : sombre juste sous l'axe de départ (début du tour), clair juste au-dessus (fin).
+    assert!(at(220, 192)[0] < 40, "{:?}", at(220, 192));
+    assert!(at(220, 188)[0] > 215, "{:?}", at(220, 188));
+    // Entre deux points, de haut en bas : rouge en haut, bleu en bas.
+    assert!(at(310, 142)[0] > 240 && at(310, 238)[2] > 240);
+}
+
+#[test]
+#[ignore = "demande une carte graphique"]
+fn pixel_art_net_neuf_morceaux_et_icone_reduite() {
+    let (device, queue) = device();
+    let image = |w: u32, h: u32, f: &dyn Fn(u32, u32) -> [u8; 4]| {
+        let mut px = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                px.extend_from_slice(&f(x, y));
+            }
+        }
+        crate::image::Image::from_rgba(w, h, px).expect("image")
+    };
+    // 2 × 2 : rouge, vert / bleu, blanc.
+    let checker = image(2, 2, &|x, y| [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255], [255, 255, 255, 255]][(y * 2 + x) as usize]);
+    // 3 × 3 : un cadre rouge autour d'un centre bleu.
+    let frame = image(3, 3, &|x, y| if x == 1 && y == 1 { [0, 0, 255, 255] } else { [255, 0, 0, 255] });
+    // Une grille d'un pixel sur deux, noir et blanc.
+    let fine = image(128, 128, &|x, y| if (x + y) % 2 == 0 { [255, 255, 255, 255] } else { [0, 0, 0, 255] });
+    let mut scene = Scene::new([SIZE[0] as f32, SIZE[1] as f32]);
+    scene.push(Quad::new(Rect::new(0.0, 0.0, 640.0, 360.0), Fill::Solid(Color::argb(0xFF000000))));
+    scene.push_image(crate::scene::ImageQuad::new(Rect::new(10.0, 10.0, 40.0, 40.0), &checker).pixelated());
+    scene.push_image(crate::scene::ImageQuad::new(Rect::new(70.0, 10.0, 80.0, 30.0), &frame).nine_slice([1.0; 4], [4.0; 4]));
+    scene.push_image(crate::scene::ImageQuad::new(Rect::new(170.0, 10.0, 16.0, 16.0), &fine));
+    let pixels = render(&device, &queue, &scene);
+    let at = |x: u32, y: u32| [0, 1, 2].map(|c| pixels[((y * SIZE[0] + x) * 4 + c) as usize]);
+    // Au plus proche : chaque quart d'une seule couleur, jusqu'au bord commun.
+    assert_eq!(at(29, 29), [255, 0, 0]);
+    assert_eq!(at(30, 29), [0, 255, 0]);
+    assert_eq!(at(29, 30), [0, 0, 255]);
+    // Neuf morceaux : 4 pixels de bord rouge, le milieu bleu sur toute la longueur.
+    assert_eq!(at(71, 20), [255, 0, 0]);
+    assert_eq!(at(110, 11), [255, 0, 0], "le bord haut s'étire");
+    assert_eq!(at(110, 25), [0, 0, 255], "le milieu aussi");
+    assert_eq!(at(148, 25), [255, 0, 0]);
+    // Une grille fine réduite d'avance : un gris régulier, pas des taches noires et blanches.
+    for y in 12..24 {
+        for x in 172..184 {
+            let v = at(x, y)[0];
+            assert!((96..=160).contains(&v), "({x}, {y}) = {v}");
+        }
+    }
 }

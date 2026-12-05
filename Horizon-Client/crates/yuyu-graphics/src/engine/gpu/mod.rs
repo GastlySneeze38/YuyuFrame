@@ -129,7 +129,7 @@ impl GpuRenderer {
                 pipe("yuyu-graphics verre", kinds::glass::SHADER, Texture::Filtered),
                 pipe("yuyu-graphics quads", kinds::quad::SHADER, Texture::None),
                 pipe("yuyu-graphics images", kinds::image::SHADER, Texture::AtlasFiltered),
-                pipe("yuyu-graphics glyphs", kinds::glyph::SHADER, Texture::AtlasExact),
+                pipe("yuyu-graphics glyphs", kinds::glyph::SHADER, Texture::AtlasFiltered),
             ],
             glyph_atlas: GlyphAtlas::new(device),
             image_atlas: ImageAtlas::new(device),
@@ -224,7 +224,7 @@ impl GpuRenderer {
         self.bound[..3].copy_from_slice(&generations[..3]);
         let [_, quads, images, glyphs] = &mut self.pipes;
         quads.bind(frame.device, self.upload.globals(), self.upload.window(Kind::Quads), None, None);
-        glyphs.bind(frame.device, self.upload.globals(), self.upload.window(Kind::Glyphs), Some(self.glyph_atlas.view()), None);
+        glyphs.bind(frame.device, self.upload.globals(), self.upload.window(Kind::Glyphs), Some(self.glyph_atlas.view()), Some(&self.sampler));
         images.bind(frame.device, self.upload.globals(), self.upload.window(Kind::Images), Some(self.image_atlas.view()), Some(&self.sampler));
 
         // Le flou partagé du verre, avant la passe de l'interface, limité aux panneaux.

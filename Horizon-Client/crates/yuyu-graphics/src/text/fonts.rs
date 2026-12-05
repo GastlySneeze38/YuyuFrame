@@ -1,17 +1,17 @@
-//! Les polices : les nôtres, embarquées (`fonts/`, licence OFL), partagées par tout le processus.
+//! Les polices : les nôtres, embarquées (`fonts/`, licence OFL), partagées par tout le processus ;
+//! celles de secours du système sont ajoutées par `fallback.rs`.
 
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
 use cosmic_text::{FontSystem, SwashCache, Weight};
-
-use super::Face;
 
 pub(super) struct Fonts {
     pub system: FontSystem,
     // Le rendu des lettres ne sert qu'au moteur GPU, compilé seulement avec un wgpu.
     #[cfg_attr(not(any(feature = "own-wgpu", game_crate = "wgpu")), allow(dead_code))]
     pub swash: SwashCache,
-    /// Le nom de famille et le poids de chaque [`Face`], lus dans les polices elles-mêmes.
+    /// Le nom de famille et le poids de chaque [`super::Face`], lus dans les polices elles-mêmes, dans
+    /// l'ordre de l'énumération (`faces[face as usize]`).
     pub faces: [(String, Weight); 3],
 }
 
@@ -45,15 +45,6 @@ impl Fonts {
         db.set_sans_serif_family(faces[0].0.clone());
         Self { system, swash: SwashCache::new(), faces }
     }
-
-    /// La famille et le poids d'une [`Face`].
-    pub fn face(&self, face: Face) -> &(String, Weight) {
-        &self.faces[match face {
-            Face::Body => 0,
-            Face::Strong => 1,
-            Face::Display => 2,
-        }]
-    }
 }
 
 /// Les polices, derrière leur verrou : la mise en forme et le rendu se font sur le fil de rendu du
@@ -69,7 +60,7 @@ mod tests {
     #[test]
     fn les_polices_embarquees_sont_trouvees() {
         let fonts = fonts();
-        assert_eq!(fonts.system.db().faces().count(), 3);
+        assert!(fonts.system.db().faces().count() >= 3, "les nôtres, plus les polices de secours si un test en a demandé");
         assert!(fonts.faces[0].0.contains("Geist"), "{:?}", fonts.faces);
         assert!(fonts.faces[2].0.contains("Unbounded"), "{:?}", fonts.faces);
     }

@@ -9,7 +9,7 @@ struct Glass {
     radii: vec4<f32>,
     tint: vec4<f32>,
     border_color: vec4<f32>,
-    params: vec4<f32>,        // épaisseur du contour, saturation
+    params: vec4<f32>,        // épaisseur du contour, saturation, opacité du panneau
     clip: vec4<f32>,
     clip_radii: vec4<f32>,
 }
@@ -64,5 +64,5 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let edge = premultiply(pane.border_color);
         color = mix(edge + color * (1.0 - edge.a), color, inside);
     }
-    return color * cover * clip_cover(in.position.xy, pane.clip, pane.clip_radii);
+    return color * pane.params.z * cover * clip_cover(in.position.xy, pane.clip, pane.clip_radii);
 }

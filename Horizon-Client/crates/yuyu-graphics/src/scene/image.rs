@@ -5,6 +5,16 @@ use crate::geometry::{clamp_radii, Rect};
 use crate::image::Image;
 use crate::paint::{Color, Fill};
 
+/// Une image découpée en neuf morceaux : les coins gardent leur taille, les bords s'étirent dans
+/// un sens, le milieu dans les deux (les textures de fenêtre du jeu, une bordure dessinée).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NineSlice {
+    /// Les bords de l'image, en pixels de l'image : gauche, haut, droite, bas.
+    pub insets: [f32; 4],
+    /// La taille où ces bords sont dessinés, en pixels d'interface : gauche, haut, droite, bas.
+    pub border: [f32; 4],
+}
+
 /// Une image dans un rectangle, étirée à sa taille, coins arrondis possibles.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ImageQuad {
@@ -14,11 +24,15 @@ pub struct ImageQuad {
     /// Couleur multipliée à l'image : blanc opaque pour l'image telle quelle, une couleur pour
     /// teinter une icône d'une seule couleur, un alpha pour l'estomper.
     pub tint: Color,
+    /// Du pixel art (objets, tête du skin, textures du jeu) : agrandi au plus proche, chaque
+    /// pixel net, jamais réduit d'avance.
+    pub pixelated: bool,
+    pub slice: Option<NineSlice>,
 }
 
 impl ImageQuad {
     pub fn new(rect: Rect, image: &Image) -> Self {
-        Self { rect, image: image.clone(), radii: [0.0; 4], tint: Color::rgba(255, 255, 255, 255) }
+        Self { rect, image: image.clone(), radii: [0.0; 4], tint: Color::rgba(255, 255, 255, 255), pixelated: false, slice: None }
     }
 
     pub fn radius(mut self, radius: f32) -> Self {
@@ -28,6 +42,18 @@ impl ImageQuad {
 
     pub fn tint(mut self, tint: Color) -> Self {
         self.tint = tint;
+        self
+    }
+
+    pub fn pixelated(mut self) -> Self {
+        self.pixelated = true;
+        self
+    }
+
+    /// En neuf morceaux : `insets` en pixels de l'image, dessinés sur `border` pixels d'interface.
+    pub fn nine_slice(mut self, insets: [f32; 4], border: [f32; 4]) -> Self {
+        let clean = |v: [f32; 4]| v.map(|x| if x.is_finite() { x.max(0.0) } else { 0.0 });
+        self.slice = Some(NineSlice { insets: clean(insets), border: clean(border) });
         self
     }
 

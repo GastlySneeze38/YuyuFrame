@@ -21,11 +21,13 @@ pub struct Glass {
     /// Saturation du fond flouté (1 : telle quelle ; un peu plus fait « verre d'Apple »).
     pub saturation: f32,
     pub border: Option<Border>,
+    /// L'opacité du panneau entier (fondu d'un calque) : 1 sauf pendant une transition.
+    pub opacity: f32,
 }
 
 impl Glass {
     pub fn new(rect: Rect) -> Self {
-        Self { rect, radii: [0.0; 4], tint: Color::argb(0x66181622), blur: 12.0, saturation: 1.25, border: None }
+        Self { rect, radii: [0.0; 4], tint: Color::argb(0x66181622), blur: 12.0, saturation: 1.25, border: None, opacity: 1.0 }
     }
 
     pub fn radius(mut self, radius: f32) -> Self {
@@ -60,10 +62,11 @@ impl Glass {
         const BASE: Color = Color::argb(0xFF16141F);
         let a = self.tint.a.clamp(0.0, 1.0);
         let over = |t: f32, b: f32| t * a + b * (1.0 - a);
-        let color = Color { r: over(self.tint.r, BASE.r), g: over(self.tint.g, BASE.g), b: over(self.tint.b, BASE.b), a: 0.94 };
+        let opacity = self.opacity.clamp(0.0, 1.0);
+        let color = Color { r: over(self.tint.r, BASE.r), g: over(self.tint.g, BASE.g), b: over(self.tint.b, BASE.b), a: 0.94 * opacity };
         let quad = Quad::new(self.rect, Fill::Solid(color)).radii(self.radii);
         match self.border {
-            Some(border) => quad.border(border.width, border.color),
+            Some(border) => quad.border(border.width, border.color.with_alpha(border.color.a * opacity)),
             None => quad,
         }
     }

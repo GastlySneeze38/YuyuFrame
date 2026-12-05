@@ -38,7 +38,7 @@ mod tests {
         let image = Image::decode(ICON.as_bytes()).expect("svg");
         assert!(image.is_vector());
         assert_eq!(image.size(), [24, 24]);
-        assert_eq!(image.raster_size([48.4, 12.0]), [48, 12]);
+        assert_eq!(image.raster_size([48.4, 12.0], false), [48, 12]);
         let px = image.pixels([48, 48]).unwrap();
         assert_eq!(px.len(), 48 * 48 * 4);
         let center = (24 * 48 + 24) * 4;

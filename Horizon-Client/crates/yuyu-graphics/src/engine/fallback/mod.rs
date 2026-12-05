@@ -18,7 +18,7 @@ mod quad;
 pub use canvas::Canvas;
 
 use crate::geometry::Rect;
-use crate::scene::{Primitive, Scene, TextRun};
+use crate::scene::{Composed, LayerStack, Primitive, Scene, TextRun};
 use crate::text::TextAlign;
 use quad::paint_quad;
 
@@ -30,11 +30,14 @@ use quad::paint_quad;
 pub fn paint(scene: &Scene, canvas: &mut dyn Canvas) -> usize {
     let mut counter = Counting { inner: canvas, shapes: 0 };
     let mut clips: Vec<Rect> = Vec::new();
+    let mut layers = LayerStack::new();
     for item in scene.items() {
+        let layer = layers.current();
         match item {
-            Primitive::Quad(quad) => paint_quad(quad, &mut counter),
-            Primitive::Text(run) => paint_text(run, &mut counter),
+            Primitive::Quad(quad) => paint_quad(&layer.quad(quad), &mut counter),
+            Primitive::Text(run) => paint_text(run, &layer, &mut counter),
             Primitive::Image(image) => {
+                let image = layer.image(image);
                 let r = image.rect;
                 counter.shapes += 1;
                 if !counter.inner.image([r.x, r.y, r.w, r.h], &image.image, image.tint.to_argb()) {
@@ -42,8 +45,9 @@ pub fn paint(scene: &Scene, canvas: &mut dyn Canvas) -> usize {
                     paint_quad(&image.placeholder(), &mut counter);
                 }
             }
-            Primitive::Glass(glass) => paint_quad(&glass.opaque(), &mut counter),
+            Primitive::Glass(glass) => paint_quad(&layer.glass(glass).opaque(), &mut counter),
             Primitive::ClipPush(clip) => {
+                let clip = layer.clip(clip);
                 let rect = clips.last().map_or(clip.rect, |outer| outer.intersect(&clip.rect));
                 clips.push(rect);
                 counter.inner.push_clip([rect.x, rect.y, rect.w, rect.h]);
@@ -54,8 +58,10 @@ pub fn paint(scene: &Scene, canvas: &mut dyn Canvas) -> usize {
                 }
             }
             // Le repli dessine dans l'ordre poussé : un calque qui suit sa règle (fond, image,
-            // texte) se dessine pareil.
-            Primitive::LayerPush | Primitive::LayerPop => {}
+            // texte) se dessine pareil. Son opacité et sa transformation s'appliquent comme sur le
+            // GPU, sauf à la taille des lettres (la police du jeu a la sienne).
+            Primitive::LayerPush(style) => layers.push(style),
+            Primitive::LayerPop => layers.pop(),
         }
     }
     // Une découpe laissée ouverte ne doit pas couper ce que le jeu dessine ensuite.
@@ -65,8 +71,8 @@ pub fn paint(scene: &Scene, canvas: &mut dyn Canvas) -> usize {
     counter.shapes
 }
 
-fn paint_text(run: &TextRun, canvas: &mut Counting<'_>) {
-    let argb = run.color.to_argb();
+fn paint_text(run: &TextRun, layer: &Composed, canvas: &mut Counting<'_>) {
+    let argb = layer.color(run.color).to_argb();
     let glyph_height = canvas.inner.text_height();
     for line in &run.layout.lines {
         let text = line.text.trim_end();
@@ -84,7 +90,8 @@ fn paint_text(run: &TextRun, canvas: &mut Counting<'_>) {
         };
         let y = line.top + (line.height - glyph_height) / 2.0;
         canvas.shapes += 1;
-        canvas.inner.text(text, [(run.at[0] + x).round(), (run.at[1] + y).round()], argb);
+        let at = layer.transform.point([run.at[0] + x, run.at[1] + y]);
+        canvas.inner.text(text, [at[0].round(), at[1].round()], argb);
     }
 }
 
@@ -157,6 +164,18 @@ mod tests {
             assert!(rect[0] >= 10.0 && rect[1] >= 10.0 && rect[0] + rect[2] <= 50.0 + 1e-4 && rect[1] + rect[3] <= 30.0 + 1e-4, "{rect:?}");
             assert!(rect[2] >= 0.0 && rect[3] >= 0.0, "{rect:?}");
         }
+    }
+
+    #[test]
+    fn un_calque_decale_zoome_et_estompe_aussi_le_repli() {
+        let mut scene = Scene::new([320.0, 240.0]);
+        scene.push_layer_styled(crate::scene::LayerStyle::new().opacity(0.5).zoom(2.0, [0.0, 0.0], [5.0, 0.0]));
+        scene.push(Quad::new(Rect::new(1.0, 2.0, 30.0, 10.0), Fill::Solid(Color::argb(0xFF112233))));
+        scene.pop_layer();
+        scene.push(Quad::new(Rect::new(1.0, 2.0, 30.0, 10.0), Fill::Solid(Color::argb(0xFF112233))));
+        let mut canvas = Recorder::default();
+        paint(&scene, &mut canvas);
+        assert_eq!(canvas.fills, [([7.0, 4.0, 60.0, 20.0], 0x80112233), ([1.0, 2.0, 30.0, 10.0], 0xFF112233)]);
     }
 
     #[test]

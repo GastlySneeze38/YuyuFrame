@@ -136,4 +136,20 @@ mod tests {
         let parallel = started.elapsed().as_secs_f64() * 1000.0;
         eprintln!("{one} lettres : {serial:.2} ms sur un fil, {many} en {parallel:.2} ms sur plusieurs");
     }
+
+    /// Les émojis du système sortent en couleur, alpha **déjà prémultiplié** (mesuré sur Segoe UI
+    /// Emoji : un bord jaune à alpha 196 vaut 196, 135, 35) : l'atlas les range tels quels
+    /// (`Image::from_premultiplied_rgba`), sans les prémultiplier une seconde fois.
+    #[test]
+    fn un_emoji_sort_en_couleur_premultipliee() {
+        let laid = layout("😀", &TextStyle::new(32.0, Face::Body), None);
+        let Some(g) = laid.glyphs.first().filter(|g| g.glyph.glyph_id != 0) else {
+            return; // pas de police d'émojis sur cette machine
+        };
+        let image = rasterize(g.glyph.physical((0.0, g.baseline), 1.0).cache_key).expect("émoji rendu");
+        assert_eq!(image.content, cosmic_text::SwashContent::Color);
+        let px = image.data.as_chunks::<4>().0;
+        assert!(px.iter().all(|p| p[..3].iter().all(|c| *c <= p[3])), "aucune composante au-dessus de son alpha");
+        assert!(px.iter().any(|p| p[0] != p[2]), "de la couleur");
+    }
 }

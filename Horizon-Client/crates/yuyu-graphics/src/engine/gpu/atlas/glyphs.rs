@@ -3,20 +3,23 @@
 //! commun (`pages.rs`).
 //!
 //! Pages de 1024², 16 au plus (autant que l'ancien atlas de 4096²) ; une page s'ajoute avant
-//! qu'une lettre ne sorte. Une lettre que la police ne donne pas en masque (emoji en couleur), ou
-//! plus grande qu'une page, n'est pas dessinée.
+//! qu'une lettre ne sorte. Une lettre en couleur (émoji) devient une [`Image`] gardée ici, que le
+//! moteur dessine par l'atlas des images ; une lettre plus grande qu'une page n'est pas dessinée.
 
 use std::collections::{HashMap, HashSet};
 
 use cosmic_text::{CacheKey, SwashContent, SwashImage};
 
 use super::pages::{Pages, Place, Policy};
+use crate::image::Image;
 use crate::engine::gpu::wgpu;
 
 const SIDE: u32 = 1024;
 const MAX_PAGES: u32 = 16;
 /// Lettres sans image retenues (espaces…) avant de vider la liste.
 const MAX_BLANKS: usize = 4096;
+/// Lettres en couleur gardées (leur image est petite) avant de vider la liste.
+const MAX_COLORS: usize = 512;
 
 /// Une lettre dans l'atlas.
 #[derive(Clone, Copy, Debug)]
@@ -27,8 +30,18 @@ pub struct Entry {
     pub top: i32,
 }
 
+/// Une lettre en couleur : son image, et le décalage de son coin comme pour [`Entry`].
+#[derive(Clone)]
+pub struct ColorGlyph {
+    pub image: Image,
+    pub left: i32,
+    pub top: i32,
+}
+
 pub enum Lookup {
     Found(Entry),
+    /// Une lettre en couleur, à dessiner comme une image.
+    Color(ColorGlyph),
     /// Pas encore dans l'atlas : à rendre ([`GlyphAtlas::render`]).
     Missing,
     /// Rien à dessiner : une espace, une lettre en couleur, une lettre plus grande qu'une page.
@@ -40,6 +53,7 @@ pub enum Lookup {
 pub struct GlyphAtlas {
     pages: Pages<CacheKey, [i32; 2]>,
     blanks: HashSet<CacheKey>,
+    colors: HashMap<CacheKey, ColorGlyph>,
     /// Les lettres rendues d'avance pour l'image en cours ([`GlyphAtlas::prefetch`]).
     ready: HashMap<CacheKey, Option<SwashImage>>,
     /// Gardé d'une image à l'autre : les clés à rendre d'avance.
@@ -51,6 +65,7 @@ impl GlyphAtlas {
         Self {
             pages: Pages::new(device, "yuyu-graphics lettres", wgpu::TextureFormat::R8Unorm, 1, SIDE, MAX_PAGES, Policy::GrowFirst),
             blanks: HashSet::new(),
+            colors: HashMap::new(),
             ready: HashMap::new(),
             wanted: Vec::new(),
         }
@@ -62,7 +77,7 @@ impl GlyphAtlas {
     pub fn prefetch(&mut self, keys: impl IntoIterator<Item = CacheKey>) {
         self.wanted.clear();
         for key in keys {
-            if !self.pages.contains(&key) && !self.blanks.contains(&key) && !self.ready.contains_key(&key) {
+            if !self.pages.contains(&key) && !self.blanks.contains(&key) && !self.colors.contains_key(&key) && !self.ready.contains_key(&key) {
                 self.wanted.push(key);
             }
         }
@@ -102,12 +117,26 @@ impl GlyphAtlas {
         if self.blanks.contains(&key) {
             return Lookup::Blank;
         }
+        if let Some(color) = self.colors.get(&key) {
+            return Lookup::Color(color.clone());
+        }
         Lookup::Missing
     }
 
     /// Rend la lettre `key` (ou prend celle rendue d'avance) et la range.
     pub fn render(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, key: CacheKey) -> Lookup {
         let image = self.ready.remove(&key).unwrap_or_else(|| crate::text::rasterize(key));
+        if let Some(i) = image.as_ref().filter(|i| i.content == SwashContent::Color) {
+            let [w, h] = [i.placement.width, i.placement.height];
+            if let Ok(picture) = Image::from_premultiplied_rgba(w, h, i.data.clone()) {
+                if self.colors.len() >= MAX_COLORS {
+                    self.colors.clear();
+                }
+                let glyph = ColorGlyph { image: picture, left: i.placement.left, top: i.placement.top };
+                self.colors.insert(key, glyph.clone());
+                return Lookup::Color(glyph);
+            }
+        }
         let usable = image.as_ref().filter(|i| {
             let [w, h] = [i.placement.width, i.placement.height];
             w > 0 && h > 0 && i.content == SwashContent::Mask && i.data.len() >= (w * h) as usize && w.max(h) + 2 < SIDE

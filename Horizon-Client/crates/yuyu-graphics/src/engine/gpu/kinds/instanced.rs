@@ -12,9 +12,8 @@ use crate::engine::gpu::wgpu;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Texture {
     None,
-    /// Un atlas (tableau de pages) lu texel par texel (`textureLoad`) : les lettres.
-    AtlasExact,
-    /// Un atlas (tableau de pages) lu filtré, avec un échantillonneur : les images.
+    /// Un atlas (tableau de pages), avec un échantillonneur : les images, et les lettres (lues
+    /// texel par texel au repos, filtrées dans un calque qui zoome).
     AtlasFiltered,
     /// Une texture simple lue filtrée : le fond flouté du verre.
     Filtered,
@@ -54,7 +53,7 @@ impl Instanced {
                 binding: 2,
                 visibility: wgpu::ShaderStages::FRAGMENT,
                 ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: texture != Texture::AtlasExact },
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
                     view_dimension,
                     multisampled: false,
                 },

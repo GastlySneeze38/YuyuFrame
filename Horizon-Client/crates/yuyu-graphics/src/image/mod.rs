@@ -105,6 +105,17 @@ impl Image {
         Ok(Image::make(size, average, Source::Pixels(pixels)))
     }
 
+    /// Des pixels RGBA déjà prémultipliés (ce que rend `swash` pour une lettre en couleur).
+    #[cfg_attr(not(any(feature = "own-wgpu", game_crate = "wgpu")), allow(dead_code))]
+    pub(crate) fn from_premultiplied_rgba(width: u32, height: u32, rgba: Vec<u8>) -> Result<Image, ImageError> {
+        if width == 0 || height == 0 || width > MAX_DECODED_SIDE || height > MAX_DECODED_SIDE || rgba.len() != (width * height * 4) as usize {
+            return Err(ImageError::BadSize);
+        }
+        let (size, pixels) = fit(width, height, rgba);
+        let average = average(&pixels);
+        Ok(Image::make(size, average, Source::Pixels(pixels)))
+    }
+
     /// Un fichier d'image : PNG, JPEG, WebP ou SVG, reconnu à son contenu.
     pub fn decode(bytes: &[u8]) -> Result<Image, ImageError> {
         decode::decode(bytes)
@@ -133,12 +144,31 @@ impl Image {
         matches!(self.0.source, Source::Svg(_))
     }
 
-    /// La taille en pixels où ranger l'image pour la dessiner sur `px` pixels : sa taille à elle
-    /// pour un bitmap (le GPU l'étire), celle du dessin pour un SVG.
+    /// La taille en pixels où ranger l'image pour la dessiner sur `px` pixels :
+    ///
+    /// - un SVG, à la taille du dessin ;
+    /// - un bitmap dessiné à peu près à sa taille ou plus grand, à sa taille à lui (le GPU l'étire) ;
+    /// - un bitmap dessiné nettement plus petit, **réduit d'avance** par moyenne des pixels couverts
+    ///   (`UiIcon.crisp` du client Java : le filtrage du GPU ne réduit proprement qu'à moitié, une
+    ///   icône de 100 px dessinée à 16 sort pixelisée). Les tailles réduites suivent une échelle de
+    ///   √2 en √2 à partir de la taille naturelle : on prend la plus petite qui reste plus grande
+    ///   que le dessin, donc le GPU ne réduit jamais de plus de √2, et un zoom animé ne fait ranger
+    ///   que quelques tailles ;
+    /// - un bitmap de pixel art (`pixelated`), toujours à sa taille.
     #[cfg_attr(not(any(feature = "own-wgpu", game_crate = "wgpu")), allow(dead_code))]
-    pub(crate) fn raster_size(&self, px: [f32; 2]) -> [u32; 2] {
+    pub(crate) fn raster_size(&self, px: [f32; 2], pixelated: bool) -> [u32; 2] {
         match self.0.source {
-            Source::Pixels(_) => self.0.size,
+            Source::Pixels(_) => {
+                let native = self.0.size;
+                let ratio = (native[0] as f32 / px[0].max(1.0)).min(native[1] as f32 / px[1].max(1.0));
+                if pixelated || !ratio.is_finite() || ratio < std::f32::consts::SQRT_2 {
+                    return native;
+                }
+                // Le nombre de crans de √2 qui tiennent dans le rapport.
+                let steps = (ratio.ln() / std::f32::consts::SQRT_2.ln()).floor();
+                let factor = std::f32::consts::SQRT_2.powf(steps);
+                native.map(|v| ((v as f32 / factor).round() as u32).max(1))
+            }
             Source::Svg(_) => px.map(|v| (v.round().max(1.0) as u32).min(MAX_SIDE)),
         }
     }
@@ -147,7 +177,14 @@ impl Image {
     #[cfg_attr(not(any(feature = "own-wgpu", game_crate = "wgpu")), allow(dead_code))]
     pub(crate) fn pixels(&self, size: [u32; 2]) -> Option<std::borrow::Cow<'_, [u8]>> {
         match &self.0.source {
-            Source::Pixels(pixels) => Some(std::borrow::Cow::Borrowed(pixels)),
+            Source::Pixels(pixels) => {
+                let native = self.0.size;
+                if size == native || size[0] == 0 || size[1] == 0 || size[0] > native[0] || size[1] > native[1] {
+                    Some(std::borrow::Cow::Borrowed(pixels))
+                } else {
+                    Some(std::borrow::Cow::Owned(resize(native[0], native[1], pixels, size[0], size[1])))
+                }
+            }
             Source::Svg(tree) => svg::render(tree, size).map(std::borrow::Cow::Owned),
         }
     }
@@ -161,6 +198,11 @@ fn fit(width: u32, height: u32, pixels: Vec<u8>) -> ([u32; 2], Vec<u8>) {
     let factor = (width.max(height) as f32 / MAX_SIDE as f32).max(1.0);
     let w = ((width as f32 / factor).round() as u32).clamp(1, MAX_SIDE);
     let h = ((height as f32 / factor).round() as u32).clamp(1, MAX_SIDE);
+    ([w, h], resize(width, height, &pixels, w, h))
+}
+
+/// Des pixels prémultipliés réduits à `w × h`, chaque pixel la moyenne de ceux qu'il couvre.
+fn resize(width: u32, height: u32, pixels: &[u8], w: u32, h: u32) -> Vec<u8> {
     let mut out = vec![0u8; (w * h * 4) as usize];
     for y in 0..h {
         let y0 = (y * height / h) as usize;
@@ -184,7 +226,7 @@ fn fit(width: u32, height: u32, pixels: Vec<u8>) -> ([u32; 2], Vec<u8>) {
             }
         }
     }
-    ([w, h], out)
+    out
 }
 
 /// La couleur moyenne de pixels prémultipliés.
@@ -216,6 +258,19 @@ mod tests {
         assert_eq!(&px[..4], &[128, 0, 0, 128]);
         assert!((image.average().r - 1.0).abs() < 0.01);
         assert_eq!(Image::from_rgba(2, 2, vec![0; 3]), Err(ImageError::BadSize));
+    }
+
+    #[test]
+    fn une_icone_dessinee_petite_est_reduite_d_avance_par_crans() {
+        let image = Image::from_rgba(100, 100, [255u8; 4].repeat(100 * 100)).unwrap();
+        assert_eq!(image.raster_size([100.0, 100.0], false), [100, 100]);
+        assert_eq!(image.raster_size([80.0, 80.0], false), [100, 100], "moins de √2 : le GPU s'en charge");
+        // 100 → 16 : rapport 6,25, soit 5,3 crans de √2 ; 5 crans donnent 18, jamais moins que le dessin.
+        assert_eq!(image.raster_size([16.0, 16.0], false), [18, 18]);
+        assert_eq!(image.raster_size([16.0, 16.0], true), [100, 100], "le pixel art garde ses pixels");
+        let small = image.pixels([18, 18]).unwrap();
+        assert_eq!(small.len(), 18 * 18 * 4);
+        assert_eq!(&small[..4], &[255; 4]);
     }
 
     #[test]

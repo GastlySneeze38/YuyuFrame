@@ -5,9 +5,13 @@
 use super::Canvas;
 use crate::geometry::Rect;
 use crate::paint::Fill;
-use crate::scene::Quad;
+use crate::scene::{Quad, Shape};
 
 pub(super) fn paint_quad(quad: &Quad, canvas: &mut dyn Canvas) {
+    if quad.shape != Shape::Rect {
+        paint_shape(quad, canvas);
+        return;
+    }
     let radii = quad.clamped_radii();
     if let Some(shadow) = quad.shadow.filter(|s| s.color.a > 0.0) {
         // Trois couches qui s'élargissent et s'effacent : assez pour lire une ombre.
@@ -90,6 +94,52 @@ fn rounded(canvas: &mut dyn Canvas, rect: Rect, radii: [f32; 4], argb: u32) {
     corner(canvas, [x1 - tr, y0 + tr], tr, std::f32::consts::FRAC_PI_2 * 3.0, argb);
     corner(canvas, [x1 - br, y1 - br], br, 0.0, argb);
     corner(canvas, [x0 + bl, y1 - bl], bl, std::f32::consts::FRAC_PI_2, argb);
+}
+
+/// Les formes autres que le rectangle, en quadrilatères, d'une seule couleur (celle du remplissage,
+/// ou du contour pour une forme sans remplissage) ; ni ombre ni contour.
+fn paint_shape(quad: &Quad, canvas: &mut dyn Canvas) {
+    let mut color = quad.fill.average();
+    if color.a <= 0.0
+        && let Some(border) = quad.border
+    {
+        color = border.color;
+    }
+    if color.a <= 0.0 {
+        return;
+    }
+    let argb = color.to_argb();
+    let r = quad.rect;
+    match quad.shape {
+        Shape::Rect => {}
+        Shape::Diamond => {
+            let (cx, cy) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+            canvas.quad([[cx, r.y], [r.x + r.w, cy], [cx, r.y + r.h], [r.x, cy]], argb);
+        }
+        Shape::Segment { from, to, width, round_caps } => {
+            let (dx, dy) = (to[0] - from[0], to[1] - from[1]);
+            let len = (dx * dx + dy * dy).sqrt().max(0.0001);
+            let (ux, uy) = (dx / len, dy / len);
+            let half = width / 2.0;
+            let ext = if round_caps { half } else { 0.0 };
+            let a = [from[0] - ux * ext, from[1] - uy * ext];
+            let b = [to[0] + ux * ext, to[1] + uy * ext];
+            let (nx, ny) = (-uy * half, ux * half);
+            canvas.quad([[a[0] + nx, a[1] + ny], [b[0] + nx, b[1] + ny], [b[0] - nx, b[1] - ny], [a[0] - nx, a[1] - ny]], argb);
+        }
+        Shape::Arc { thickness, start, sweep, .. } => {
+            let c = [r.x + r.w / 2.0, r.y + r.h / 2.0];
+            let outer = r.w.min(r.h) / 2.0;
+            let inner = (outer - thickness).max(0.0);
+            let segments = ((sweep.abs() * outer / 4.0).ceil() as usize).clamp(3, 48);
+            let step = sweep / segments as f32;
+            let at = |radius: f32, a: f32| [c[0] + radius * a.cos(), c[1] + radius * a.sin()];
+            for i in 0..segments {
+                let (a0, a1) = (start + step * i as f32, start + step * (i + 1) as f32);
+                canvas.quad([at(outer, a0), at(outer, a1), at(inner, a1), at(inner, a0)], argb);
+            }
+        }
+    }
 }
 
 /// Un quart de disque de centre `c`, de l'angle `from` à `from + π/2` (y vers le bas).
