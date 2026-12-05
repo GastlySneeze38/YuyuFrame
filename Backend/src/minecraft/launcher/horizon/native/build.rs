@@ -865,6 +865,40 @@ fn build_patch(
         }
         cmd
     };
+    // Reprise : la même bibliothèque pour exactement les mêmes entrées. Sans elle, chaque
+    // lancement refaisait mixins, copies et surtout l'édition de liens (une minute).
+    let library = out.join("horizon_patch.dll");
+    let saved = library.with_extension("fingerprint");
+    let fingerprint = {
+        let mut hash = Sha256::new();
+        hash.update(commit);
+        hash.update(super::toolchain::VERSION);
+        hash.update(BUILD_RECIPE.to_le_bytes());
+        hash.update(template);
+        hash.update([patch.rows as u8]);
+        for text in patch.names.iter().chain(&patch.installs) {
+            hash.update(text.as_bytes());
+            hash.update([0]);
+        }
+        if let Some(tool) = &tools.mixins {
+            hash.update(tool.to_string_lossy().as_bytes());
+        }
+        for folder in extra_search {
+            hash.update(folder.to_string_lossy().as_bytes());
+        }
+        hash_tree(&mut hash, &patch.workspace);
+        hash_tree(&mut hash, &patch.mods);
+        // Les copies appellent les mods qui les portent : leur DLL compte.
+        for (bundle, lib) in compiled.iter().filter(|(b, _)| b.engine.is_some()) {
+            hash.update(bundle.id.as_bytes());
+            hash.update(std::fs::read(lib).unwrap_or_default());
+        }
+        format!("{:x}", hash.finalize())
+    };
+    if library.is_file() && std::fs::read_to_string(&saved).ok().as_deref() == Some(fingerprint.as_str()) {
+        return Ok(library);
+    }
+    let _ = std::fs::remove_file(&saved);
     let applied = if patch.rows {
         let tool = tools.mixins.as_ref().ok_or("horizon-mixins n'a pas pu être préparé")?;
         super::engine::apply(rust, tool, patch, out).map_err(|e| e.to_string())?
@@ -919,7 +953,6 @@ fn build_patch(
     entry.push_str("\nextern crate horizon_mod_host as _;\n");
     let source = out.join("horizon_patch.rs");
     std::fs::write(&source, &entry).map_err(|e| e.to_string())?;
-    let library = out.join("horizon_patch.dll");
     let mut cmd = rustc("2024");
     cmd.args(["--crate-type", "dylib", "--crate-name", "horizon_patch"]);
     for krate in ["horizon_client", "mod_api", "mod_vocab", "mod_points", "horizon_mod_package", "horizon_mod_host"] {
@@ -931,7 +964,32 @@ fn build_patch(
     }
     cmd.arg("-o").arg(&library).arg(&source);
     run_rustc(cmd, "bibliothèque des fonctions modifiées")?;
+    let _ = std::fs::write(&saved, fingerprint);
     Ok(library)
+}
+
+/// Ajoute à `hash` chaque fichier de `dir` (chemin relatif et contenu), dans un ordre fixe.
+fn hash_tree(hash: &mut Sha256, dir: &Path) {
+    fn walk(base: &Path, dir: &Path, files: &mut Vec<PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(base, &path, files);
+            } else {
+                files.push(path);
+            }
+        }
+    }
+    let mut files = Vec::new();
+    walk(dir, dir, &mut files);
+    files.sort();
+    for file in files {
+        let relative = file.strip_prefix(dir).unwrap_or(&file);
+        hash.update(relative.to_string_lossy().as_bytes());
+        hash.update([0]);
+        hash.update(std::fs::read(&file).unwrap_or_default());
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
