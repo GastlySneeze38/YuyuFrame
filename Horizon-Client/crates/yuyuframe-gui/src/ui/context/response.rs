@@ -32,4 +32,13 @@ pub struct Response {
     pub changed: bool,
     /// Validé par Entrée (un champ de texte).
     pub submitted: bool,
+    /// Enfoncé dessus puis tiré à plus de quelques pixels : un glisser, qui n'est plus un clic.
+    pub dragged: bool,
+    /// Le premier image du glisser, et celle où il se termine (bouton relâché).
+    pub drag_started: bool,
+    pub drag_stopped: bool,
+    /// Le déplacement du pointeur pendant cette image, quand il glisse.
+    pub drag_delta: [f32; 2],
+    /// Où le bouton a été enfoncé, quand il glisse (le déplacement total est `pointeur − origine`).
+    pub drag_origin: Option<[f32; 2]>,
 }

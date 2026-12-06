@@ -12,7 +12,11 @@ pub use crate::ui::input::{Button, Input, InputQueue, Key};
 pub use crate::ui::theme::{fixed, space, Effects, GlassLevel, Metrics, Mode, Motion, Palette, Radius, Text, Theme};
 #[cfg(feature = "ui")]
 pub use crate::ui::widgets::{
-    badge, button, checkbox, color_picker, dialog, dropdown, header, icon_button, icons, keybind, label, panel, progress, scroll_area, slider, surface, tabs, text_field, toggle,
+    badge, button, checkbox, color_picker, dialog, document, dropdown, gallery, header, icon_button, icons, image, keybind, label, link, panel, pixel_grid, progress, scroll_area, skeleton, slider,
+    surface, tabs, text_field, title, toggle,
 };
 #[cfg(feature = "ui")]
-pub use crate::ui::widgets::{button_with, close_button, divider, nav_item, status_dot, toggle_with, Align, Dialog, FieldOptions, Icon, Surface, Variant};
+pub use crate::ui::widgets::{
+    button_with, close_button, display_title, display_title_colored, divider, nav_item, skeleton_lines, status_dot, toggle_with, Align, Block, Dialog, DocumentResponse, FieldOptions, Fit, Icon,
+    ImageOptions, PixelGridResponse, Surface, Variant,
+};

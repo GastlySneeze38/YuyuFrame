@@ -13,7 +13,10 @@
 //! | [`base`] | Surface de verre, voile de survol, contour de focus | `UiSurface` | [`surface`] |
 //! | | Texte coupé, centré, libellé | `UiText`, `UiLabel` | [`label`] |
 //! | | Icônes en traits | `UiIcon` | [`icons`] |
+//! | | Image (déjà là ou distante) : attente, fondu, ajustement | `UiAsyncFade`, `UiRemoteImage` | [`image`](mod@image) |
+//! | | Grand titre, son contour doublé | `DisplayTitle` | [`title`] |
 //! | [`controls`] | Bouton (principal, secondaire, danger) | `UiButton` | [`button`](mod@button) |
+//! | | Lien seul | `TextLink` | [`link`](mod@link) |
 //! | | Bouton à icône, croix de fermeture | `UiIconButton`, `UiCloseButton` | [`icon_button`](mod@icon_button) |
 //! | | Interrupteur | `UiToggle` | [`toggle`](mod@toggle) |
 //! | | Case à cocher | — | [`checkbox`](mod@checkbox) |
@@ -22,7 +25,10 @@
 //! | | Liste déroulante | `UiDropdown` | [`dropdown`](mod@dropdown) |
 //! | | Choix d'un raccourci | `UiKeybindButton` | [`keybind`](mod@keybind) |
 //! | | Choix d'une couleur | `UiColorPicker` | [`color_picker`](mod@color_picker) |
+//! | | Galerie d'images | `GalleryCarousel` | [`gallery`](mod@gallery) |
+//! | | Grille où l'on dessine au pixel | `UiPixelGrid` | [`pixel_grid`](mod@pixel_grid) |
 //! | [`layout`] | Panneau titré, séparateur | `UiPanel`, `DividerWidget` | [`panel`](mod@panel) |
+//! | | Document par blocs (titres, paragraphes, puces, images) | `ModrinthMarkdown`, `InlineIconRow`, `InlineBannerImage` | [`document`](mod@document) |
 //! | | Barre de titre d'un écran | `UiScreenHeader` | [`header`](mod@header) |
 //! | | Onglets (barre, colonne) | `UiTabItem` | [`tabs`](mod@tabs) |
 //! | | Zone qui défile | `UiScrollContainer` | [`scroll_area`] |
@@ -43,10 +49,10 @@ pub mod layout;
 pub mod overlays;
 
 // Les modules, à plat.
-pub use base::{icons, label, surface};
-pub use controls::{button, checkbox, color_picker, dropdown, icon_button, keybind, slider, text_field, toggle};
+pub use base::{icons, image, label, surface, title};
+pub use controls::{button, checkbox, color_picker, dropdown, gallery, icon_button, keybind, link, pixel_grid, slider, text_field, toggle};
 pub use feedback::{badge, progress, skeleton};
-pub use layout::{header, panel, scroll_area, tabs};
+pub use layout::{document, header, panel, scroll_area, tabs};
 pub use overlays::dialog;
 
 // Les fonctions principales, à plat (même nom que leur module : l'un est un module, l'autre une
@@ -56,13 +62,19 @@ pub use button::{button, button_with, Variant};
 pub use checkbox::checkbox;
 pub use color_picker::color_picker;
 pub use dialog::Dialog;
+pub use document::{document, Block, DocumentResponse};
 pub use dropdown::dropdown;
+pub use gallery::gallery;
 pub use header::{header, HeaderResponse};
 pub use icon_button::{close_button, icon_button};
 pub use icons::Icon;
+pub use image::{image, Fit, ImageOptions};
 pub use keybind::keybind;
 pub use label::Align;
+pub use link::link;
 pub use panel::{divider, panel};
+pub use pixel_grid::{pixel_grid, PixelGridResponse};
+pub use title::{display_title, display_title_colored};
 pub use skeleton::{skeleton, skeleton_lines};
 pub use slider::slider;
 pub use surface::Surface;

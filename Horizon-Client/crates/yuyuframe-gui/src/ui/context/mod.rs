@@ -190,7 +190,8 @@ impl<'a> Ui<'a> {
         let active = enabled && self.state.pointer.active == Some(id);
         let held = active && self.input.is_down(Button::Primary);
         let pressed = active && self.input.was_pressed(Button::Primary);
-        let clicked = active && hovered && self.input.was_released(Button::Primary);
+        let dragged = active && self.state.pointer.dragging;
+        let clicked = active && hovered && self.input.was_released(Button::Primary) && !dragged;
         let right_clicked = hovered && self.input.was_released(Button::Secondary);
         let double_clicked = hovered && self.input.double_click;
         let focused = self.state.focus.is_focused(id);
@@ -225,6 +226,11 @@ impl<'a> Ui<'a> {
             enabled,
             changed: false,
             submitted: false,
+            dragged,
+            drag_started: dragged && self.state.pointer.drag_began,
+            drag_stopped: dragged && self.state.pointer.drag_ended,
+            drag_delta: if dragged { self.state.pointer.delta } else { [0.0; 2] },
+            drag_origin: if dragged { self.state.pointer.origin } else { None },
         }
     }
 
@@ -280,6 +286,11 @@ impl<'a> Ui<'a> {
     /// Du texte mis en forme (gardé tant qu'il sert).
     pub fn text(&mut self, text: &str, style: &TextStyle, max_width: Option<f32>) -> Arc<TextLayout> {
         self.state.texts.get(text, style, max_width)
+    }
+
+    /// Du texte riche mis en forme (gardé tant qu'il sert).
+    pub fn text_rich(&mut self, spans: &[crate::Span], style: &TextStyle, max_width: Option<f32>) -> Arc<TextLayout> {
+        self.state.texts.get_rich(spans, style, max_width)
     }
 
     /// Termine l'image : la pile des éléments flottants et la bulle d'aide par-dessus tout, puis

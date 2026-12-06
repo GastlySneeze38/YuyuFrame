@@ -26,11 +26,47 @@ pub(crate) struct Pointer {
     wheel_target: Option<Id>,
     /// Le composant sur lequel le bouton principal a été enfoncé.
     pub(crate) active: Option<Id>,
+    /// Le glisser : où était le pointeur à l'image précédente, de combien il a bougé depuis, où le
+    /// bouton principal a été enfoncé, et si le pointeur s'en est assez éloigné pour que ce soit un
+    /// glisser (et plus un clic).
+    last: Option<[f32; 2]>,
+    pub(crate) delta: [f32; 2],
+    pub(crate) origin: Option<[f32; 2]>,
+    pub(crate) dragging: bool,
+    pub(crate) drag_began: bool,
+    pub(crate) drag_ended: bool,
 }
 
+/// Au-delà de cette distance (pixels d'interface) depuis l'appui, c'est un glisser.
+const DRAG_PX: f32 = 4.0;
+
 impl Pointer {
-    /// Le début d'une image : ce qui est survolé, à qui va la molette. Rend ce qui est survolé.
+    /// Le début d'une image : ce qui est survolé, à qui va la molette, où en est le glisser. Rend ce
+    /// qui est survolé.
     pub(crate) fn begin(&mut self, input: &Input) -> Option<Id> {
+        let at = input.pointer;
+        self.delta = match (at, self.last) {
+            (Some(a), Some(b)) => [a[0] - b[0], a[1] - b[1]],
+            _ => [0.0; 2],
+        };
+        self.last = at;
+        self.drag_began = false;
+        self.drag_ended = false;
+        if input.was_pressed(Button::Primary) {
+            self.origin = at;
+            self.dragging = false;
+        }
+        if !self.dragging
+            && (input.is_down(Button::Primary) || input.was_released(Button::Primary))
+            && let (Some(o), Some(a)) = (self.origin, at)
+            && ((a[0] - o[0]).powi(2) + (a[1] - o[1]).powi(2)).sqrt() > DRAG_PX
+        {
+            self.dragging = true;
+            self.drag_began = true;
+        }
+        if self.dragging && input.was_released(Button::Primary) {
+            self.drag_ended = true;
+        }
         let hovered = input.pointer.and_then(|p| self.hit_at(p));
         if hovered == self.hovered {
             self.hover_time += input.dt;
@@ -49,6 +85,8 @@ impl Pointer {
         self.opaque_ids = std::mem::take(&mut self.next_opaque_ids);
         if !input.is_down(Button::Primary) && !input.was_pressed(Button::Primary) {
             self.active = None;
+            self.origin = None;
+            self.dragging = false;
         }
     }
 
@@ -56,6 +94,9 @@ impl Pointer {
         self.hovered = None;
         self.active = None;
         self.hits.clear();
+        self.last = None;
+        self.origin = None;
+        self.dragging = false;
     }
 
     fn hit_at(&self, at: [f32; 2]) -> Option<Id> {
@@ -159,6 +200,40 @@ mod tests {
         frame(&mut state, &mut q, |ui| assert!(ui.interact(a, r).held, "tenu même dehors"));
         q.push(Event::Release(Button::Primary));
         frame(&mut state, &mut q, |ui| assert!(!ui.interact(a, r).clicked));
+    }
+
+    #[test]
+    fn un_glisser_dit_de_combien_et_n_est_pas_un_clic() {
+        let mut state = UiState::default();
+        let mut q = InputQueue::default();
+        let a = id("a");
+        let r = Rect::new(0.0, 0.0, 100.0, 100.0);
+        let mut seen = Response::default();
+        q.push(Event::Pointer([10.0, 10.0]));
+        frame(&mut state, &mut q, |ui| {
+            ui.interact(a, r);
+        });
+        q.push(Event::Press(Button::Primary));
+        frame(&mut state, &mut q, |ui| seen = ui.interact(a, r));
+        assert!(seen.pressed && !seen.dragged);
+        // Deux pixels : pas encore un glisser.
+        q.push(Event::Pointer([12.0, 10.0]));
+        frame(&mut state, &mut q, |ui| seen = ui.interact(a, r));
+        assert!(!seen.dragged);
+        q.push(Event::Pointer([30.0, 15.0]));
+        frame(&mut state, &mut q, |ui| seen = ui.interact(a, r));
+        assert!(seen.dragged && seen.drag_started);
+        assert_eq!(seen.drag_delta, [18.0, 5.0]);
+        assert_eq!(seen.drag_origin, Some([10.0, 10.0]));
+        q.push(Event::Pointer([40.0, 15.0]));
+        frame(&mut state, &mut q, |ui| seen = ui.interact(a, r));
+        assert!(seen.dragged && !seen.drag_started);
+        assert_eq!(seen.drag_delta, [10.0, 0.0]);
+        q.push(Event::Release(Button::Primary));
+        frame(&mut state, &mut q, |ui| seen = ui.interact(a, r));
+        assert!(seen.drag_stopped && !seen.clicked, "lâché sur le composant après un glisser : pas un clic");
+        frame(&mut state, &mut q, |ui| seen = ui.interact(a, r));
+        assert!(!seen.dragged);
     }
 
     #[test]
