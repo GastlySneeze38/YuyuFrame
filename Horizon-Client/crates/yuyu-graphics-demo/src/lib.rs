@@ -136,9 +136,9 @@ impl Demo {
         self.ui.wants_escape()
     }
 
-    /// Un composant attend une touche (choix d'un raccourci) : l'hôte doit tout lui laisser.
-    pub fn listening(&self) -> bool {
-        self.ui.listening()
+    /// Un composant prend toutes les touches (choix d'un raccourci) : l'hôte doit tout lui laisser.
+    pub fn capturing_keys(&self) -> bool {
+        self.ui.capturing_keys()
     }
 
     /// Un champ de texte a le focus : les touches sont pour lui.

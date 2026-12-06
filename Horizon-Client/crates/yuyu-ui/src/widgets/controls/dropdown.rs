@@ -5,15 +5,15 @@
 
 use yuyu_graphics::{Face, LayerStyle, Rect};
 
-use super::icons::{self, Icon};
-use super::label::{self, Align};
-use super::surface::{focus_ring, hover_wash, Surface};
-use super::{fade, grow};
 use crate::context::{id_with, Id, Response, Ui};
 use crate::input::Key;
 use crate::overlay::Overlay;
 use crate::scroll::Scroll;
 use crate::theme::{motion, radius, space, text, GlassLevel};
+use crate::widgets::icons::{self, Icon};
+use crate::widgets::label::{self, Align};
+use crate::widgets::surface::{focus_ring, hover_wash, Surface};
+use crate::widgets::{fade, grow};
 
 /// Le choix fait dans la liste, relu par l'en-tête à l'image suivante.
 #[derive(Default)]

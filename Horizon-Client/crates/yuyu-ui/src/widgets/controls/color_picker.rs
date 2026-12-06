@@ -6,9 +6,9 @@ use std::f32::consts::FRAC_PI_2;
 
 use yuyu_graphics::{Color, Fill, Quad, Rect};
 
-use super::text_field::{text_field, FieldOptions};
 use crate::context::{id_with, Id, Response, Ui};
 use crate::theme::{radius, space};
+use crate::widgets::text_field::{text_field, FieldOptions};
 
 /// Ce que le sélecteur garde : la couleur en teinte, saturation, valeur (de 0 à 1).
 #[derive(Clone, Debug, Default)]

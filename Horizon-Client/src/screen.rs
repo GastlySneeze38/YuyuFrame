@@ -92,9 +92,9 @@ pub fn scrolled(y: f64) {
 /// Une touche appuyée (nom de vanilla : `key.keyboard.right`…). Rend vrai si l'écran la prend.
 pub fn key(host: &dyn ClientHost, name: &str, modifiers: u32) -> bool {
     let ctrl = modifiers & 2 != 0;
-    let (wants_escape, listening, typing, selection) = {
+    let (wants_escape, capturing, typing, selection) = {
         let demo = lock(&DEMO);
-        (demo.wants_escape(), demo.listening(), demo.typing(), demo.selection().map(str::to_string))
+        (demo.wants_escape(), demo.capturing_keys(), demo.typing(), demo.selection().map(str::to_string))
     };
     let escape = name == "key.keyboard.escape";
     if escape && !wants_escape {
@@ -121,7 +121,7 @@ pub fn key(host: &dyn ClientHost, name: &str, modifiers: u32) -> bool {
     q.push(Event::Key(name.to_string()));
     // Prise si l'écran s'en sert ; sinon le jeu la voit aussi (la touche du menu, les touches de
     // capture d'écran sont passées avant nous de toute façon).
-    escape || listening || typing || key_from_name(name, ctrl).is_some()
+    escape || capturing || typing || key_from_name(name, ctrl).is_some()
 }
 
 /// Un caractère tapé. Pris seulement si un champ a le focus.

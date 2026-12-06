@@ -5,12 +5,12 @@
 
 use yuyu_graphics::Rect;
 
-use super::icons::{self, Icon};
-use super::surface::{focus_ring, Surface};
-use super::{fade, grow};
 use crate::context::{Id, Response, Ui};
 use crate::input::Key;
 use crate::theme::radius;
+use crate::widgets::icons::{self, Icon};
+use crate::widgets::surface::{focus_ring, Surface};
+use crate::widgets::{fade, grow};
 
 /// Un bouton à icône dans `rect` ; `tip` est sa bulle d'aide (un bouton sans texte en a besoin).
 pub fn icon_button(ui: &mut Ui<'_>, id: Id, rect: Rect, icon: Icon, tip: &str) -> Response {

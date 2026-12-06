@@ -7,11 +7,11 @@ use std::sync::Arc;
 
 use yuyu_graphics::{Face, Fill, Quad, Rect, TextLayout};
 
-use super::surface::Surface;
-use super::{fade, grow};
 use crate::context::{Id, Response, Ui};
 use crate::input::Key;
 use crate::theme::{radius, space, text};
+use crate::widgets::surface::Surface;
+use crate::widgets::{fade, grow};
 
 /// Ce que le champ garde d'une image à l'autre.
 #[derive(Clone, Debug, Default)]

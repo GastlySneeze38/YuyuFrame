@@ -1,13 +1,17 @@
-//! La bulle d'aide (`UiTooltip`) : demandée par un composant survolé assez longtemps
+//! La bulle d'aide du thème (`UiTooltip`) : demandée par un composant survolé assez longtemps
 //! ([`crate::Ui::tooltip`]), dessinée **en dernier** par le contexte, par-dessus tout et jamais
 //! découpée. En bas à droite du pointeur, basculée de l'autre côté si elle sortirait de l'écran.
+//!
+//! C'est le dessin par défaut de [`crate::UiState::tooltip_painter`] : un écran peut en donner
+//! un autre de même forme ([`crate::context::TooltipPainter`]).
 
 use yuyu_graphics::{Face, Fill, Quad, Rect};
 
+use super::{radius, space, text};
 use crate::context::Ui;
-use crate::theme::{radius, space, text};
 
-pub(crate) fn draw(ui: &mut Ui<'_>, label: &str, at: [f32; 2]) {
+/// Dessine la bulle `label` près du pointeur `at`.
+pub fn paint(ui: &mut Ui<'_>, label: &str, at: [f32; 2]) {
     let theme = ui.theme;
     let p = theme.palette;
     let pad = theme.px(space::S8);

@@ -3,13 +3,13 @@
 
 use yuyu_graphics::{Face, Fill, Quad, Rect};
 
-use super::icons::{self, Icon};
-use super::label::{self, Align};
-use super::surface::focus_ring;
-use super::{fade, grow};
 use crate::context::{Id, Response, Ui};
 use crate::input::Key;
 use crate::theme::{motion, radius, space, text};
+use crate::widgets::icons::{self, Icon};
+use crate::widgets::label::{self, Align};
+use crate::widgets::surface::focus_ring;
+use crate::widgets::{fade, grow};
 
 /// Une case dans `rect` (la case est un carré de la hauteur du rectangle, le libellé occupe le
 /// reste).

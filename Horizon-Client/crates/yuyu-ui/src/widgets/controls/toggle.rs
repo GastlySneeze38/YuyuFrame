@@ -5,11 +5,11 @@ use std::f32::consts::FRAC_PI_2;
 
 use yuyu_graphics::{Fill, Quad, Rect};
 
-use super::surface::focus_ring;
-use super::{fade, grow};
 use crate::context::{Id, Response, Ui};
 use crate::input::Key;
 use crate::theme::motion;
+use crate::widgets::surface::focus_ring;
+use crate::widgets::{fade, grow};
 
 /// La taille d'un interrupteur, en pixels du client Java (44 × 24).
 pub const SIZE: [f32; 2] = [44.0, 24.0];

@@ -3,9 +3,9 @@
 
 use yuyu_graphics::{Face, Fill, Quad, Rect};
 
-use super::surface::Surface;
 use crate::context::Ui;
 use crate::theme::{space, text};
+use crate::widgets::surface::Surface;
 
 /// Un panneau de verre avec son titre ; rend le rectangle du contenu, sous le titre.
 pub fn panel(ui: &mut Ui<'_>, rect: Rect, title: &str) -> Rect {

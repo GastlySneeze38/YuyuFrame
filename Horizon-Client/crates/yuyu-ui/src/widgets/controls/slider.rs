@@ -4,12 +4,12 @@
 
 use yuyu_graphics::{Face, Fill, Quad, Rect};
 
-use super::grow;
-use super::label::{self, Align};
-use super::surface::focus_ring;
 use crate::context::{id_with, Id, Response, Ui};
 use crate::input::Key;
 use crate::theme::text;
+use crate::widgets::grow;
+use crate::widgets::label::{self, Align};
+use crate::widgets::surface::focus_ring;
 
 /// Un curseur de `min` à `max` par pas de `step` (0 = continu) dans `rect` ; `changed` dit si la
 /// valeur a bougé pendant cette image.

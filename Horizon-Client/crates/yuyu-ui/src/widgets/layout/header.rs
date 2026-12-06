@@ -4,10 +4,10 @@
 
 use yuyu_graphics::{Face, Rect};
 
-use super::icon_button::{close_button, icon_button};
-use super::icons::Icon;
 use crate::context::{id_with, Id, Ui};
 use crate::theme::{space, text};
+use crate::widgets::icon_button::{close_button, icon_button};
+use crate::widgets::icons::Icon;
 
 /// Ce qui a été cliqué dans la barre.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

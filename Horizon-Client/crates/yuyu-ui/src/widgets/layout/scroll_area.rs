@@ -10,11 +10,11 @@
 
 use yuyu_graphics::{Fill, Quad, Rect};
 
-use super::fade;
 use crate::context::{id_with, Id, Ui};
 use crate::input::{Button, Input};
 use crate::scroll::{Scroll, STEP};
 use crate::theme::motion;
+use crate::widgets::fade;
 
 /// Une zone ouverte par [`begin`], à refermer par [`end`].
 #[derive(Clone, Copy, Debug)]

@@ -2,9 +2,7 @@
 //! clique, tire, tape. Les tailles sont celles du client Java, converties par le thème.
 
 use yuyu_graphics::{Color, Face, Rect};
-use yuyu_ui::theme::{fixed, space, text};
-use yuyu_ui::widgets::{badge, button, checkbox, color_picker, dialog, dropdown, icon_button, keybind, label, panel, progress, scroll_area, slider, tabs, text_field, toggle};
-use yuyu_ui::{id, id_with, Icon, Ui};
+use yuyu_ui::prelude::*;
 
 /// Les valeurs que les composants de la page modifient.
 pub struct Controls {

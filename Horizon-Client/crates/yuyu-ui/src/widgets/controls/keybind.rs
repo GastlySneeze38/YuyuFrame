@@ -2,23 +2,24 @@
 //! de souris) suivante devient le raccourci. Échap annule, Retour arrière ou Suppr l'effacent. On
 //! garde le **nom** de vanilla (`key.keyboard.f`, `key.mouse.4`), le même sur toutes les versions.
 //!
-//! Pendant l'écoute, l'hôte laisse toutes les touches à l'écran (`UiState::listening`) : Échap ne
-//! doit pas fermer l'écran, ni la touche du menu le rouvrir.
+//! Pendant l'écoute, le composant prend toutes les touches ([`Ui::capture_keys`]) et l'hôte les
+//! lui laisse ([`crate::UiState::capturing_keys`]) : Échap ne doit pas fermer l'écran, ni la
+//! touche du menu le rouvrir.
 
 use yuyu_graphics::{Face, Rect};
 
-use super::button::{paint, Variant};
-use super::label::{self, Align};
-use super::surface::focus_ring;
-use super::fade;
 use crate::anim::breathe;
 use crate::context::{Id, Response, Ui};
 use crate::input::{key_label, Key};
 use crate::theme::{radius, text};
+use crate::widgets::button::{paint, Variant};
+use crate::widgets::fade;
+use crate::widgets::label::{self, Align};
+use crate::widgets::surface::focus_ring;
 
 /// À l'écoute d'une touche.
 #[derive(Default)]
-pub struct Listening(pub bool);
+struct Listening(bool);
 
 /// Le nom d'un raccourci effacé.
 pub const NONE: &str = "key.keyboard.unknown";
@@ -50,6 +51,9 @@ pub fn keybind(ui: &mut Ui<'_>, id: Id, rect: Rect, value: &mut String) -> Respo
         ui.input.raw.clear();
     }
     let listening = ui.memory::<Listening>(id).0;
+    if listening {
+        ui.capture_keys();
+    }
     let glow = if listening { 0.5 + 0.5 * breathe(ui.time(), 1.2, 0.0) } else { r.hover };
     paint(ui, rect, Variant::Secondary, glow, r.press, true);
     let (shown, color) = if listening { ("Appuie sur une touche…".to_string(), p.accent_light()) } else { (key_label(value), p.text_primary) };
@@ -59,4 +63,49 @@ pub fn keybind(ui: &mut Ui<'_>, id: Id, rect: Rect, value: &mut String) -> Respo
         focus_ring(ui, rect, theme.px(radius::SM));
     }
     r
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::context::{id, UiState};
+    use crate::input::{Button, Event, InputQueue};
+    use crate::theme::Theme;
+    use yuyu_graphics::Scene;
+
+    fn frame(state: &mut UiState, q: &mut InputQueue, value: &mut String) -> Response {
+        let theme = Theme::default();
+        let mut scene = Scene::new([400.0, 200.0]);
+        let mut ui = Ui::begin(&mut scene, &theme, q.frame(None, 1.0 / 60.0), state);
+        let r = keybind(&mut ui, id("raccourci"), Rect::new(10.0, 10.0, 120.0, 24.0), value);
+        ui.finish();
+        r
+    }
+
+    fn click(state: &mut UiState, q: &mut InputQueue, value: &mut String) {
+        q.push(Event::Pointer([50.0, 20.0]));
+        q.push(Event::Press(Button::Primary));
+        q.push(Event::Release(Button::Primary));
+        frame(state, q, value);
+    }
+
+    #[test]
+    fn a_l_ecoute_il_prend_toutes_les_touches() {
+        let mut state = UiState::default();
+        let mut q = InputQueue::default();
+        let mut value = String::from("key.keyboard.r");
+        frame(&mut state, &mut q, &mut value);
+        assert!(!state.capturing_keys());
+        click(&mut state, &mut q, &mut value);
+        assert!(state.capturing_keys() && state.wants_escape(), "l'hôte doit tout laisser, Échap compris");
+        q.push(Event::Key("key.keyboard.f".into()));
+        assert!(frame(&mut state, &mut q, &mut value).changed);
+        assert_eq!(value, "key.keyboard.f");
+        assert!(!state.capturing_keys(), "fini dès la touche reçue");
+        click(&mut state, &mut q, &mut value);
+        q.push(Event::Key("key.keyboard.escape".into()));
+        frame(&mut state, &mut q, &mut value);
+        assert_eq!(value, "key.keyboard.f", "Échap annule sans rien changer");
+        assert!(!state.capturing_keys());
+    }
 }

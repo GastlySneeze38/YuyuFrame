@@ -1,7 +1,7 @@
 //! Le contexte d'une image d'interface : ce qui est sous le pointeur, ce qui a été cliqué, et ce
 //! que chaque composant garde d'une image à l'autre.
 //!
-//! - [`id`] : les identifiants des composants ;
+//! - [`id`](mod@id) : les identifiants des composants ;
 //! - [`response`] : ce qu'un composant apprend de son interaction ;
 //! - `pointer` : ce qui est sous le pointeur (les zones de clic de l'image précédente), l'appui,
 //!   la molette ;

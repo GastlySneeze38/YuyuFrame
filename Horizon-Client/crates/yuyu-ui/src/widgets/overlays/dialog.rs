@@ -9,14 +9,14 @@
 
 use yuyu_graphics::{Face, LayerStyle, Rect};
 
-use super::button::{button, Variant};
-use super::icon_button::close_button;
-use super::label;
-use super::surface::Surface;
 use crate::context::{id_with, Id, Ui};
 use crate::input::Key;
 use crate::overlay::Overlay;
 use crate::theme::{radius, space, text, GlassLevel};
+use crate::widgets::button::{button, Variant};
+use crate::widgets::icon_button::close_button;
+use crate::widgets::label;
+use crate::widgets::surface::Surface;
 
 /// Le bouton choisi, relu par l'écran.
 #[derive(Default)]

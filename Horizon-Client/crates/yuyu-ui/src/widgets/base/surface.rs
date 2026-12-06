@@ -8,9 +8,9 @@
 
 use yuyu_graphics::{Color, Fill, Quad, Rect, Shadow};
 
-use super::fade;
 use crate::context::Ui;
 use crate::theme::{radius, GlassLevel, Theme};
+use crate::widgets::fade;
 
 /// Une surface à régler puis dessiner.
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -10,12 +10,12 @@
 
 use yuyu_graphics::{Color, Face, Fill, Quad, Rect};
 
-use super::label::{self, Align};
-use super::surface::{focus_ring, Surface};
-use super::{fade, grow};
 use crate::context::{Id, Response, Ui};
 use crate::input::Key;
 use crate::theme::{radius, space, text};
+use crate::widgets::label::{self, Align};
+use crate::widgets::surface::{focus_ring, Surface};
+use crate::widgets::{fade, grow};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Variant {

@@ -33,8 +33,9 @@ Horizon-Client/
     ├── yuyu-hook-points/ les points d'accroche : ce qu'on veut faire dans le jeu, pas comment
     │                     Horizon le nomme
     ├── yuyu-client/      le client lui-même : les modules, les écrans, les réglages
-    ├── yuyu-ui/          le socle de l'interface et ses composants (thème, entrées, survol et clics,
-    │                     modales, boutons, champs…), réexporté par yuyu-client
+    ├── yuyu-ui/          le socle de l'interface (theme/, context/ : survol et clics, entrées,
+    │                     modales) et ses composants (widgets/ par rôle : base, controls, layout,
+    │                     overlays, feedback), réexporté par yuyu-client ; `yuyu_ui::prelude`
     ├── yuyu-graphics/    la bibliothèque graphique, qui dessine toute l'interface (faite pour
     │                     être publiée ; son arborescence : docs/client-horizon/bibliotheque-graphique.md)
     ├── yuyu-graphics-demo/ l'écran de tests de la bibliothèque, partagé par le client et l'aperçu

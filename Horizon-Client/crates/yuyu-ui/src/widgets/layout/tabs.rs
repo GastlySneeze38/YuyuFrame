@@ -5,15 +5,14 @@
 //! - [`nav_item`] (`UiTabItem`) : une ligne d'une colonne de navigation, fond d'accent et liseré
 //!   quand elle est active, éclaircie au survol, libellé qui glisse un peu à droite.
 
-
 use yuyu_graphics::{Face, Fill, Quad, Rect, TextStyle};
 
-use super::label::{self, Align};
-use super::surface::focus_ring;
-use super::fade;
 use crate::context::{id_with, Id, Response, Ui};
 use crate::input::Key;
 use crate::theme::{motion, radius, space, text};
+use crate::widgets::fade;
+use crate::widgets::label::{self, Align};
+use crate::widgets::surface::focus_ring;
 
 /// La largeur de chaque onglet de la barre (libellé et marges), pour placer la barre.
 pub fn widths(ui: &mut Ui<'_>, labels: &[&str], style: TextStyle) -> Vec<f32> {
