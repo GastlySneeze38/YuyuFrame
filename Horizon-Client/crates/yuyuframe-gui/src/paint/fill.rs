@@ -30,6 +30,10 @@ pub enum Fill {
     /// Une couleur par coin (haut-gauche, haut-droite, bas-droite, bas-gauche), mélangées entre
     /// elles (`drawGradientRect2D` du client Java).
     Corners([Color; 4]),
+    /// Dégradé des bords vers l'intérieur : 0 dans le rectangle intérieur, 1 sur les bords, sur une
+    /// bande de `band` (fractions de la largeur et de la hauteur, au plus 0,5), coins arrondis par
+    /// la longueur. La vignette d'un écran ([`Fill::vignette`]) ; [`Fill::edges`] la donne en pixels.
+    Edges { band: [f32; 2], stops: Vec<(f32, Color)> },
 }
 
 /// Le genre de dégradé, tel que le lit le shader des quads.
@@ -42,6 +46,7 @@ pub(crate) enum Mode {
     RadialAt = 3,
     Conic = 4,
     Corners = 5,
+    Edges = 6,
 }
 
 impl Fill {
@@ -51,7 +56,7 @@ impl Fill {
         let raw: Vec<(f32, Color)> = match self {
             Fill::Solid(color) => vec![(0.0, *color)],
             Fill::Corners(colors) => return colors.iter().enumerate().map(|(i, c)| (i as f32 / 3.0, *c)).collect(),
-            Fill::Linear { stops, .. } | Fill::LinearBetween { stops, .. } | Fill::Radial { stops } | Fill::RadialAt { stops, .. } | Fill::Conic { stops, .. } => stops.clone(),
+            Fill::Linear { stops, .. } | Fill::LinearBetween { stops, .. } | Fill::Radial { stops } | Fill::RadialAt { stops, .. } | Fill::Conic { stops, .. } | Fill::Edges { stops, .. } => stops.clone(),
         };
         let mut out: Vec<(f32, Color)> = Vec::with_capacity(raw.len().min(MAX_STOPS));
         let mut last = 0.0f32;
@@ -75,7 +80,30 @@ impl Fill {
             Fill::RadialAt { center, radius, .. } => (Mode::RadialAt, [center[0], center[1], radius[0].max(0.0001), radius[1].max(0.0001)].map(finite)),
             Fill::Conic { center, angle, .. } => (Mode::Conic, [center[0], center[1], *angle, 0.0].map(finite)),
             Fill::Corners(_) => (Mode::Corners, [0.0; 4]),
+            Fill::Edges { band, .. } => (Mode::Edges, [band[0].clamp(0.0001, 0.5), band[1].clamp(0.0001, 0.5), 0.0, 0.0].map(finite)),
         }
+    }
+
+    /// Le dégradé des bords d'un rectangle de `size` sur `band` pixels (le même sur les deux axes,
+    /// borné à la moitié de chacun).
+    pub fn edges(size: [f32; 2], band: f32, stops: Vec<(f32, Color)>) -> Fill {
+        let frac = |side: f32| if side > 0.0 { (band / side).clamp(0.0001, 0.5) } else { 0.5 };
+        Fill::Edges { band: [frac(size[0]), frac(size[1])], stops }
+    }
+
+    /// La vignette d'un écran de `size` : transparente au centre, `edge` sur les bords, sur `band`
+    /// pixels, en courbe douce (`smootherstep`, comme `drawEdgeVignette` du client Java).
+    pub fn vignette(size: [f32; 2], band: f32, edge: Color) -> Fill {
+        let stops = (0..MAX_STOPS)
+            .map(|i| {
+                let t = i as f32 / (MAX_STOPS - 1) as f32;
+                // `t` va de l'intérieur (0) au bord (1) ; l'opacité suit 1 - smootherstep(1 - t).
+                let s = 1.0 - t;
+                let eased = s * s * s * (s * (s * 6.0 - 15.0) + 10.0);
+                (t, edge.with_alpha(edge.a * (1.0 - eased)))
+            })
+            .collect();
+        Fill::edges(size, band, stops)
     }
 
     /// Le même remplissage, chaque couleur estompée de `opacity` (un calque qui s'efface).
@@ -90,7 +118,7 @@ impl Fill {
         match self {
             Fill::Solid(color) => f(color),
             Fill::Corners(colors) => colors.iter_mut().for_each(f),
-            Fill::Linear { stops, .. } | Fill::LinearBetween { stops, .. } | Fill::Radial { stops } | Fill::RadialAt { stops, .. } | Fill::Conic { stops, .. } => {
+            Fill::Linear { stops, .. } | Fill::LinearBetween { stops, .. } | Fill::Radial { stops } | Fill::RadialAt { stops, .. } | Fill::Conic { stops, .. } | Fill::Edges { stops, .. } => {
                 stops.iter_mut().for_each(|(_, c)| f(c))
             }
         }
@@ -131,5 +159,21 @@ mod tests {
         let Fill::Corners(faded) = fill.faded(0.5) else { panic!() };
         assert!(faded.iter().all(|c| c.a == 0.5));
         assert_eq!(fill.geometry().0, Mode::Corners);
+    }
+
+    #[test]
+    fn la_vignette_est_transparente_dedans_et_pleine_au_bord() {
+        let edge = Color::argb(0xC0000000);
+        let fill = Fill::vignette([400.0, 200.0], 50.0, edge);
+        let stops = fill.stops();
+        assert_eq!(stops.len(), MAX_STOPS);
+        assert!(stops[0].1.a < 0.001);
+        assert!((stops[MAX_STOPS - 1].1.a - edge.a).abs() < 0.001);
+        let (mode, g) = fill.geometry();
+        assert_eq!(mode, Mode::Edges);
+        assert!((g[0] - 0.125).abs() < 1e-6 && (g[1] - 0.25).abs() < 1e-6, "{g:?}");
+        // Bande plus large que la moitié : bornée.
+        let Fill::Edges { band, .. } = Fill::edges([100.0, 10.0], 50.0, vec![]) else { panic!() };
+        assert_eq!(band, [0.5, 0.5]);
     }
 }

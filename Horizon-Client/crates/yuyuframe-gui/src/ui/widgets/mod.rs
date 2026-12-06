@@ -29,6 +29,7 @@
 //! | [`overlays`] | Fenêtre de dialogue | `UiModalForm` | [`dialog`] |
 //! | [`feedback`] | Barre et anneau de progression, attente | — | [`progress`] |
 //! | | Pastille, point de statut | — | [`badge`](mod@badge) |
+//! | | Place d'un contenu qui se charge, son reflet | `UiShapes.skeletonShimmer` | [`skeleton`](mod@skeleton) |
 //!
 //! La bulle d'aide est au thème ([`crate::ui::theme::tooltip`]) : le contexte la dessine.
 //!
@@ -44,7 +45,7 @@ pub mod overlays;
 // Les modules, à plat.
 pub use base::{icons, label, surface};
 pub use controls::{button, checkbox, color_picker, dropdown, icon_button, keybind, slider, text_field, toggle};
-pub use feedback::{badge, progress};
+pub use feedback::{badge, progress, skeleton};
 pub use layout::{header, panel, scroll_area, tabs};
 pub use overlays::dialog;
 
@@ -62,6 +63,7 @@ pub use icons::Icon;
 pub use keybind::keybind;
 pub use label::Align;
 pub use panel::{divider, panel};
+pub use skeleton::{skeleton, skeleton_lines};
 pub use slider::slider;
 pub use surface::Surface;
 pub use tabs::{nav_item, tabs};

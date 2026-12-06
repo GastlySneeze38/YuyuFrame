@@ -183,6 +183,21 @@ mod tests {
     }
 
     #[test]
+    fn la_vignette_du_repli_laisse_le_centre_libre() {
+        let mut canvas = Recorder::default();
+        let fill = Fill::vignette([320.0, 240.0], 40.0, Color::argb(0xFF000000));
+        paint(&scene(Quad::new(Rect::new(0.0, 0.0, 320.0, 240.0), fill)), &mut canvas);
+        assert!(!canvas.fills.is_empty());
+        for (rect, _) in &canvas.fills {
+            let inside = rect[0] >= 40.0 && rect[1] >= 40.0 && rect[0] + rect[2] <= 280.0 && rect[1] + rect[3] <= 200.0;
+            assert!(!inside, "aucune bande au milieu : {rect:?}");
+        }
+        // La bande collée au bord est la plus sombre.
+        let outer = canvas.fills.iter().find(|(r, _)| r[1] == 0.0).map(|(_, c)| c >> 24).unwrap();
+        assert!(canvas.fills.iter().all(|(_, c)| c >> 24 <= outer));
+    }
+
+    #[test]
     fn degrade_vertical_sans_coins_par_le_jeu() {
         let mut canvas = Recorder::default();
         let fill = Fill::Linear { angle: std::f32::consts::FRAC_PI_2, stops: vec![(0.0, Color::argb(0xFF000000)), (1.0, Color::argb(0xFFFFFFFF))] };

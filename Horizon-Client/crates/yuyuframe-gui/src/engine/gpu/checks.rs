@@ -257,6 +257,9 @@ fn les_formes_et_les_degrades_tombent_ou_il_faut() {
     scene.push(Quad::new(Rect::new(140.0, 140.0, 100.0, 100.0), conic));
     let between = Fill::LinearBetween { from: [0.0, 0.0], to: [0.0, 1.0], stops: vec![(0.0, Color::argb(0xFFFF0000)), (1.0, Color::argb(0xFF0000FF))] };
     scene.push(Quad::new(Rect::new(260.0, 140.0, 100.0, 100.0), between));
+    // Les bords : blanc sur les bords, noir au milieu (bande de 20 px).
+    let edges = Fill::edges([200.0, 100.0], 20.0, vec![(0.0, Color::argb(0xFF000000)), (1.0, Color::argb(0xFFFFFFFF))]);
+    scene.push(Quad::new(Rect::new(400.0, 140.0, 200.0, 100.0), edges));
     let pixels = render(&device, &queue, &scene);
     let at = |x: u32, y: u32| [0, 1, 2].map(|c| pixels[((y * SIZE[0] + x) * 4 + c) as usize]);
     // Anneau : à droite (dans le demi-tour) plein, à gauche vide, au centre vide.
@@ -279,6 +282,10 @@ fn les_formes_et_les_degrades_tombent_ou_il_faut() {
     assert!(at(220, 188)[0] > 215, "{:?}", at(220, 188));
     // Entre deux points, de haut en bas : rouge en haut, bleu en bas.
     assert!(at(310, 142)[0] > 240 && at(310, 238)[2] > 240);
+    // Bords : clair contre le bord, noir au centre et passé la bande, coin plus clair que le côté.
+    assert!(at(401, 190)[0] > 220, "{:?}", at(401, 190));
+    assert!(at(500, 190)[0] < 10 && at(430, 190)[0] < 10, "{:?} {:?}", at(500, 190), at(430, 190));
+    assert!(at(405, 145)[0] > at(405, 190)[0], "{:?} {:?}", at(405, 145), at(405, 190));
 }
 
 #[test]

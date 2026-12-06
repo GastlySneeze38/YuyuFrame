@@ -183,6 +183,12 @@ fn fill_color(index: u32, at: vec2<f32>) -> vec4<f32> {
         let d = at - center;
         let a = atan2(d.y, d.x) - g.z;
         t = a / TAU - floor(a / TAU);
+    } else if mode == 6u {
+        // Les bords : 0 dans le rectangle intérieur, 1 sur un bord, longueur par axe normalisée
+        // (coins arrondis, sans les diagonales de quatre trapèzes).
+        let band = max(g.xy * rect.zw, vec2<f32>(0.001));
+        let u = max(abs(rel) - (half - band), vec2<f32>(0.0)) / band;
+        t = length(u);
     } else {
         let angle = g.x;
         let dir = vec2<f32>(cos(angle), sin(angle));

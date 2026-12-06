@@ -55,9 +55,54 @@ fn fill(canvas: &mut dyn Canvas, fill: &Fill, rect: Rect, radii: [f32; 4]) {
             }
         }
     }
+    // Les bords (une vignette) : en couleur moyenne, ils couvriraient tout ; des bandes unies.
+    if let Fill::Edges { band, .. } = fill {
+        edges(canvas, fill, rect, *band);
+        return;
+    }
     let color = fill.average();
     if color.a > 0.0 {
         rounded(canvas, rect, radii, color.to_argb());
+    }
+}
+
+/// Le dégradé des bords en bandes unies : `STRIPS` par côté, du bord vers l'intérieur, haut et bas
+/// sur toute la largeur, gauche et droite entre eux (les coins ne sont pas comptés deux fois).
+fn edges(canvas: &mut dyn Canvas, fill: &Fill, rect: Rect, band: [f32; 2]) {
+    const STRIPS: usize = 8;
+    let stops = fill.stops();
+    let color_at = |t: f32| -> u32 {
+        let mut previous = stops[0];
+        for &(offset, color) in &stops {
+            if t <= offset {
+                let span = (offset - previous.0).max(0.0001);
+                return previous.1.mix(color, ((t - previous.0) / span).clamp(0.0, 1.0)).to_argb();
+            }
+            previous = (offset, color);
+        }
+        previous.1.to_argb()
+    };
+    if stops.is_empty() {
+        return;
+    }
+    let bx = (band[0].clamp(0.0, 0.5) * rect.w) / STRIPS as f32;
+    let by = (band[1].clamp(0.0, 0.5) * rect.h) / STRIPS as f32;
+    let (x0, y0, x1, y1) = (rect.x, rect.y, rect.x + rect.w, rect.y + rect.h);
+    for i in 0..STRIPS {
+        // La bande `i` en partant du bord : t de 1 (bord) vers 0.
+        let argb = color_at(1.0 - (i as f32 + 0.5) / STRIPS as f32);
+        if (argb >> 24) == 0 {
+            continue;
+        }
+        let (dx, dy) = (bx * i as f32, by * i as f32);
+        canvas.fill([x0, y0 + dy, rect.w, by], argb);
+        canvas.fill([x0, y1 - dy - by, rect.w, by], argb);
+        let top = y0 + by * STRIPS as f32;
+        let height = rect.h - 2.0 * by * STRIPS as f32;
+        if height > 0.0 {
+            canvas.fill([x0 + dx, top, bx, height], argb);
+            canvas.fill([x1 - dx - bx, top, bx, height], argb);
+        }
     }
 }
 
