@@ -144,7 +144,12 @@ impl Scene {
         if layout.glyphs.is_empty() || !at[0].is_finite() || !at[1].is_finite() || color.a <= 0.0 {
             return;
         }
-        self.items.push(Primitive::Text(TextRun { at, color, layout: layout.clone(), single_color }));
+        let run = TextRun { at, color, layout: layout.clone(), single_color };
+        match &layout.bitmap {
+            // Une police en image : des morceaux d'image, pas des lettres rendues.
+            Some(font) => font.push_layout(self, at, layout, |g| run.color_of(g)),
+            None => self.items.push(Primitive::Text(run)),
+        }
         for stroke in &layout.strokes {
             let r = stroke.rect;
             let c = if single_color { color } else { stroke.color.unwrap_or(color) };

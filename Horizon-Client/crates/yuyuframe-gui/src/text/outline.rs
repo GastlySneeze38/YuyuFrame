@@ -10,8 +10,12 @@ use super::TextLayout;
 use crate::scene::Path;
 
 /// Le contour de toutes les lettres de `layout`, en pixels d'interface depuis le coin du texte.
+/// Vide pour une police en image, qui n'a pas de contour.
 pub fn outline(layout: &TextLayout) -> Path {
     let mut path = Path::new();
+    if layout.bitmap.is_some() {
+        return path;
+    }
     let mut context = ScaleContext::new();
     let mut fonts = fonts();
     for placed in &layout.glyphs {

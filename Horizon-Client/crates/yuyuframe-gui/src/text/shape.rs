@@ -1,7 +1,9 @@
 //! La mise en forme : un texte (ou des morceaux de texte riche) et un style → les lettres placées,
 //! ligne par ligne, et leurs traits (`cosmic-text`).
 
-use cosmic_text::{Align, Attrs, Buffer, Ellipsize, EllipsizeHeightLimit, Family, FeatureTag, FontFeatures, Metrics, Shaping, UnderlineStyle, Wrap};
+use std::sync::OnceLock;
+
+use cosmic_text::{Align, Attrs, Buffer, Ellipsize, EllipsizeHeightLimit, Family, FeatureTag, FontFeatures, LayoutGlyph, Metrics, Shaping, UnderlineStyle, Wrap};
 
 use super::fonts::{fonts, Fonts};
 use super::{Decoration, PlacedGlyph, Span, TextAlign, TextLayout, TextLine, TextStroke, TextStyle};
@@ -25,6 +27,14 @@ fn layout_spans(spans: &[Span], plain: &str, style: &TextStyle, max_width: Optio
     let max_width = max_width.filter(|w| w.is_finite() && *w > 0.0);
 
     let mut fonts = fonts();
+    // La police en image, pour le texte courant : mise en forme à part, posée en images.
+    if style.face != super::Face::Display
+        && let Some(bitmap) = fonts.bitmap.clone()
+        && let Some(template) = template(&mut fonts)
+    {
+        drop(fonts);
+        return bitmap.layout(&bitmap, spans, plain, style, max_width, &template);
+    }
     let mut laid = shape(&mut fonts, spans, plain, style, size, line_height, max_width);
     // Une lettre qu'aucune de nos polices n'a : on charge celles du système qui la couvrent, une
     // fois pour toutes, et on recommence.
@@ -32,6 +42,24 @@ fn layout_spans(spans: &[Span], plain: &str, style: &TextStyle, max_width: Optio
         laid = shape(&mut fonts, spans, plain, style, size, line_height, max_width);
     }
     laid
+}
+
+/// Une lettre mise en forme par `cosmic-text`, modèle des lettres d'une police en image (qui n'ont
+/// ni police ni numéro de lettre à elles : la mise en forme en image en change les champs).
+#[cfg(test)]
+pub(super) fn template_glyph() -> Option<LayoutGlyph> {
+    template(&mut fonts())
+}
+
+fn template(fonts: &mut Fonts) -> Option<LayoutGlyph> {
+    static TEMPLATE: OnceLock<Option<LayoutGlyph>> = OnceLock::new();
+    TEMPLATE
+        .get_or_init(|| {
+            let style = TextStyle::new(10.0, super::Face::Body);
+            let laid = shape(fonts, &[], "x", &style, 10.0, 13.0, None);
+            laid.glyphs.into_iter().next().map(|g| g.glyph)
+        })
+        .clone()
 }
 
 fn decoration_attrs(attrs: Attrs<'_>, decoration: Decoration) -> Attrs<'_> {
@@ -144,7 +172,7 @@ fn shape(fonts: &mut Fonts, spans: &[Span], plain: &str, style: &TextStyle, size
         (_, Some(max)) => max,
         (_, None) => width,
     };
-    TextLayout { size: [width, height], glyphs, lines, strokes, style: *style, truncated }
+    TextLayout { size: [width, height], glyphs, lines, strokes, style: *style, truncated, bitmap: None }
 }
 
 #[cfg(test)]

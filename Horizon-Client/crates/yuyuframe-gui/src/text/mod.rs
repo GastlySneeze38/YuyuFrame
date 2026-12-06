@@ -32,11 +32,50 @@ pub use outline::outline;
 pub(crate) use raster::{rasterize, rasterize_many};
 pub use shape::{layout, layout_rich};
 
+pub use fonts::FontError;
+
 /// Charge les polices maintenant (elles le sont sinon au premier texte mis en forme) : la porte qui
 /// prépare le moteur à l'avance n'en laisse pas le coût à la première image.
 pub fn warm_up() {
     drop(fonts::fonts());
 }
+
+/// Prend `data` (un fichier TTF ou OTF) comme police du rôle `face`, pour tout le processus : tous
+/// les composants qui écrivent dans ce rôle la prennent à la mise en forme suivante. Par défaut, les
+/// polices embarquées (Geist, Unbounded) ; [`reset_fonts`] y revient.
+pub fn set_font(face: Face, data: Vec<u8>) -> Result<(), FontError> {
+    fonts::fonts().set(face, data)?;
+    fonts::changed();
+    Ok(())
+}
+
+/// Revient aux polices embarquées pour les trois rôles (la police en image reste).
+pub fn reset_fonts() {
+    fonts::fonts().reset();
+    fonts::changed();
+}
+
+/// Une police en image ([`BitmapFont`], celle du jeu) pour le texte courant : [`Face::Body`] et
+/// [`Face::Strong`] (celle-ci en gras à la façon du jeu, la lettre redessinée une unité à droite) ;
+/// les grands titres ([`Face::Display`]) gardent leur police. `None` : revenir aux polices
+/// vectorielles. Le réglage « Police : Minecraft » du client Java (`UiFont.use`).
+pub fn set_bitmap_font(font: Option<Arc<BitmapFont>>) {
+    fonts::fonts().bitmap = font;
+    fonts::changed();
+}
+
+/// La police en image du texte courant, s'il y en a une.
+pub fn bitmap_font() -> Option<Arc<BitmapFont>> {
+    fonts::fonts().bitmap.clone()
+}
+
+/// Un nombre qui change à chaque changement de police : une mise en forme gardée d'une génération
+/// plus ancienne est à refaire ([`TextCache`] le fait seul).
+pub fn fonts_generation() -> u64 {
+    fonts::GENERATION.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+use std::sync::Arc;
 
 use cosmic_text::LayoutGlyph;
 
@@ -214,6 +253,9 @@ pub struct TextLayout {
     pub style: TextStyle,
     /// Le texte a été coupé (« … ») : il ne tenait pas dans ses lignes.
     pub truncated: bool,
+    /// Mis en forme avec une police en image : la scène le pose en morceaux d'image
+    /// ([`BitmapFont`]), pas en lettres rendues ; une lettre en gras a le poids `BOLD`.
+    pub bitmap: Option<Arc<BitmapFont>>,
 }
 
 impl TextLayout {

@@ -8,7 +8,11 @@
 //! d'image au plus proche, nets à toute taille.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
+use cosmic_text::{LayoutGlyph, Weight};
+
+use super::{Decoration, Face, PlacedGlyph, Span, TextAlign, TextLayout, TextLine, TextStroke, TextStyle};
 use crate::geometry::Rect;
 use crate::image::Image;
 use crate::paint::Color;
@@ -123,6 +127,222 @@ impl BitmapFont {
     pub fn has(&self, c: char) -> bool {
         self.glyphs.contains_key(&c)
     }
+
+    /// L'avance d'une lettre, en unités (gras : une unité de plus, comme le jeu).
+    fn advance(&self, c: char, strong: bool) -> f32 {
+        self.glyphs.get(&c).map_or(SPACE_ADVANCE, |g| g.advance) + if strong { 1.0 } else { 0.0 }
+    }
+
+    /// La mise en forme d'un texte (ou de morceaux de texte riche) dans cette police : retour à la
+    /// ligne aux espaces, alignement, « … » à la dernière ligne permise, traits, liens. Chaque lettre
+    /// est une [`PlacedGlyph`] comme celles de `cosmic-text` (`template` en donne les champs
+    /// qu'on ne remplit pas) : son numéro de lettre est son caractère, son poids dit le gras.
+    pub(super) fn layout(&self, me: &Arc<BitmapFont>, spans: &[Span], plain: &str, style: &TextStyle, max_width: Option<f32>, template: &LayoutGlyph) -> TextLayout {
+        let size = if style.size.is_finite() && style.size > 0.0 { style.size } else { 1.0 };
+        let line_h = size * if style.line_height.is_finite() && style.line_height > 0.0 { style.line_height } else { 1.3 };
+        let unit = size / LINE_UNITS;
+        let spacing = if style.letter_spacing.is_finite() { style.letter_spacing * size } else { 0.0 };
+        let max_width = max_width.filter(|w| w.is_finite() && *w > 0.0);
+        let base_strong = style.face != Face::Body;
+
+        // Les lettres, avec ce qui vient de leur morceau.
+        let mut items: Vec<Item> = Vec::new();
+        let mut push_text = |text: &str, offset: usize, span: Option<&Span>| {
+            for (i, ch) in text.char_indices() {
+                let strong = span.and_then(|s| s.face).map_or(base_strong, |f| f != Face::Body);
+                items.push(Item {
+                    ch,
+                    start: offset + i,
+                    end: offset + i + ch.len_utf8(),
+                    strong,
+                    color: span.and_then(|s| s.color),
+                    link: span.and_then(|s| s.link),
+                    decoration: span.and_then(|s| s.decoration).unwrap_or(style.decoration),
+                    advance: 0.0,
+                });
+            }
+        };
+        if spans.is_empty() {
+            push_text(plain, 0, None);
+        } else {
+            let mut offset = 0;
+            for span in spans {
+                push_text(&span.text, offset, Some(span));
+                offset += span.text.len();
+            }
+        }
+        for item in &mut items {
+            item.advance = if item.ch == '\n' { 0.0 } else { self.advance(item.ch, item.strong) * unit + spacing };
+        }
+
+        // Les lignes : un paragraphe par `\n`, coupé aux espaces (ou au milieu d'un mot trop long).
+        let mut lines: Vec<Vec<Item>> = Vec::new();
+        let mut current: Vec<Item> = Vec::new();
+        let mut width = 0.0f32;
+        for item in items {
+            if item.ch == '\n' {
+                lines.push(std::mem::take(&mut current));
+                width = 0.0;
+                continue;
+            }
+            if let Some(max) = max_width
+                && item.ch != ' '
+                && !current.is_empty()
+                && width + item.advance > max + 0.01
+            {
+                // Couper après le dernier espace de la ligne, sinon avant cette lettre.
+                let cut = current.iter().rposition(|i| i.ch == ' ').map_or(current.len(), |p| p + 1);
+                let rest = current.split_off(cut);
+                lines.push(std::mem::take(&mut current));
+                current = rest;
+                width = current.iter().map(|i| i.advance).sum();
+            }
+            width += item.advance;
+            current.push(item);
+        }
+        lines.push(current);
+
+        // Au plus `max_lines` lignes, la dernière finie par « … ».
+        let mut truncated = false;
+        let limit = usize::from(style.max_lines);
+        if limit > 0 && max_width.is_some() && lines.len() > limit {
+            lines.truncate(limit);
+            truncated = true;
+        }
+        if limit > 0 && let Some(max) = max_width && let Some(last) = lines.last_mut() {
+            let visible = |l: &[Item]| l.iter().map(|i| i.advance).sum::<f32>();
+            if truncated || visible(last) > max + 0.01 {
+                truncated = true;
+                let dots: Vec<char> = if self.has('…') { vec!['…'] } else { vec!['.'; 3] };
+                let template_item = last.last().cloned().unwrap_or(Item::empty());
+                let ellipsis: Vec<Item> = dots
+                    .iter()
+                    .map(|&ch| Item { ch, start: template_item.end, end: template_item.end, advance: self.advance(ch, template_item.strong) * unit + spacing, ..template_item.clone() })
+                    .collect();
+                let dots_w = visible(&ellipsis);
+                while !last.is_empty() && visible(last) + dots_w > max + 0.01 {
+                    last.pop();
+                }
+                while last.last().is_some_and(|i| i.ch == ' ') {
+                    last.pop();
+                }
+                last.extend(ellipsis);
+            }
+        }
+
+        // Placement.
+        let mut glyphs = Vec::new();
+        let mut text_lines = Vec::new();
+        let mut strokes = Vec::new();
+        let mut total_w = 0.0f32;
+        for (index, line) in lines.iter().enumerate() {
+            let top = index as f32 * line_h;
+            // La largeur sans les espaces de fin, ni le pixel d'espace de la dernière lettre.
+            let shown = line.iter().rposition(|i| i.ch != ' ').map_or(0, |p| p + 1);
+            let line_w = (line[..shown].iter().map(|i| i.advance).sum::<f32>() - if shown > 0 { unit + spacing } else { 0.0 }).max(0.0);
+            total_w = total_w.max(line_w);
+            let x0 = match (style.align, max_width) {
+                (TextAlign::Center, Some(max)) => (max - line_w) / 2.0,
+                (TextAlign::Right, Some(max)) => max - line_w,
+                _ => 0.0,
+            };
+            let glyph_top = top + (line_h - size) / 2.0;
+            let baseline = glyph_top + (LINE_UNITS - 1.0) * unit;
+            let mut x = x0;
+            let mut run: Option<(Decoration, Option<Color>, f32)> = None;
+            let mut close_run = |run: &mut Option<(Decoration, Option<Color>, f32)>, end: f32| {
+                if let Some((decoration, color, from)) = run.take() && end > from {
+                    let y = match decoration {
+                        Decoration::Underline => baseline + unit,
+                        _ => glyph_top + 3.5 * unit,
+                    };
+                    strokes.push(TextStroke { rect: Rect::new(from, y, end - from, unit.max(0.75)), color });
+                }
+            };
+            for item in line {
+                let mut glyph = template.clone();
+                glyph.start = item.start;
+                glyph.end = item.end;
+                glyph.x = x;
+                glyph.y = 0.0;
+                glyph.w = item.advance;
+                glyph.x_offset = 0.0;
+                glyph.y_offset = 0.0;
+                glyph.font_size = size;
+                glyph.font_weight = if item.strong { Weight::BOLD } else { Weight::NORMAL };
+                glyph.glyph_id = u16::try_from(u32::from(item.ch)).unwrap_or(0);
+                glyph.metadata = 0;
+                glyph.color_opt = None;
+                // Les traits : un par suite de lettres au même trait et à la même couleur.
+                let key = (item.decoration != Decoration::None).then_some((item.decoration, item.color));
+                if run.as_ref().map(|r| (r.0, r.1)) != key {
+                    close_run(&mut run, x);
+                    run = key.map(|(d, c)| (d, c, x));
+                }
+                glyphs.push(PlacedGlyph { glyph, baseline, line: index as u32, color: item.color, link: item.link });
+                x += item.advance;
+            }
+            close_run(&mut run, x);
+            let text: String = line[..shown].iter().map(|i| i.ch).collect();
+            text_lines.push(TextLine { text, x: x0, top, width: line_w, height: line_h });
+        }
+        let width = match (style.align, max_width) {
+            (TextAlign::Left, Some(max)) => total_w.min(max),
+            (_, Some(max)) => max,
+            (_, None) => total_w,
+        };
+        TextLayout {
+            size: [width, lines.len() as f32 * line_h],
+            glyphs,
+            lines: text_lines,
+            strokes,
+            style: *style,
+            truncated,
+            bitmap: Some(me.clone()),
+        }
+    }
+
+    /// Pose dans la scène un texte mis en forme dans cette police ([`BitmapFont::layout`]), coin
+    /// haut-gauche en `at` ; `color_of` donne la couleur de chaque lettre.
+    pub(crate) fn push_layout(&self, scene: &mut Scene, at: [f32; 2], layout: &TextLayout, color_of: impl Fn(&PlacedGlyph) -> Color) {
+        let unit = layout.style.size.max(0.0) / LINE_UNITS;
+        for placed in &layout.glyphs {
+            let Some(ch) = char::from_u32(u32::from(placed.glyph.glyph_id)) else { continue };
+            let Some(g) = self.glyphs.get(&ch) else { continue };
+            if g.width <= 0.0 {
+                continue;
+            }
+            let cell_top = placed.baseline - (LINE_UNITS - 1.0) * unit;
+            let rect = Rect::new(at[0] + placed.glyph.x, at[1] + cell_top + g.top * unit, g.width * unit, g.height * unit);
+            let color = color_of(placed);
+            scene.push_image(ImageQuad::new(rect, &self.sheets[g.sheet]).source(g.source).pixelated().tint(color));
+            // Le gras du jeu : la même lettre une unité plus à droite.
+            if placed.glyph.font_weight == Weight::BOLD {
+                let bold = Rect::new(rect.x + unit, rect.y, rect.w, rect.h);
+                scene.push_image(ImageQuad::new(bold, &self.sheets[g.sheet]).source(g.source).pixelated().tint(color));
+            }
+        }
+    }
+}
+
+/// Une lettre à placer.
+#[derive(Clone, Debug)]
+struct Item {
+    ch: char,
+    start: usize,
+    end: usize,
+    strong: bool,
+    color: Option<Color>,
+    link: Option<u32>,
+    decoration: Decoration,
+    /// En pixels d'interface, espacement compris.
+    advance: f32,
+}
+
+impl Item {
+    fn empty() -> Self {
+        Item { ch: ' ', start: 0, end: 0, strong: false, color: None, link: None, decoration: Decoration::None, advance: 0.0 }
+    }
 }
 
 #[cfg(test)]
@@ -158,5 +378,50 @@ mod tests {
         assert_eq!(images[3].rect, Rect::new(8.0, 0.0, 10.0, 16.0));
         assert_eq!(images[3].source, Some(Rect::new(8.0, 0.0, 5.0, 8.0)));
         assert!(images[3].pixelated);
+    }
+
+    fn laid(text: &str, style: &TextStyle, width: Option<f32>) -> TextLayout {
+        let mut font = BitmapFont::new();
+        font.add_sheet(&sheet(), &["IM"], 8.0, 7.0);
+        let font = Arc::new(font);
+        let template = crate::text::shape::template_glyph().expect("modèle");
+        font.layout(&font, &[], text, style, width, &template)
+    }
+
+    #[test]
+    fn la_mise_en_forme_en_image_revient_a_la_ligne_et_coupe() {
+        // À 8 pixels la ligne : « IM » = 9 unités = 9 pixels (moins le dernier espace), « I M » 13.
+        let style = TextStyle::new(8.0, Face::Body);
+        let one = laid("IM IM", &style, None);
+        assert_eq!(one.lines.len(), 1);
+        // I : 4, M : 6, espace : 4, I : 4, M : 6, moins le dernier pixel d'espace.
+        assert_eq!(one.size[0], 23.0);
+        assert!(one.bitmap.is_some());
+        // Dans 12 pixels : un « IM » par ligne.
+        let wrapped = laid("IM IM IM", &style, Some(12.0));
+        assert_eq!(wrapped.lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["IM", "IM", "IM"]);
+        assert_eq!(wrapped.glyphs.iter().filter(|g| g.line == 2).count(), 2);
+        // Une ligne au plus : coupée par trois points (la police n'a pas « … »), marquée coupée.
+        let cut = laid("IM IM IM", &style.max_lines(1), Some(12.0));
+        assert_eq!(cut.lines.len(), 1);
+        assert!(cut.truncated);
+        assert!(cut.lines[0].text.ends_with("..."), "{:?}", cut.lines[0].text);
+        // Le gras avance d'une unité par lettre ; les positions servent au curseur d'un champ.
+        let strong = laid("IM", &TextStyle::new(8.0, Face::Strong), None);
+        assert_eq!(strong.size[0], 11.0);
+        assert_eq!((strong.glyphs[1].glyph.start, strong.glyphs[1].glyph.x), (1, 5.0));
+        assert_eq!(strong.glyphs[0].glyph.font_weight, Weight::BOLD);
+    }
+
+    #[test]
+    fn la_scene_pose_la_police_en_image_en_morceaux_d_image() {
+        let layout = Arc::new(laid("IM", &TextStyle::new(8.0, Face::Strong).decoration(Decoration::Underline), None));
+        let mut scene = Scene::new([100.0, 100.0]);
+        scene.push_text([10.0, 0.0], &layout, Color::argb(0xFFFFFFFF));
+        let images = scene.items().iter().filter(|i| matches!(i, Primitive::Image(_))).count();
+        let quads = scene.items().iter().filter(|i| matches!(i, Primitive::Quad(_))).count();
+        let texts = scene.items().iter().filter(|i| matches!(i, Primitive::Text(_))).count();
+        assert_eq!((images, quads, texts), (4, 1, 0), "deux lettres en gras (deux images chacune) et le souligné");
+        assert!(crate::text::outline(&layout).commands().is_empty());
     }
 }

@@ -12,6 +12,9 @@ use super::{layout, layout_rich, Decoration, Face, Span, TextAlign, TextLayout, 
 pub struct TextCache {
     entries: HashMap<CacheEntryKey, (Arc<TextLayout>, u64)>,
     frame: u64,
+    /// La génération des polices des entrées ([`super::fonts_generation`]) : une police changée
+    /// vide le cache.
+    generation: u64,
 }
 
 /// Un morceau de texte riche, comparable.
@@ -84,6 +87,11 @@ impl TextCache {
     }
 
     fn fetch(&mut self, key: CacheEntryKey, make: impl FnOnce() -> TextLayout) -> Arc<TextLayout> {
+        let generation = super::fonts_generation();
+        if generation != self.generation {
+            self.entries.clear();
+            self.generation = generation;
+        }
         let frame = self.frame;
         let entry = self.entries.entry(key).or_insert_with(|| (Arc::new(make()), frame));
         entry.1 = frame;
