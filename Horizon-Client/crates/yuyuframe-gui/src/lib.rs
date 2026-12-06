@@ -37,6 +37,7 @@ pub mod image;
 pub mod layout;
 pub mod model;
 pub mod paint;
+pub mod particles;
 pub mod prelude;
 pub mod scene;
 pub mod text;
