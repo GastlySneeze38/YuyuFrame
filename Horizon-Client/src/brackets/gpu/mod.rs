@@ -1,7 +1,7 @@
 //! Le point `gpu` : les **portes** par lesquelles le GPU du jeu arrive à la bibliothèque
 //! graphique (docs/client-horizon/bibliotheque-graphique.md § Les portes).
 //!
-//! Une porte ne fait que remplir un `yuyu_graphics::engine::gpu::GpuFrame` et appeler `crate::gpu::draw` :
+//! Une porte ne fait que remplir un `yuyuframe_gui::engine::gpu::GpuFrame` et appeler `crate::gpu::draw` :
 //! la changer ne touche rien d'autre. Une porte qui modifie le jeu apporte ses lignes
 //! `[[native.mixin]]` dans `<porte>.mixins.toml`, que le launcher ajoute au manifeste seulement
 //! quand il la retient ; ses helpers vivent dans `<porte>/`. Sans porte (`none`), l'interface passe

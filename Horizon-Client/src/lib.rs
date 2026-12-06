@@ -7,7 +7,7 @@
 //!   `surface.json` (docs/client-horizon/brackets.md) ;
 //! - `yuyu_client` : le client lui-même (modules, interface), qui ne connaît que les points
 //!   d'accroche (`yuyu_hook_points`) ;
-//! - `yuyu_graphics` : la bibliothèque graphique ;
+//! - `yuyuframe_gui` : la bibliothèque graphique ;
 //! - `yuyu_platform` : journal, réglages, canal avec le launcher.
 //!
 //! Règle : **toute entrée du jeu dans notre code passe par [`guard::run`]**, pour qu'une panique

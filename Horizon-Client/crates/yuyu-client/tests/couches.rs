@@ -7,7 +7,7 @@
 use std::path::Path;
 
 /// Les crates qui ne doivent jamais nommer Horizon.
-const PURES: [&str; 6] = ["yuyu-hook-points", "yuyu-client", "yuyu-graphics", "yuyu-graphics-demo", "yuyu-ui", "yuyu-platform"];
+const PURES: [&str; 5] = ["yuyu-hook-points", "yuyu-client", "yuyuframe-gui", "yuyu-graphics-demo", "yuyu-platform"];
 
 /// Les dépendances interdites : l'API des mods et les crates du jeu.
 const INTERDITES: [&str; 3] = ["horizon-", "mod_api", "mod_render"];

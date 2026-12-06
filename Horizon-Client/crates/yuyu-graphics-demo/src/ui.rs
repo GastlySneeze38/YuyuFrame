@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use yuyu_graphics::layout::taffy::prelude::NodeId;
-use yuyu_graphics::{Color, Face, Layout, Scene, TextCache, TextLayout, TextStyle};
+use yuyuframe_gui::layout::taffy::prelude::NodeId;
+use yuyuframe_gui::{Color, Face, Layout, Scene, TextCache, TextLayout, TextStyle};
 
 pub const VIOLET: Color = Color::argb(0xFF8B5CF6);
 pub const PANEL: Color = Color::argb(0xF0181622);

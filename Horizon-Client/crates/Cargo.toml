@@ -5,12 +5,11 @@ resolver = "3"
 members = [
     "yuyu-hook-points",
     "yuyu-client",
-    "yuyu-graphics",
-    # Les composants de l'interface (thème, entrées, boutons, champs…) sur la bibliothèque.
-    "yuyu-ui",
+    # La bibliothèque d'interface (moteur de dessin + composants), faite pour être publiée.
+    "yuyuframe-gui",
     # L'écran de tests de la bibliothèque, partagé par le client et l'aperçu.
     "yuyu-graphics-demo",
-    # L'aperçu hors jeu de la bibliothèque graphique (wgpu + winit) : une porte comme une autre.
+    # L'aperçu hors jeu de la bibliothèque (wgpu + winit) : une porte comme une autre.
     "yuyu-graphics-preview",
     "yuyu-platform",
 ]
@@ -19,8 +18,7 @@ members = [
 default-members = [
     "yuyu-hook-points",
     "yuyu-client",
-    "yuyu-graphics",
-    "yuyu-ui",
+    "yuyuframe-gui",
     "yuyu-graphics-demo",
     "yuyu-platform",
 ]

@@ -1,0 +1,81 @@
+//! Les composants de l'interface, portés du client Java (`ingameui/component/`). Chacun est une
+//! fonction qui **dessine et réagit dans la même image** : elle pose sa zone de clic
+//! ([`Ui::interact`](crate::ui::Ui::interact)), lit ce qui lui arrive, se dessine, et rend ce qui a
+//! changé. L'état qui doit durer (animations, texte d'un champ, liste ouverte) est gardé par le
+//! contexte sous l'identifiant du composant ; l'écran ne garde que ses valeurs (un `bool`, un
+//! nombre, un texte).
+//!
+//! Rangés par rôle, dans cinq dossiers ; chaque module est aussi accessible directement
+//! (`widgets::button`), et les fonctions principales aussi (`widgets::button(…)`) :
+//!
+//! | Rôle | Composant | Java | Module |
+//! |---|---|---|---|
+//! | [`base`] | Surface de verre, voile de survol, contour de focus | `UiSurface` | [`surface`] |
+//! | | Texte coupé, centré, libellé | `UiText`, `UiLabel` | [`label`] |
+//! | | Icônes en traits | `UiIcon` | [`icons`] |
+//! | [`controls`] | Bouton (principal, secondaire, danger) | `UiButton` | [`button`](mod@button) |
+//! | | Bouton à icône, croix de fermeture | `UiIconButton`, `UiCloseButton` | [`icon_button`](mod@icon_button) |
+//! | | Interrupteur | `UiToggle` | [`toggle`](mod@toggle) |
+//! | | Case à cocher | — | [`checkbox`](mod@checkbox) |
+//! | | Curseur | `UiSlider` | [`slider`](mod@slider) |
+//! | | Champ de texte | `UiTextField` | [`text_field`](mod@text_field) |
+//! | | Liste déroulante | `UiDropdown` | [`dropdown`](mod@dropdown) |
+//! | | Choix d'un raccourci | `UiKeybindButton` | [`keybind`](mod@keybind) |
+//! | | Choix d'une couleur | `UiColorPicker` | [`color_picker`](mod@color_picker) |
+//! | [`layout`] | Panneau titré, séparateur | `UiPanel`, `DividerWidget` | [`panel`](mod@panel) |
+//! | | Barre de titre d'un écran | `UiScreenHeader` | [`header`](mod@header) |
+//! | | Onglets (barre, colonne) | `UiTabItem` | [`tabs`](mod@tabs) |
+//! | | Zone qui défile | `UiScrollContainer` | [`scroll_area`] |
+//! | [`overlays`] | Fenêtre de dialogue | `UiModalForm` | [`dialog`] |
+//! | [`feedback`] | Barre et anneau de progression, attente | — | [`progress`] |
+//! | | Pastille, point de statut | — | [`badge`](mod@badge) |
+//!
+//! La bulle d'aide est au thème ([`crate::ui::theme::tooltip`]) : le contexte la dessine.
+//!
+//! Toutes les tailles sont celles du client Java, converties par [`crate::ui::Theme::px`]. Pour tout
+//! avoir sous la main : `use yuyuframe_gui::prelude::*;`.
+
+pub mod base;
+pub mod controls;
+pub mod feedback;
+pub mod layout;
+pub mod overlays;
+
+// Les modules, à plat.
+pub use base::{icons, label, surface};
+pub use controls::{button, checkbox, color_picker, dropdown, icon_button, keybind, slider, text_field, toggle};
+pub use feedback::{badge, progress};
+pub use layout::{header, panel, scroll_area, tabs};
+pub use overlays::dialog;
+
+// Les fonctions principales, à plat (même nom que leur module : l'un est un module, l'autre une
+// fonction, Rust les distingue).
+pub use badge::{badge, status_dot};
+pub use button::{button, button_with, Variant};
+pub use checkbox::checkbox;
+pub use color_picker::color_picker;
+pub use dialog::Dialog;
+pub use dropdown::dropdown;
+pub use header::{header, HeaderResponse};
+pub use icon_button::{close_button, icon_button};
+pub use icons::Icon;
+pub use keybind::keybind;
+pub use label::Align;
+pub use panel::{divider, panel};
+pub use slider::slider;
+pub use surface::Surface;
+pub use tabs::{nav_item, tabs};
+pub use text_field::{text_field, FieldOptions};
+pub use toggle::{toggle, toggle_with};
+
+use crate::{Color, Rect};
+
+/// La couleur, son opacité multipliée par `a`.
+pub fn fade(c: Color, a: f32) -> Color {
+    c.with_alpha(c.a * a.clamp(0.0, 1.0))
+}
+
+/// Un rectangle agrandi de `by` de chaque côté (rétréci si négatif).
+pub fn grow(r: Rect, by: f32) -> Rect {
+    Rect::new(r.x - by, r.y - by, (r.w + 2.0 * by).max(0.0), (r.h + 2.0 * by).max(0.0))
+}

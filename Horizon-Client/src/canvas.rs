@@ -2,7 +2,7 @@
 //! le jeu sait dessiner, en pixels d'interface.
 
 use mod_api::DrawContext;
-use yuyu_graphics::engine::fallback::Canvas;
+use yuyuframe_gui::engine::fallback::Canvas;
 
 pub struct DrawCanvas<'a>(pub &'a mut dyn DrawContext);
 

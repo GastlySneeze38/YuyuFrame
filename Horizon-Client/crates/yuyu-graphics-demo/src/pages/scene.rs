@@ -4,9 +4,9 @@
 //! l'autre : il est gardé dans le cache des vues (`SceneCache`), sa mise en page n'est faite qu'une
 //! fois.
 
-use yuyu_graphics::layout::style::{column, grow, padding, row, sized, text as text_style};
-use yuyu_graphics::layout::taffy::prelude::{length, NodeId, Size, Style};
-use yuyu_graphics::{Color, Face, Fill, Layout, Quad, Rect, Scene, SceneCache, Shadow, TextCache, TextStyle};
+use yuyuframe_gui::layout::style::{column, grow, padding, row, sized, text as text_style};
+use yuyuframe_gui::layout::taffy::prelude::{length, NodeId, Size, Style};
+use yuyuframe_gui::{Color, Face, Fill, Layout, Quad, Rect, Scene, SceneCache, Shadow, TextCache, TextStyle};
 
 use crate::ui::{label, AMBER, CARD, GREEN, LINE, MUTED, RED, TEXT, VIOLET};
 

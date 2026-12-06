@@ -1,0 +1,63 @@
+[package]
+name = "yuyuframe-gui"
+version = "0.1.0"
+edition = "2024"
+# Faite pour être publiée (docs/client-horizon/bibliotheque-graphique.md § Publier) ; pas avant
+# qu'elle soit stable.
+publish = false
+license = "MIT OR Apache-2.0"
+description = "Bibliothèque d'interface de YuyuFrame : moteur de dessin (rectangles arrondis, ombres, dégradés, texte, images, verre dépoli) et composants (boutons, champs, listes, animations, thèmes)"
+
+[features]
+default = ["ui"]
+# Les composants de l'interface (`ui/`) : thème, entrées, ce qui est sous la souris, boutons,
+# champs, listes, animations. Sans dépendance de plus ; à éteindre pour ne garder que le moteur
+# de dessin (`default-features = false`).
+ui = []
+# Le moteur GPU avec un wgpu à elle : l'aperçu hors jeu et le moteur mobile (lié dans le fork, où
+# cargo unifie ce wgpu avec celui du moteur). Sur PC, rien à allumer : le launcher branche le wgpu
+# du jeu (`game-crates` ci-dessous) et pose `--cfg game_crate="wgpu"`.
+own-wgpu = ["dep:wgpu"]
+# Le réseau et les décodeurs d'images à elle (aperçu, mobile). Sur PC, ce sont ceux du jeu
+# (`game-crates`), qui les embarque déjà : rien de plus à compiler dans le mod.
+own-io = ["dep:ureq", "dep:png", "dep:zune-jpeg", "dep:image-webp"]
+
+[dependencies]
+# Même version que le jeu : sur mobile et dans l'aperçu, c'est elle qui dessine.
+wgpu = { version = "30.0.1", optional = true }
+# Les images distantes (HTTPS) et leurs formats : les versions du jeu (Cargo.lock d'Horizon f1bb66f).
+ureq = { version = "2.12", optional = true, default-features = false, features = ["tls"] }
+png = { version = "0.18", optional = true }
+zune-jpeg = { version = "0.4", optional = true }
+image-webp = { version = "0.2", optional = true }
+# Les icônes SVG : absent du jeu, compilé avec le mod. Sans texte ni images dans les SVG (nos
+# icônes n'en ont pas) : pas de polices du système, pas de décodeurs en double.
+resvg = { version = "0.50", default-features = false }
+# Le texte : mise en forme (retour à la ligne, polices de secours, bidirectionnel) et rendu des
+# lettres par swash. Sans les polices du système : seules les nôtres, embarquées (fonts/).
+cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash"] }
+# Le rendu des lettres, déjà compilé pour cosmic-text (mêmes fonctionnalités) : nommé ici pour
+# rendre les lettres manquantes d'une image sur plusieurs fils (`text/raster.rs`).
+swash = { version = "0.2.6", default-features = false, features = ["std", "render", "scale"] }
+# L'atlas des lettres (rangement par étagères, comme glyphon).
+etagere = "0.3"
+# Les instances (`f32`) vues comme des octets pour l'envoi, sans les convertir une à une ; déjà
+# compilé pour les dépendances du texte.
+bytemuck = "1"
+# La mise en page (flexbox, grille) : la version de content-core, dont le code de mise en page
+# rejoindra cette bibliothèque (feuille-de-route.md, phase 3).
+taffy = "0.14.0"
+
+# Les paquets que le launcher prend dans le jeu au lieu de les construire (route « registry »,
+# `registry.rs`) : la bibliothèque doit dessiner avec le `device` du jeu, donc avec SON wgpu. Absent
+# du jeu précompilé (route sans le jeu entier), rien n'est branché et le moteur GPU n'est pas
+# compilé : il reste le moteur de repli.
+[package.metadata.yuyuframe]
+game-crates = ["wgpu", "ureq", "png", "zune-jpeg", "image-webp"]
+
+[dev-dependencies]
+# Les vérifications sur une vraie carte graphique (`engine/gpu/checks.rs`, ignorées par défaut).
+pollster = "0.4"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(game_crate, values("wgpu", "ureq", "png", "zune_jpeg", "image_webp"))'] }

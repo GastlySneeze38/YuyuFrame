@@ -1,12 +1,12 @@
-//! L'identité visuelle de YuyuFrame : un thème de `yuyu-ui` comme un autre. La bibliothèque est
+//! L'identité visuelle de YuyuFrame : un thème de `yuyuframe-gui` comme un autre. La bibliothèque est
 //! neutre ; c'est ici, et seulement ici, que l'interface devient celle de YuyuFrame (couleurs et
 //! verre du client Java, `UiTheme`).
 //!
 //! Les mesures et le mouvement sont ceux du Java, qui sont aussi les défauts de la bibliothèque ;
 //! ce qui fait YuyuFrame, c'est l'accent violet et le verre (flou, liseré, halo, onde du clic).
 
-use yuyu_graphics::Color;
-use yuyu_ui::theme::{Effects, Palette, Theme};
+use yuyuframe_gui::Color;
+use yuyuframe_gui::ui::theme::{Effects, Palette, Theme};
 
 /// Le violet de YuyuFrame, en sombre.
 pub const ACCENT_DARK: Color = Color::rgba(104, 90, 214, 255);
@@ -45,7 +45,7 @@ pub fn choices() -> Vec<(&'static str, Theme)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use yuyu_ui::theme::Mode;
+    use yuyuframe_gui::ui::theme::Mode;
 
     #[test]
     fn le_theme_de_yuyuframe() {

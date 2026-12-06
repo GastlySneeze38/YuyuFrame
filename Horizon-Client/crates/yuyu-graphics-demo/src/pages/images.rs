@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use yuyu_graphics::{Color, DrawStats, Face, Fill, Image, ImageQuad, Quad, Rect, Remote, RemoteImages, Scene, TextCache, TextStyle};
+use yuyuframe_gui::{Color, DrawStats, Face, Fill, Image, ImageQuad, Quad, Rect, Remote, RemoteImages, Scene, TextCache, TextStyle};
 
 use crate::ui::{say, AMBER, CARD, CARD_HIGH, GREEN, LINE, MUTED, RED, TEXT, VIOLET};
 

@@ -4,17 +4,17 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 license = "MIT OR Apache-2.0"
-description = "L'aperçu hors jeu de yuyu-graphics : la page de démonstration dans une fenêtre, sans Horizon"
+description = "L'aperçu hors jeu de yuyuframe-gui : la page de démonstration dans une fenêtre, sans Horizon"
 
 [dependencies]
-yuyu-graphics = { path = "../yuyu-graphics", features = ["own-wgpu", "own-io"] }
+# Avec son wgpu et ses décodeurs ; les composants (`ui`, par défaut) donnent aussi la file
+# d'entrées, la même que dans le jeu.
+yuyuframe-gui = { path = "../yuyuframe-gui", features = ["own-wgpu", "own-io"] }
 yuyu-graphics-demo = { path = "../yuyu-graphics-demo" }
 # Les versions du jeu (Cargo.lock d'Horizon f037744) : l'aperçu dessine comme lui.
 wgpu = "30.0.1"
 winit = "0.30.13"
 pollster = "0.4"
-# Les entrées de la fenêtre, passées par la même file que celles du jeu.
-yuyu-ui = { path = "../yuyu-ui" }
 # Les thèmes de YuyuFrame (`yuyu_client::theme::choices`), pour voir l'écran comme dans le jeu.
 # Seul lien de l'aperçu avec le client : à retirer (ou passer en option) si l'aperçu est publié
 # avec la bibliothèque.

@@ -17,7 +17,7 @@
 
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
-use yuyu_graphics::{DrawStats, Scene};
+use yuyuframe_gui::{DrawStats, Scene};
 
 use crate::log;
 
@@ -49,7 +49,7 @@ struct State {
     last: Option<DrawStats>,
     /// Seulement avec une porte : sans elle, le moteur GPU n'est pas compilé.
     #[cfg(yuyu_gpu = "menu_blur")]
-    renderer: Option<yuyu_graphics::engine::gpu::GpuRenderer>,
+    renderer: Option<yuyuframe_gui::engine::gpu::GpuRenderer>,
 }
 
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| {
@@ -146,7 +146,7 @@ fn pipeline_cache_path() -> std::path::PathBuf {
 
 /// Dessine la scène en attente dans l'image que donne la porte. Appelé par la porte seulement.
 #[cfg(yuyu_gpu = "menu_blur")]
-pub fn draw(frame: yuyu_graphics::engine::gpu::GpuFrame<'_>) {
+pub fn draw(frame: yuyuframe_gui::engine::gpu::GpuFrame<'_>) {
     let mut state = state();
     if !state.pending {
         return;
@@ -156,9 +156,9 @@ pub fn draw(frame: yuyu_graphics::engine::gpu::GpuFrame<'_>) {
     let State { scene, renderer, .. } = &mut *state;
     let renderer = renderer.get_or_insert_with(|| {
         let cache = std::fs::read(pipeline_cache_path()).ok();
-        yuyu_graphics::engine::gpu::GpuRenderer::with_pipeline_cache(frame.device, cache.as_deref())
+        yuyuframe_gui::engine::gpu::GpuRenderer::with_pipeline_cache(frame.device, cache.as_deref())
     });
-    let timestamps = frame.device.features().contains(yuyu_graphics::engine::gpu::wgpu::Features::TIMESTAMP_QUERY);
+    let timestamps = frame.device.features().contains(yuyuframe_gui::engine::gpu::wgpu::Features::TIMESTAMP_QUERY);
     let stats = renderer.draw(frame, scene);
     if first {
         // Tous les pipelines viennent d'être préparés : le cache de la carte (Vulkan seulement)

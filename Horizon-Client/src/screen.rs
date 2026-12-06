@@ -5,9 +5,9 @@
 //!
 //! C'est un écran de mod d'Horizon (`mod_screen_open`) : le jeu libère la souris et lui donne les
 //! entrées. **Les entrées** : les accroches de l'écran (souris, molette, touches, texte tapé)
-//! poussent chaque événement dans une file (`yuyu_ui::InputQueue`) ; au dessin, la file devient
+//! poussent chaque événement dans une file (`yuyuframe_gui::ui::InputQueue`) ; au dessin, la file devient
 //! l'entrée de l'image, avec la position du pointeur que le jeu donne à l'écran. Ce qui est sous
-//! la souris se lit dans les zones de clic de la scène (`yuyu_ui::Ui`).
+//! la souris se lit dans les zones de clic de la scène (`yuyuframe_gui::ui::Ui`).
 //!
 //! Chaque accroche dit si elle **prend** l'événement (le jeu ne le voit pas) : la souris et la
 //! molette toujours ; une touche si l'écran s'en sert (un champ qui a le focus, un raccourci à
@@ -22,11 +22,11 @@ use std::sync::{LazyLock, Mutex, MutexGuard, OnceLock};
 use std::time::Instant;
 
 use mod_api::{ClientHost, DrawContext};
-use yuyu_graphics::engine::fallback;
-use yuyu_graphics::{Color, Fill, Quad, Rect, Scene};
+use yuyuframe_gui::engine::fallback;
+use yuyuframe_gui::{Color, Fill, Quad, Rect, Scene};
 use yuyu_graphics_demo::{Demo, FrameInfo};
-use yuyu_ui::input::key_from_name;
-use yuyu_ui::{Button, Event, InputQueue};
+use yuyuframe_gui::ui::input::key_from_name;
+use yuyuframe_gui::ui::{Button, Event, InputQueue};
 
 use crate::canvas::DrawCanvas;
 use crate::gpu;

@@ -1,8 +1,8 @@
 //! La page du texte : tailles, graisses, langues, retour à la ligne, alignements, défilement.
 
-use yuyu_graphics::layout::style::{column, grow, row, text as text_style};
-use yuyu_graphics::layout::taffy::prelude::{auto, length, AlignItems, NodeId, Size, Style};
-use yuyu_graphics::{Color, Face, Fill, Layout, Quad, Rect, Scene, TextAlign, TextCache, TextStyle};
+use yuyuframe_gui::layout::style::{column, grow, row, text as text_style};
+use yuyuframe_gui::layout::taffy::prelude::{auto, length, AlignItems, NodeId, Size, Style};
+use yuyuframe_gui::{Color, Face, Fill, Layout, Quad, Rect, Scene, TextAlign, TextCache, TextStyle};
 
 use crate::ui::{CARD, LINE, MUTED, TEXT, VIOLET};
 

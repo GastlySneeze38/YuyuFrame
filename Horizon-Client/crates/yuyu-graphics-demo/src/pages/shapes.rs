@@ -5,7 +5,7 @@
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use yuyu_graphics::{Color, Decoration, Face, Fill, LayerStyle, Quad, Rect, Scene, Shadow, Span, TextCache, TextStyle};
+use yuyuframe_gui::{Color, Decoration, Face, Fill, LayerStyle, Quad, Rect, Scene, Shadow, Span, TextCache, TextStyle};
 
 use crate::ui::{say, CARD, CARD_HIGH, GREEN, MUTED, TEXT, VIOLET};
 
@@ -75,7 +75,7 @@ pub fn draw(scene: &mut Scene, area: Rect, time: f32, texts: &mut TextCache) {
     let shadowed = texts.get("Ombre", &TextStyle::new(10.0, Face::Strong), None);
     scene.push_text_shadowed([x0 + 300.0, y - 1.0], &shadowed, TEXT, Color::argb(0xC0000000), [1.0, 1.0]);
     let wide = TextStyle::new(12.0, Face::Display);
-    let fitted = yuyu_graphics::text::fit("CLASSEMENT DE LA SAISON", &wide, 120.0, 5.0);
+    let fitted = yuyuframe_gui::text::fit("CLASSEMENT DE LA SAISON", &wide, 120.0, 5.0);
     let title = texts.get("CLASSEMENT DE LA SAISON", &fitted, None);
     scene.push_text([x0 + 345.0, y], &title, TEXT);
     y += 22.0;

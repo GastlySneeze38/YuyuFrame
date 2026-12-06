@@ -1,4 +1,4 @@
-//! L'aperçu hors jeu de `yuyu-graphics` : une fenêtre qui dessine la page de démonstration avec le
+//! L'aperçu hors jeu de `yuyuframe-gui` : une fenêtre qui dessine la page de démonstration avec le
 //! même moteur GPU que dans le jeu, sans lancer Horizon.
 //!
 //! C'est une **porte** comme une autre (bibliotheque-graphique.md § Les couches) : elle remplit un
@@ -20,11 +20,11 @@ use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta, Window
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::{Key, KeyLocation, ModifiersState, NamedKey};
 use winit::window::{Window, WindowId};
-use yuyu_graphics::engine::fallback::{self, Canvas};
-use yuyu_graphics::engine::gpu::{wgpu, DrawStats, GpuFrame, GpuRenderer};
+use yuyuframe_gui::engine::fallback::{self, Canvas};
+use yuyuframe_gui::engine::gpu::{wgpu, DrawStats, GpuFrame, GpuRenderer};
 use yuyu_graphics_demo::{Demo, FrameInfo, Page};
-use yuyu_graphics::{Color, DoorCaps, Face, Fill, Layer, Quad, Rect, Scene, TextCache, TextStyle};
-use yuyu_ui::{Button, Event, Input, InputQueue};
+use yuyuframe_gui::{Color, DoorCaps, Face, Fill, Layer, Quad, Rect, Scene, TextCache, TextStyle};
+use yuyuframe_gui::ui::{Button, Event, Input, InputQueue};
 
 fn main() {
     // `--png <fichier> [repli] [avance] [quads|formes|scene|texte|images|verre|echelle|composants] [souris X Y] [theme N]` :

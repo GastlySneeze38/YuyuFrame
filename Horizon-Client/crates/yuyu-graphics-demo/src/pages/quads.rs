@@ -1,6 +1,6 @@
 //! La page des quads : rayons, dégradés, ombres, extrêmes.
 
-use yuyu_graphics::{Color, Fill, Quad, Rect, Scene, Shadow};
+use yuyuframe_gui::{Color, Fill, Quad, Rect, Scene, Shadow};
 
 use crate::ui::{CARD_HIGH, TEXT, VIOLET};
 

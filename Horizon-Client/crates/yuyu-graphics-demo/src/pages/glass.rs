@@ -1,6 +1,6 @@
 //! La page du verre : trois cartes en verre dépoli et une pilule qui glisse.
 
-use yuyu_graphics::{Color, DrawStats, Face, Fill, Glass, Quad, Rect, Scene, Shadow, TextCache, TextStyle};
+use yuyuframe_gui::{Color, DrawStats, Face, Fill, Glass, Quad, Rect, Scene, Shadow, TextCache, TextStyle};
 
 use crate::ui::{label, say, MUTED, VIOLET};
 

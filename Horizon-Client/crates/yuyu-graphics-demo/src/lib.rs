@@ -1,7 +1,7 @@
 //! L'écran de tests de la bibliothèque (feuille-de-route.md § 2.3) : le même dans le jeu et dans
 //! l'aperçu hors jeu, pour comparer les moteurs (GPU, repli) et les portes.
 //!
-//! Huit pages, mises en page par Taffy (`yuyu_graphics::layout`), texte compris, une par fichier
+//! Huit pages, mises en page par Taffy (`yuyuframe_gui::layout`), texte compris, une par fichier
 //! dans `pages/`, choisies **en cliquant sur leur onglet** (ou Tab jusqu'à la barre, puis ←/→) :
 //!
 //! - **Quads** : rayons différents par coin, contours, ombres, dégradés de 2 à 8 arrêts, radial,
@@ -17,11 +17,11 @@
 //! - **Verre** : le panneau lui-même et des cartes en verre dépoli, une pilule qui glisse ;
 //! - **Échelle** : règle, traits d'un demi, d'un et de deux pixels, damier au pixel de la cible,
 //!   découpe arrondie, et l'échelle lue ;
-//! - **Composants** : ceux de `yuyu-ui` (boutons, interrupteur, curseur, champ, liste déroulante,
+//! - **Composants** : ceux de `yuyuframe_gui::ui` (boutons, interrupteur, curseur, champ, liste déroulante,
 //!   raccourci, couleur, fenêtre, liste qui défile…), branchés sur de vraies valeurs.
 //!
-//! L'hôte donne à chaque image ses entrées (`yuyu_ui::Input`, faites par une
-//! `yuyu_ui::InputQueue`) : survol, clics, molette, touches. En pied, le compteur : ce que l'image
+//! L'hôte donne à chaque image ses entrées (`yuyuframe_gui::ui::Input`, faites par une
+//! `yuyuframe_gui::ui::InputQueue`) : survol, clics, molette, touches. En pied, le compteur : ce que l'image
 //! précédente a coûté (quads, lettres, images, verre, appels de dessin, passes de flou, temps
 //! processeur et carte graphique). Les couleurs et les petites aides de dessin communes aux pages
 //! sont dans `ui.rs`.
@@ -31,11 +31,11 @@ mod ui;
 
 use std::collections::HashMap;
 
-use yuyu_graphics::layout::style::{column, grow, padding, row, text as text_style};
-use yuyu_graphics::layout::taffy::prelude::{length, AlignItems, JustifyContent, Size, Style};
-use yuyu_graphics::{Color, DrawStats, Face, Fill, Glass, Image, Layout, Quad, Rect, RemoteImages, Scene, SceneCache, Shadow, TextCache, TextStyle};
-use yuyu_ui::widgets::tabs;
-use yuyu_ui::{id, Input, Theme, Ui, UiState};
+use yuyuframe_gui::layout::style::{column, grow, padding, row, text as text_style};
+use yuyuframe_gui::layout::taffy::prelude::{length, AlignItems, JustifyContent, Size, Style};
+use yuyuframe_gui::{Color, DrawStats, Face, Fill, Glass, Image, Layout, Quad, Rect, RemoteImages, Scene, SceneCache, Shadow, TextCache, TextStyle};
+use yuyuframe_gui::ui::widgets::tabs;
+use yuyuframe_gui::ui::{id, Input, Theme, Ui, UiState};
 
 use ui::{push_text, LINE, MUTED, PANEL, TEXT};
 
@@ -198,8 +198,8 @@ impl Demo {
         let ph = (h - 24.0).clamp(10.0, 360.0);
         let footer = format!("Moteur : {} · porte : {}", info.engine, info.door);
         let titles: Vec<&str> = Page::ALL.iter().map(|p| p.title()).collect();
-        let tab_style = theme.text(yuyu_ui::theme::Text::Button, Face::Strong);
-        let tab_w: f32 = tabs::widths(&mut ui, &titles, tab_style).iter().sum::<f32>() + theme.space(yuyu_ui::theme::space::S3) * (titles.len() - 1) as f32;
+        let tab_style = theme.text(yuyuframe_gui::ui::theme::Text::Button, Face::Strong);
+        let tab_w: f32 = tabs::widths(&mut ui, &titles, tab_style).iter().sum::<f32>() + theme.space(yuyuframe_gui::ui::theme::space::S3) * (titles.len() - 1) as f32;
         let tab_h = theme.px(24.0);
 
         // Le cadre : en-tête (titre, onglets), contenu, pied (moteur, compteur).
@@ -291,8 +291,8 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
-    use yuyu_graphics::scene::Primitive;
-    use yuyu_ui::{Button, Event, InputQueue};
+    use yuyuframe_gui::scene::Primitive;
+    use yuyuframe_gui::ui::{Button, Event, InputQueue};
 
     fn info() -> FrameInfo<'static> {
         FrameInfo { engine: "essai", door: "aucune", stats: Some(DrawStats { scale: 2.0, target: [1280, 720], ..DrawStats::default() }), gui_scale: 2.0 }
@@ -347,7 +347,7 @@ mod tests {
         assert!(count(&mut demo, Page::Scale, |i| matches!(i, Primitive::ClipPush(c) if c.is_rounded())) >= 1, "découpe arrondie");
         // Les surfaces suivent le thème : du verre avec un thème à verre, des aplats avec le thème
         // neutre (seul reste le panneau de verre de l'écran de tests lui-même).
-        demo.set_themes(vec![("verre", Theme::default().effects(yuyu_ui::theme::Effects::GLASS))]);
+        demo.set_themes(vec![("verre", Theme::default().effects(yuyuframe_gui::ui::theme::Effects::GLASS))]);
         assert!(count(&mut demo, Page::Components, |i| matches!(i, Primitive::Glass(_))) >= 8, "surfaces des composants en verre");
         demo.set_themes(Vec::new());
         assert_eq!(count(&mut demo, Page::Components, |i| matches!(i, Primitive::Glass(_))), 1, "le thème neutre n'a que des aplats");
@@ -361,7 +361,7 @@ mod tests {
         let size = [640.0, 360.0];
         let scene = frame(&mut demo, &mut q, size);
         // La zone de l'onglet « Texte » (le 4e) : posée par la barre.
-        let tab = scene.hits().iter().find(|h| h.id == yuyu_ui::id_with(TABS, 4)).expect("onglet Texte").rect;
+        let tab = scene.hits().iter().find(|h| h.id == yuyuframe_gui::ui::id_with(TABS, 4)).expect("onglet Texte").rect;
         let at = [tab.x + tab.w / 2.0, tab.y + tab.h / 2.0];
         q.push(Event::Pointer(at));
         frame(&mut demo, &mut q, size);
@@ -392,36 +392,36 @@ mod tests {
         demo.set_page(Page::Components);
         let mut q = InputQueue::default();
         // La liste déroulante : ouverte, puis « Deutsch » choisi.
-        let langue = yuyu_ui::id("composants.langue");
+        let langue = yuyuframe_gui::ui::id("composants.langue");
         click(&mut demo, &mut q, langue);
         assert!(demo.wants_escape(), "une liste ouverte prend Échap");
         for _ in 0..20 {
             frame(&mut demo, &mut q, [640.0, 360.0]);
         }
-        click(&mut demo, &mut q, yuyu_ui::id_with(langue, 103));
+        click(&mut demo, &mut q, yuyuframe_gui::ui::id_with(langue, 103));
         for _ in 0..30 {
             frame(&mut demo, &mut q, [640.0, 360.0]);
         }
         assert_eq!(demo.controls.language, 3);
         assert!(!demo.wants_escape(), "la liste s'est refermée");
         // La fenêtre : ouverte, le clic à côté ne la ferme pas, « Supprimer » la ferme.
-        click(&mut demo, &mut q, yuyu_ui::id("composants.ouvrir"));
+        click(&mut demo, &mut q, yuyuframe_gui::ui::id("composants.ouvrir"));
         for _ in 0..20 {
             frame(&mut demo, &mut q, [640.0, 360.0]);
         }
         assert!(demo.wants_escape());
-        let dialog = yuyu_ui::id("composants.fenêtre");
-        click(&mut demo, &mut q, yuyu_ui::id_with(dialog, 11));
+        let dialog = yuyuframe_gui::ui::id("composants.fenêtre");
+        click(&mut demo, &mut q, yuyuframe_gui::ui::id_with(dialog, 11));
         for _ in 0..30 {
             frame(&mut demo, &mut q, [640.0, 360.0]);
         }
         assert_eq!(demo.controls.last, "Fenêtre : « Supprimer »");
         // L'interrupteur.
         let hud = demo.controls.hud;
-        click(&mut demo, &mut q, yuyu_ui::id("composants.hud"));
+        click(&mut demo, &mut q, yuyuframe_gui::ui::id("composants.hud"));
         assert_eq!(demo.controls.hud, !hud);
         // Le champ : un clic, du texte, Entrée.
-        click(&mut demo, &mut q, yuyu_ui::id("composants.pseudo"));
+        click(&mut demo, &mut q, yuyuframe_gui::ui::id("composants.pseudo"));
         q.push(Event::Text("Yuyu".into()));
         q.push(Event::Key("key.keyboard.enter".into()));
         frame(&mut demo, &mut q, [640.0, 360.0]);

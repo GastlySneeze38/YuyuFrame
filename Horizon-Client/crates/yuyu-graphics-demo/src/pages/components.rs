@@ -1,9 +1,8 @@
-//! La page des composants (`yuyu-ui`) : chacun, branché sur de vraies valeurs, qu'on survole,
-//! clique, tire, tape. Les tailles sont celles du thème. Le thème lui-même se choisit en bas à
-//! droite, parmi ceux que l'hôte a donnés à l'écran ([`crate::Demo::set_themes`]).
+//! La page des composants (`yuyuframe_gui::ui`) : chacun, branché sur de vraies valeurs, qu'on
+//! survole, clique, tire, tape. Les tailles sont celles du thème. Le thème lui-même se choisit en
+//! bas à droite, parmi ceux que l'hôte a donnés à l'écran ([`crate::Demo::set_themes`]).
 
-use yuyu_graphics::{Color, Face, Rect};
-use yuyu_ui::prelude::*;
+use yuyuframe_gui::prelude::*;
 
 /// Les valeurs que les composants de la page modifient.
 pub struct Controls {

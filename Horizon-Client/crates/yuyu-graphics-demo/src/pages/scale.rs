@@ -1,6 +1,6 @@
 //! La page de l'échelle : ce qui révèle un décalage d'un demi-pixel ou une échelle mal lue.
 
-use yuyu_graphics::{Color, DrawStats, Face, Fill, Quad, Rect, Scene, TextCache};
+use yuyuframe_gui::{Color, DrawStats, Face, Fill, Quad, Rect, Scene, TextCache};
 
 use crate::ui::{say, trim, AMBER, MUTED, TEXT, VIOLET};
 

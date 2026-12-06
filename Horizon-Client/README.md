@@ -33,11 +33,10 @@ Horizon-Client/
     ├── yuyu-hook-points/ les points d'accroche : ce qu'on veut faire dans le jeu, pas comment
     │                     Horizon le nomme
     ├── yuyu-client/      le client lui-même : les modules, les écrans, les réglages
-    ├── yuyu-ui/          le socle de l'interface (theme/, context/ : survol et clics, entrées,
-    │                     modales) et ses composants (widgets/ par rôle : base, controls, layout,
-    │                     overlays, feedback), réexporté par yuyu-client ; `yuyu_ui::prelude`
-    ├── yuyu-graphics/    la bibliothèque graphique, qui dessine toute l'interface (faite pour
-    │                     être publiée ; son arborescence : docs/client-horizon/bibliotheque-graphique.md)
+    ├── yuyuframe-gui/    la bibliothèque d'interface, faite pour être publiée : le moteur de dessin
+    │                     et, dans src/ui/ (fonctionnalité `ui`), les composants (thème, survol et
+    │                     clics, entrées, modales, widgets/ par rôle), réexportés par yuyu-client ;
+    │                     `yuyuframe_gui::prelude` ; son arborescence : docs/client-horizon/bibliotheque-graphique.md
     ├── yuyu-graphics-demo/ l'écran de tests de la bibliothèque, partagé par le client et l'aperçu
     ├── yuyu-graphics-preview/ l'aperçu hors jeu de la bibliothèque (winit)
     └── yuyu-platform/    ce qui dépend du système : journal, réglages (.properties), canal
@@ -119,9 +118,9 @@ puis P dans l'écran.
 
 À trancher au début des phases concernées :
 
-1. **Le wgpu du jeu dans `yuyu-graphics`** (phase 2). La bibliothèque doit utiliser exactement le wgpu
+1. **Le wgpu du jeu dans `yuyuframe-gui`** (phase 2). La bibliothèque doit utiliser exactement le wgpu
    du jeu (`mod_render::wgpu`), sinon elle ne peut pas se servir de son `device`. Déclarer
-   `wgpu` dans `yuyu-graphics` ne marche pas : la route « registry » compilerait sa propre copie,
+   `wgpu` dans `yuyuframe-gui` ne marche pas : la route « registry » compilerait sa propre copie,
    un autre type que celui du jeu. Le wgpu du jeu passera donc par la crate du mod.
 2. **Le partage du code de `content-core`** (phase 3) : les dépendances d'un mod natif ne doivent pas
    sortir de son dossier. Les crates partagées avec la DLL de l'agent Java devront être jointes au
