@@ -1,5 +1,5 @@
 [package]
-name = "yuyu-graphics-preview"
+name = "yuyuframe-gui-preview"
 version = "0.1.0"
 edition = "2024"
 publish = false
@@ -10,7 +10,7 @@ description = "L'aperçu hors jeu de yuyuframe-gui : la page de démonstration d
 # Avec son wgpu et ses décodeurs ; les composants (`ui`, par défaut) donnent aussi la file
 # d'entrées, la même que dans le jeu.
 yuyuframe-gui = { path = "../yuyuframe-gui", features = ["own-wgpu", "own-io"] }
-yuyu-graphics-demo = { path = "../yuyu-graphics-demo" }
+yuyuframe-gui-demo = { path = "../yuyuframe-gui-demo" }
 # Les versions du jeu (Cargo.lock d'Horizon f037744) : l'aperçu dessine comme lui.
 wgpu = "30.0.1"
 winit = "0.30.13"

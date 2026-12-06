@@ -29,7 +29,7 @@
 //! la fonctionnalité `own-wgpu` en prend un sur crates.io, de la même version.
 //!
 //! La démonstration (les pages de la touche du client et de l'aperçu) vit à part, dans la crate
-//! `yuyu-graphics-demo`. Le moteur ne se sert jamais de [`ui`] (un test le vérifie).
+//! `yuyuframe-gui-demo`. Le moteur ne se sert jamais de [`ui`] (un test le vérifie).
 
 pub mod engine;
 pub mod geometry;

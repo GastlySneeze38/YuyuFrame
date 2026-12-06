@@ -3309,25 +3309,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "yuyu-graphics-demo"
-version = "0.1.0"
-dependencies = [
- "yuyuframe-gui",
-]
-
-[[package]]
-name = "yuyu-graphics-preview"
-version = "0.1.0"
-dependencies = [
- "pollster",
- "wgpu",
- "winit",
- "yuyu-client",
- "yuyu-graphics-demo",
- "yuyuframe-gui",
-]
-
-[[package]]
 name = "yuyu-hook-points"
 version = "0.1.0"
 
@@ -3351,6 +3332,25 @@ dependencies = [
  "ureq",
  "wgpu",
  "zune-jpeg",
+]
+
+[[package]]
+name = "yuyuframe-gui-demo"
+version = "0.1.0"
+dependencies = [
+ "yuyuframe-gui",
+]
+
+[[package]]
+name = "yuyuframe-gui-preview"
+version = "0.1.0"
+dependencies = [
+ "pollster",
+ "wgpu",
+ "winit",
+ "yuyu-client",
+ "yuyuframe-gui",
+ "yuyuframe-gui-demo",
 ]
 
 [[package]]

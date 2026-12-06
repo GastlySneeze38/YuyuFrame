@@ -24,7 +24,7 @@ use std::time::Instant;
 use mod_api::{ClientHost, DrawContext};
 use yuyuframe_gui::engine::fallback;
 use yuyuframe_gui::{Color, Fill, Quad, Rect, Scene};
-use yuyu_graphics_demo::{Demo, FrameInfo};
+use yuyuframe_gui_demo::{Demo, FrameInfo};
 use yuyuframe_gui::ui::input::key_from_name;
 use yuyuframe_gui::ui::{Button, Event, InputQueue};
 

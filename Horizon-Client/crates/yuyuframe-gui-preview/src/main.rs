@@ -5,7 +5,7 @@
 //! `GpuFrame` avec le GPU de sa fenêtre. Comme dans le jeu, la passe dessine dans une vue non sRGB
 //! de l'image, par-dessus ce qui est déjà dessiné (ici un faux monde : des bandes de couleur).
 //!
-//! `cargo run --release --manifest-path crates/Cargo.toml -p yuyu-graphics-preview`
+//! `cargo run --release --manifest-path crates/Cargo.toml -p yuyuframe-gui-preview`
 //! La souris, la molette et le clavier passent à l'écran comme dans le jeu (même file d'entrées,
 //! mêmes noms de touches). Touches de l'aperçu : F1 à F4 = échelle de l'interface, F5 = moteur de
 //! repli (formes unies et police à taille fixe, comme sans porte), Échap = fermer (quand l'écran
@@ -22,7 +22,7 @@ use winit::keyboard::{Key, KeyLocation, ModifiersState, NamedKey};
 use winit::window::{Window, WindowId};
 use yuyuframe_gui::engine::fallback::{self, Canvas};
 use yuyuframe_gui::engine::gpu::{wgpu, DrawStats, GpuFrame, GpuRenderer};
-use yuyu_graphics_demo::{Demo, FrameInfo, Page};
+use yuyuframe_gui_demo::{Demo, FrameInfo, Page};
 use yuyuframe_gui::{Color, DoorCaps, Face, Fill, Layer, Quad, Rect, Scene, TextCache, TextStyle};
 use yuyuframe_gui::ui::{Button, Event, Input, InputQueue};
 
@@ -103,7 +103,7 @@ fn compose(demo: &mut Demo, gui: [f32; 2], gui_scale: f32, time: f32, use_fallba
 /// Le cache de pipelines de la carte (Vulkan seulement), gardé d'un lancement à l'autre dans le
 /// dossier temporaire : comme le client le garde dans le dossier de l'instance.
 fn pipeline_cache_path() -> std::path::PathBuf {
-    std::env::temp_dir().join("yuyu-graphics-preview.pipelines")
+    std::env::temp_dir().join("yuyuframe-gui-preview.pipelines")
 }
 
 fn load_pipeline_cache() -> Option<Vec<u8>> {
@@ -464,7 +464,7 @@ impl ApplicationHandler for App {
         if self.gpu.is_some() {
             return;
         }
-        let attributes = Window::default_attributes().with_title("yuyu-graphics — aperçu").with_inner_size(LogicalSize::new(1280.0, 720.0));
+        let attributes = Window::default_attributes().with_title("yuyuframe-gui — aperçu").with_inner_size(LogicalSize::new(1280.0, 720.0));
         let window = Arc::new(event_loop.create_window(attributes).expect("fenêtre"));
         self.gpu = Some(pollster::block_on(Gpu::new(window)));
     }
@@ -548,7 +548,7 @@ impl ApplicationHandler for App {
                 if self.last_title.elapsed().as_secs_f32() >= 1.0 {
                     let fps = self.frames as f32 / self.last_title.elapsed().as_secs_f32();
                     let engine = if self.fallback { "repli" } else { "GPU" };
-                    gpu.window.set_title(&format!("yuyu-graphics — aperçu ({engine}, échelle {}, {fps:.0} i/s)", self.gui_scale));
+                    gpu.window.set_title(&format!("yuyuframe-gui — aperçu ({engine}, échelle {}, {fps:.0} i/s)", self.gui_scale));
                     self.frames = 0;
                     self.last_title = Instant::now();
                 }

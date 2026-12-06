@@ -333,7 +333,7 @@ pub(super) fn compile(
             }
         }
         // Même sans bibliothèque du jeu à elle, une crate locale reçoit ses dossiers : elle peut
-        // dépendre d'une autre crate du mod qui en a pris (le client : `yuyu-graphics-demo` →
+        // dépendre d'une autre crate du mod qui en a pris (le client : `yuyuframe-gui-demo` →
         // `yuyuframe-gui` → le wgpu du jeu), et rustc doit les trouver pour lire celle-ci.
         let mut args = Vec::new();
         for folder in &ctx.search {

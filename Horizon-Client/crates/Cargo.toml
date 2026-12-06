@@ -8,17 +8,17 @@ members = [
     # La bibliothèque d'interface (moteur de dessin + composants), faite pour être publiée.
     "yuyuframe-gui",
     # L'écran de tests de la bibliothèque, partagé par le client et l'aperçu.
-    "yuyu-graphics-demo",
+    "yuyuframe-gui-demo",
     # L'aperçu hors jeu de la bibliothèque (wgpu + winit) : une porte comme une autre.
-    "yuyu-graphics-preview",
+    "yuyuframe-gui-preview",
     "yuyu-platform",
 ]
 # Ce que `cargo test` vérifie par défaut : les crates pures, sans compiler wgpu ni winit. L'aperçu
-# se lance à part (`-p yuyu-graphics-preview`).
+# se lance à part (`-p yuyuframe-gui-preview`).
 default-members = [
     "yuyu-hook-points",
     "yuyu-client",
     "yuyuframe-gui",
-    "yuyu-graphics-demo",
+    "yuyuframe-gui-demo",
     "yuyu-platform",
 ]

@@ -16,7 +16,7 @@ horizon-mod-api = { path = ".horizon/sdk/api/crates/horizon-mod-api" }
 yuyu-hook-points = { path = "crates/yuyu-hook-points" }
 yuyu-client = { path = "crates/yuyu-client" }
 yuyuframe-gui = { path = "crates/yuyuframe-gui" }
-yuyu-graphics-demo = { path = "crates/yuyu-graphics-demo" }
+yuyuframe-gui-demo = { path = "crates/yuyuframe-gui-demo" }
 yuyu-platform = { path = "crates/yuyu-platform" }
 
 # Les brackets retenus arrivent du launcher en `--cfg yuyu_<point>="<bracket>"`.
