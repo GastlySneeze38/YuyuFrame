@@ -1,5 +1,5 @@
 //! L'écran du client, ouvert par sa touche. Pour l'instant l'écran de tests de la bibliothèque
-//! graphique (feuille de route, phase 2.3 : huit pages dont les composants, et le compteur de
+//! graphique (feuille de route, phase 2.3 : neuf pages dont les composants, et le compteur de
 //! l'image précédente en pied) : le même que dans l'aperçu hors jeu, dessiné par le GPU quand la
 //! porte est ouverte, sinon par le moteur de repli.
 //!

@@ -1,5 +1,5 @@
 //! Une image dans un cadre (`UiAsyncFade` + `UiRemoteImage` du client Java) : déjà là ou à
-//! télécharger. Tant qu'elle se charge, sa place d'attente ([`crate::ui::widgets::skeleton`]) ; prête,
+//! télécharger. Tant qu'elle se charge, sa place d'attente ([`crate::ui::widgets::skeleton()`]) ; prête,
 //! elle arrive en fondu ; en échec, une place vide. Elle tient dans son cadre entière
 //! ([`Fit::Contain`]), le remplit en étant recadrée ([`Fit::Cover`]) ou s'y étire.
 

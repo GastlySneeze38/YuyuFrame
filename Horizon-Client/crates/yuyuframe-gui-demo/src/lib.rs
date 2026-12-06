@@ -1,7 +1,7 @@
 //! L'écran de tests de la bibliothèque (feuille-de-route.md § 2.3) : le même dans le jeu et dans
 //! l'aperçu hors jeu, pour comparer les moteurs (GPU, repli) et les portes.
 //!
-//! Huit pages, mises en page par Taffy (`yuyuframe_gui::layout`), texte compris, une par fichier
+//! Neuf pages, mises en page par Taffy (`yuyuframe_gui::layout`), texte compris, une par fichier
 //! dans `pages/`, choisies **en cliquant sur leur onglet** (ou Tab jusqu'à la barre, puis ←/→) :
 //!
 //! - **Quads** : rayons différents par coin, contours, ombres, dégradés de 2 à 8 arrêts, radial,
@@ -18,7 +18,10 @@
 //! - **Échelle** : règle, traits d'un demi, d'un et de deux pixels, damier au pixel de la cible,
 //!   découpe arrondie, et l'échelle lue ;
 //! - **Composants** : ceux de `yuyuframe_gui::ui` (boutons, interrupteur, curseur, champ, liste déroulante,
-//!   raccourci, couleur, fenêtre, liste qui défile…), branchés sur de vraies valeurs.
+//!   raccourci, couleur, fenêtre, liste qui défile…), branchés sur de vraies valeurs ;
+//! - **Contenu** : galerie, places d'attente, grand titre doublé, lien (qui lance des confettis),
+//!   document par blocs, personnage en 3D posé et éclairé, tuile en relief, grille où l'on dessine,
+//!   vignette des bords.
 //!
 //! L'hôte donne à chaque image ses entrées (`yuyuframe_gui::ui::Input`, faites par une
 //! `yuyuframe_gui::ui::InputQueue`) : survol, clics, molette, touches. En pied, le compteur : ce que l'image
@@ -50,10 +53,11 @@ pub enum Page {
     Glass,
     Scale,
     Components,
+    Content,
 }
 
 impl Page {
-    pub const ALL: [Page; 8] = [Page::Quads, Page::Shapes, Page::Scene, Page::Text, Page::Images, Page::Glass, Page::Scale, Page::Components];
+    pub const ALL: [Page; 9] = [Page::Quads, Page::Shapes, Page::Scene, Page::Text, Page::Images, Page::Glass, Page::Scale, Page::Components, Page::Content];
 
     pub fn title(self) -> &'static str {
         match self {
@@ -65,6 +69,7 @@ impl Page {
             Page::Glass => "Verre",
             Page::Scale => "Échelle",
             Page::Components => "Composants",
+            Page::Content => "Contenu",
         }
     }
 
@@ -112,6 +117,8 @@ pub struct Demo {
     themes: Vec<(&'static str, Theme)>,
     /// Les valeurs de la page Composants (dont le thème choisi).
     controls: pages::components::Controls,
+    /// Ce que garde la page Contenu (galerie, grille, particules, rendus 3D).
+    content: pages::content::Content,
 }
 
 impl Demo {
@@ -230,7 +237,7 @@ impl Demo {
         let page = self.page.unwrap_or(Page::Quads);
         let panel_rect = layout.rect(panel);
         let shadow = Shadow { offset: [0.0, 8.0], blur: 28.0, spread: 0.0, color: Color::argb(0xB0000000) };
-        if matches!(page, Page::Glass | Page::Components) {
+        if matches!(page, Page::Glass | Page::Components | Page::Content) {
             // Le panneau lui-même en verre : son ombre d'abord, le verre (opaque à l'intérieur)
             // par-dessus.
             ui.scene.push(Quad::new(panel_rect, Fill::Solid(Color::TRANSPARENT)).radius(12.0).shadow(shadow));
@@ -265,6 +272,7 @@ impl Demo {
             Page::Glass => pages::glass::draw(ui.scene, area, time, texts, info.stats),
             Page::Scale => pages::scale::draw(ui.scene, area, size, time, texts, info.stats),
             Page::Components => pages::components::draw(&mut ui, area, &mut self.controls, &theme_names),
+            Page::Content => pages::content::draw(&mut ui, area, &mut self.content, &self.remote),
         }
         ui.scene.pop_clip();
         ui.finish();
@@ -345,6 +353,12 @@ mod tests {
         assert!(count(&mut demo, Page::Images, |i| matches!(i, Primitive::Image(_))) > 60, "icônes et grille");
         assert!(count(&mut demo, Page::Glass, |i| matches!(i, Primitive::Glass(_))) >= 5, "panneau, cartes, pilule");
         assert!(count(&mut demo, Page::Scale, |i| matches!(i, Primitive::ClipPush(c) if c.is_rounded())) >= 1, "découpe arrondie");
+        assert!(count(&mut demo, Page::Content, |i| matches!(i, Primitive::Image(_))) >= 2, "le personnage et la tuile en 3D");
+        // Le contour du grand titre arrive après le texte : quelques images plus tard.
+        for _ in 0..20 {
+            frame(&mut demo, &mut InputQueue::default(), [640.0, 360.0]);
+        }
+        assert!(count(&mut demo, Page::Content, |i| matches!(i, Primitive::Path(_))) >= 1, "le contour du grand titre");
         // Les surfaces suivent le thème : du verre avec un thème à verre, des aplats avec le thème
         // neutre (seul reste le panneau de verre de l'écran de tests lui-même).
         demo.set_themes(vec![("verre", Theme::default().effects(yuyuframe_gui::ui::theme::Effects::GLASS))]);

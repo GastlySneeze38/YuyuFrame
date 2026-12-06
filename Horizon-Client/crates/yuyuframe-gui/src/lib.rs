@@ -2,7 +2,7 @@
 //! l'interface du client sur Horizon. Deux étages dans une crate :
 //!
 //! - **le moteur de dessin** (ce qui suit) ;
-//! - **les composants** ([`ui`], fonctionnalité `ui` allumée par défaut) : thème, entrées, ce qui
+//! - **les composants** (module `ui`, fonctionnalité `ui` allumée par défaut) : thème, entrées, ce qui
 //!   est sous la souris, boutons, champs, listes, animations. Neutres : l'identité d'une interface
 //!   est un thème. `use yuyuframe_gui::prelude::*;` donne tout.
 //!
@@ -29,7 +29,7 @@
 //! la fonctionnalité `own-wgpu` en prend un sur crates.io, de la même version.
 //!
 //! La démonstration (les pages de la touche du client et de l'aperçu) vit à part, dans la crate
-//! `yuyuframe-gui-demo`. Le moteur ne se sert jamais de [`ui`] (un test le vérifie).
+//! `yuyuframe-gui-demo`. Le moteur ne se sert jamais de `ui` (un test le vérifie).
 
 pub mod engine;
 pub mod geometry;

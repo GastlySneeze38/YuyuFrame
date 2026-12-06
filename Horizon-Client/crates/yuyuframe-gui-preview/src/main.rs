@@ -27,7 +27,7 @@ use yuyuframe_gui::{Color, DoorCaps, Face, Fill, Layer, Quad, Rect, Scene, TextC
 use yuyuframe_gui::ui::{Button, Event, Input, InputQueue};
 
 fn main() {
-    // `--png <fichier> [repli] [avance] [quads|formes|scene|texte|images|verre|echelle|composants] [souris X Y] [theme N]` :
+    // `--png <fichier> [repli] [avance] [quads|formes|scene|texte|images|verre|echelle|composants|contenu] [souris X Y] [theme N]` :
     // une image dessinée hors écran, sans fenêtre (pour vérifier le rendu sans rien afficher) ;
     // `souris` pose le pointeur en (X, Y) pixels d'interface, pour voir un survol ; `theme` choisit
     // le thème (0 YuyuFrame, 1 neutre).
@@ -35,7 +35,16 @@ fn main() {
     if let Some(at) = args.iter().position(|a| a == "--png") {
         let path = args.get(at + 1).expect("--png <fichier>");
         let use_fallback = args.iter().any(|a| a == "repli");
-        let names = [("formes", Page::Shapes), ("scene", Page::Scene), ("texte", Page::Text), ("images", Page::Images), ("verre", Page::Glass), ("echelle", Page::Scale), ("composants", Page::Components)];
+        let names = [
+            ("formes", Page::Shapes),
+            ("scene", Page::Scene),
+            ("texte", Page::Text),
+            ("images", Page::Images),
+            ("verre", Page::Glass),
+            ("echelle", Page::Scale),
+            ("composants", Page::Components),
+            ("contenu", Page::Content),
+        ];
         let page = names.iter().find(|(name, _)| args.iter().any(|a| a == name)).map_or(Page::Quads, |(_, page)| *page);
         let advance = args.iter().any(|a| a == "avance");
         let pointer = args.iter().position(|a| a == "souris").and_then(|i| Some([args.get(i + 1)?.parse().ok()?, args.get(i + 2)?.parse().ok()?]));
@@ -292,8 +301,9 @@ async fn snapshot(path: &std::path::Path, use_fallback: bool, page: Page, advanc
     let mut stats = None;
     // Ce qu'a coûté la toute première image (pipelines, premières lettres) : l'à-coup à l'ouverture.
     let mut first_ms = 0.0;
-    // Jusqu'à 8 secondes pour les images distantes de la page Images.
-    let frames = if page == Page::Images { 80 } else { 6 };
+    // Jusqu'à 8 secondes pour les images distantes des pages Images et Contenu.
+    let remote = matches!(page, Page::Images | Page::Content);
+    let frames = if remote { 80 } else { 6 };
     let mut encoder = device.create_command_encoder(&Default::default());
     for frame in 0..frames {
         // La page Images défile pendant ce temps (40 secondes de grille : plus d'icônes que l'atlas
@@ -310,7 +320,7 @@ async fn snapshot(path: &std::path::Path, use_fallback: bool, page: Page, advanc
         }
         queue.submit([std::mem::replace(&mut encoder, device.create_command_encoder(&Default::default())).finish()]);
         device.poll(wgpu::PollType::wait_indefinitely()).expect("attente du GPU");
-        if page == Page::Images {
+        if remote {
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
     }

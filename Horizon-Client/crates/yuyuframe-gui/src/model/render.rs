@@ -63,13 +63,13 @@ impl View3D {
     }
 
     /// Un point du modèle → le repère de la vue (avant la perspective).
-    fn to_view(&self, p: [f32; 3]) -> [f32; 3] {
+    fn view_point(&self, p: [f32; 3]) -> [f32; 3] {
         let [x, y, z] = self.turn([p[0] - self.origin[0], p[1] - self.origin[1], p[2] - self.origin[2]]);
         [x + self.translate[0], y + self.translate[1], z + self.translate[2]]
     }
 
     /// Un point de la vue → (x, y en pixels de l'image, facteur de perspective).
-    fn to_screen(&self, v: [f32; 3]) -> [f32; 3] {
+    fn screen_point(&self, v: [f32; 3]) -> [f32; 3] {
         let f = self.eye_distance / (self.eye_distance - v[2]).max(1.0);
         [self.center[0] + v[0] * f * self.scale, self.center[1] + v[1] * f * self.scale, f]
     }
@@ -218,8 +218,8 @@ fn place<'a>(part: &'a Part, parent: &Affine, pose: &Pose, view: &View3D, out: &
     for face in &part.faces {
         let model = face.corners.map(|c| transform.apply(c));
         let model_normal = normal_of(&model);
-        let in_view = model.map(|c| view.to_view(c));
-        let screen = in_view.map(|v| view.to_screen(v));
+        let in_view = model.map(|c| view.view_point(c));
+        let screen = in_view.map(|v| view.screen_point(v));
         let depth = in_view.iter().map(|v| v[2]).sum::<f32>();
         let view_normal = normalize(view.turn(model_normal));
         debug_assert!(dot(view_normal, view_normal) > 0.5);

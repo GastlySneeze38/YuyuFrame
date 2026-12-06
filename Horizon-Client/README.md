@@ -102,14 +102,14 @@ natifs (Paramètres → Stockage) et laissé « Avec le client » dans l'engrena
 d'instance, sur l'accueil (il n'y paraît pour Horizon que là où le client peut se charger). Dans le jeu :
 Maj droite ouvre l'écran, Échap le ferme, tout est noté dans `<instance>/horizon/yuyuframe.log`.
 L'écran est celui de tests de la bibliothèque graphique : un clic sur un onglet change de page
-(Quads, Formes, Scène, Texte, Images, Verre, Échelle, Composants ; ou Tab jusqu'à la barre puis
-← →), la page Composants se manipule à la souris et au clavier, Échap ferme d'abord ce qui est
+(Quads, Formes, Scène, Texte, Images, Verre, Échelle, Composants, Contenu ; ou Tab jusqu'à la barre
+puis ← →), les pages Composants et Contenu se manipulent à la souris et au clavier, Échap ferme d'abord ce qui est
 ouvert dans l'écran (fenêtre, liste, champ) puis l'écran ; le pied dit quel moteur dessine et ce
 qu'a coûté l'image précédente (le compteur). L'écran porte le thème de YuyuFrame
 (`yuyu_client::theme`) ; la liste « Thème » de la page Composants passe au thème neutre de la
 bibliothèque. Le même écran, sans Horizon :
 `cargo run --release --manifest-path crates/Cargo.toml -p yuyuframe-gui-preview` (F1-F4 =
-échelle, F5 = repli ; `-- --png <fichier> [repli] [quads|formes|scene|texte|images|verre|echelle|composants] [souris X Y] [theme 0|1]`
+échelle, F5 = repli ; `-- --png <fichier> [repli] [quads|formes|scene|texte|images|verre|echelle|composants|contenu] [souris X Y] [theme 0|1]`
 pour une capture, 0 = YuyuFrame, 1 = neutre). Pour
 la panique volontaire : `dev.panic_key=true` dans `<instance>/config/yuyuframe/client.properties`,
 puis P dans l'écran.
