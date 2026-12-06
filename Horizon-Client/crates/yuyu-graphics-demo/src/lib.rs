@@ -107,8 +107,10 @@ pub struct Demo {
     views: SceneCache,
     /// Ce que l'interface garde (survol, clic, focus, état des composants).
     ui: UiState,
-    theme: Theme,
-    /// Les valeurs de la page Composants.
+    /// Les thèmes proposés (le premier par défaut) : ceux que l'hôte donne, sinon le thème neutre
+    /// de la bibliothèque.
+    themes: Vec<(&'static str, Theme)>,
+    /// Les valeurs de la page Composants (dont le thème choisi).
     controls: pages::components::Controls,
 }
 
@@ -120,6 +122,24 @@ impl Demo {
     /// Avec un autre chargeur d'images distantes (celui du client, qui passe par le launcher…).
     pub fn with_remote(remote: RemoteImages) -> Self {
         Self { remote, ..Self::default() }
+    }
+
+    /// Les thèmes que l'écran propose, chacun sous son nom ; le premier est pris d'abord. L'écran
+    /// de tests est neutre : c'est son hôte qui lui donne une identité (le client, celle de
+    /// YuyuFrame). Une liste vide remet le thème neutre de la bibliothèque.
+    pub fn set_themes(&mut self, themes: Vec<(&'static str, Theme)>) {
+        self.themes = themes;
+        self.controls.theme = 0;
+    }
+
+    /// Choisit le thème numéro `i` de la liste (comme la liste de la page Composants).
+    pub fn select_theme(&mut self, i: usize) {
+        self.controls.theme = i.min(self.themes.len().saturating_sub(1));
+    }
+
+    /// Le thème en cours.
+    pub fn theme(&self) -> Theme {
+        self.themes.get(self.controls.theme).or(self.themes.first()).map(|(_, t)| *t).unwrap_or_default()
     }
 
     pub fn page(&self) -> Page {
@@ -168,8 +188,9 @@ impl Demo {
             self.counter_gpu = info.stats.is_some();
         }
         let gs = if info.gui_scale.is_finite() && info.gui_scale > 0.0 { info.gui_scale } else { 2.0 };
-        self.theme.set_viewport(size[0] * gs, size[1] * gs, gs);
-        let theme = self.theme;
+        let mut theme = self.theme();
+        theme.set_viewport(size[0] * gs, size[1] * gs, gs);
+        let theme_names: Vec<&'static str> = self.themes.iter().map(|(n, _)| *n).collect();
         let mut ui = Ui::begin(scene, &theme, input, &mut self.ui);
 
         let [w, h] = size;
@@ -177,8 +198,8 @@ impl Demo {
         let ph = (h - 24.0).clamp(10.0, 360.0);
         let footer = format!("Moteur : {} · porte : {}", info.engine, info.door);
         let titles: Vec<&str> = Page::ALL.iter().map(|p| p.title()).collect();
-        let tab_style = theme.text(yuyu_ui::theme::text::BUTTON, Face::Strong);
-        let tab_w: f32 = tabs::widths(&mut ui, &titles, tab_style).iter().sum::<f32>() + theme.px(yuyu_ui::theme::space::S3) * (titles.len() - 1) as f32;
+        let tab_style = theme.text(yuyu_ui::theme::Text::Button, Face::Strong);
+        let tab_w: f32 = tabs::widths(&mut ui, &titles, tab_style).iter().sum::<f32>() + theme.space(yuyu_ui::theme::space::S3) * (titles.len() - 1) as f32;
         let tab_h = theme.px(24.0);
 
         // Le cadre : en-tête (titre, onglets), contenu, pied (moteur, compteur).
@@ -243,7 +264,7 @@ impl Demo {
             Page::Images => pages::images::draw(ui.scene, area, time, texts, &self.remote, &mut self.icons, &mut self.grid, info.stats),
             Page::Glass => pages::glass::draw(ui.scene, area, time, texts, info.stats),
             Page::Scale => pages::scale::draw(ui.scene, area, size, time, texts, info.stats),
-            Page::Components => pages::components::draw(&mut ui, area, &mut self.controls),
+            Page::Components => pages::components::draw(&mut ui, area, &mut self.controls, &theme_names),
         }
         ui.scene.pop_clip();
         ui.finish();
@@ -324,7 +345,12 @@ mod tests {
         assert!(count(&mut demo, Page::Images, |i| matches!(i, Primitive::Image(_))) > 60, "icônes et grille");
         assert!(count(&mut demo, Page::Glass, |i| matches!(i, Primitive::Glass(_))) >= 5, "panneau, cartes, pilule");
         assert!(count(&mut demo, Page::Scale, |i| matches!(i, Primitive::ClipPush(c) if c.is_rounded())) >= 1, "découpe arrondie");
-        assert!(count(&mut demo, Page::Components, |i| matches!(i, Primitive::Glass(_))) >= 8, "surfaces des composants");
+        // Les surfaces suivent le thème : du verre avec un thème à verre, des aplats avec le thème
+        // neutre (seul reste le panneau de verre de l'écran de tests lui-même).
+        demo.set_themes(vec![("verre", Theme::default().effects(yuyu_ui::theme::Effects::GLASS))]);
+        assert!(count(&mut demo, Page::Components, |i| matches!(i, Primitive::Glass(_))) >= 8, "surfaces des composants en verre");
+        demo.set_themes(Vec::new());
+        assert_eq!(count(&mut demo, Page::Components, |i| matches!(i, Primitive::Glass(_))), 1, "le thème neutre n'a que des aplats");
     }
 
     /// Un clic sur l'onglet d'une page l'ouvre : le survol vient des zones de l'image d'avant.

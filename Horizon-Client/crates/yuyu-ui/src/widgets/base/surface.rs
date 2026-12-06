@@ -1,23 +1,26 @@
-//! La surface de verre (`UiSurface`) : ombre portée, verre teinté (son aplat quand le flou manque),
-//! contour et liseré de lumière. Toutes les cartes, panneaux, barres et champs passent par ici :
-//! changer le rendu du verre, c'est changer ce fichier.
+//! La surface (`UiSurface`) : ombre portée, verre teinté ou aplat, contour et liseré de lumière,
+//! **selon les effets du thème** ([`crate::theme::Effects`]). Toutes les cartes, panneaux, barres
+//! et champs passent par ici : changer le rendu des surfaces, c'est changer le thème.
 //!
 //! ```text
-//! Surface::card(r.hover).alpha(fondu).draw(ui, rect);
+//! Surface::card(theme, r.hover).alpha(fondu).draw(ui, rect);
 //! ```
 
 use yuyu_graphics::{Color, Fill, Quad, Rect, Shadow};
 
 use crate::context::Ui;
-use crate::theme::{radius, GlassLevel, Theme};
+use crate::theme::{GlassLevel, Radius, Theme};
 use crate::widgets::fade;
 
 /// Une surface à régler puis dessiner.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Surface {
     level: GlassLevel,
-    radius: Option<f32>,
-    strength: f32,
+    radius: Option<Radius>,
+    /// La force du voile, si l'écran la choisit (sinon celle du thème pour la sorte).
+    strength: Option<f32>,
+    /// Ce que le survol retire au voile (une carte s'éclaircit).
+    strength_shift: f32,
     fill: Option<Color>,
     border: Option<Option<Color>>,
     hairline_top: bool,
@@ -28,13 +31,14 @@ pub struct Surface {
 impl Surface {
     /// Une surface d'une sorte donnée.
     pub fn of(level: GlassLevel) -> Self {
-        Self { level, radius: None, strength: level.strength(), fill: None, border: None, hairline_top: false, shadow: None, alpha: 1.0 }
+        Self { level, radius: None, strength: None, strength_shift: 0.0, fill: None, border: None, hairline_top: false, shadow: None, alpha: 1.0 }
     }
 
     /// Carte : ombre qui s'étoffe au survol, verre qui se détend, contour qui s'éclaire.
     pub fn card(theme: &Theme, hover: f32) -> Self {
         let p = &theme.palette;
-        let mut s = Self::of(GlassLevel::Card).strength(GlassLevel::Card.strength() - hover * 0.1).fill(p.card_bg.mix(p.card_hover, hover));
+        let mut s = Self::of(GlassLevel::Card).fill(p.card_bg.mix(p.card_hover, hover));
+        s.strength_shift = hover * 0.1;
         s.border = Some(Some(p.glass_border.mix(p.glass_border_hover, hover)));
         s.shadow = Some((p.shadow_card, theme.px(18.0) + hover * theme.px(6.0), theme.px(6.0)));
         s.hairline_top = true;
@@ -51,18 +55,18 @@ impl Surface {
 
     /// Petite surface (bouton, champ) : verre léger.
     pub fn field(fill: Color) -> Self {
-        Self::of(GlassLevel::Field).radius(radius::SM).fill(fill)
+        Self::of(GlassLevel::Field).radius(Radius::Sm).fill(fill)
     }
 
-    /// Le rayon, en pixels du client Java (celui du thème par défaut).
-    pub fn radius(mut self, r: f32) -> Self {
+    /// Le rayon du thème (moyen par défaut).
+    pub fn radius(mut self, r: Radius) -> Self {
         self.radius = Some(r);
         self
     }
 
-    /// Force de la teinte : 0 = flou pur, 1 = aplat.
+    /// Force de la teinte : 0 = flou pur, 1 = aplat (sans effet si le thème n'a pas de verre).
     pub fn strength(mut self, s: f32) -> Self {
-        self.strength = s.clamp(0.0, 1.0);
+        self.strength = Some(s.clamp(0.0, 1.0));
         self
     }
 
@@ -82,12 +86,14 @@ impl Surface {
         self
     }
 
+    /// Le liseré de lumière en haut (si le thème en a).
     pub fn hairline_top(mut self) -> Self {
         self.hairline_top = true;
         self
     }
 
-    /// Ombre portée : couleur, flou et décalage vers le bas en pixels d'interface.
+    /// Ombre portée : couleur, flou et décalage vers le bas en pixels d'interface (si le thème a
+    /// des ombres).
     pub fn shadow(mut self, color: Color, blur: f32, drop: f32) -> Self {
         self.shadow = Some((color, blur, drop));
         self
@@ -106,9 +112,12 @@ impl Surface {
         }
         let theme = ui.theme;
         let p = &theme.palette;
-        let r = theme.px(self.radius.unwrap_or(radius::MD));
+        let e = &theme.effects;
+        let r = theme.radius(self.radius.unwrap_or(Radius::Md));
         let a = self.alpha;
-        if let Some((color, blur, drop)) = self.shadow {
+        if e.shadows
+            && let Some((color, blur, drop)) = self.shadow
+        {
             let shadow = Shadow { offset: [0.0, drop], blur, spread: 0.0, color: fade(color, a) };
             ui.scene.push(Quad::new(rect, Fill::Solid(Color::TRANSPARENT)).radius(r).shadow(shadow));
         }
@@ -121,21 +130,31 @@ impl Surface {
         });
         let line = theme.hairline();
         let border = self.border.unwrap_or(Some(p.glass_border));
-        let mut glass = theme.glass(self.level, rect).radius(r).tint(fade(base.with_alpha(1.0), self.strength * base.a));
-        glass.opacity = a;
-        if let Some(b) = border {
-            glass = glass.border(line, fade(b, a));
+        if e.glass {
+            let strength = (self.strength.unwrap_or(theme.strength(self.level)) - self.strength_shift).clamp(0.0, 1.0);
+            let mut glass = theme.glass(self.level, rect).radius(r).tint(fade(base.with_alpha(1.0), strength * base.a));
+            glass.opacity = a;
+            if let Some(b) = border {
+                glass = glass.border(line, fade(b, a));
+            }
+            ui.scene.push_glass(glass);
+        } else {
+            // Un aplat : la couleur de la surface, opaque, et son contour.
+            let mut quad = Quad::new(rect, Fill::Solid(fade(base, a))).radius(r);
+            if let Some(b) = border {
+                quad = quad.border(line, fade(b, a));
+            }
+            ui.scene.push(quad);
         }
-        ui.scene.push_glass(glass);
-        if self.hairline_top && rect.w > 2.0 * r {
+        if self.hairline_top && e.light_edge && rect.w > 2.0 * r {
             // Retiré aux extrémités : il ne doit pas déborder des coins arrondis.
             ui.scene.push(Quad::new(Rect::new(rect.x + r, rect.y, rect.w - 2.0 * r, line), Fill::Solid(fade(p.glass_hairline, a))));
         }
     }
 }
 
-/// Le survol d'une surface cliquable : un voile d'accent par-dessus le verre, et un reflet en
-/// bas. Le même partout, pour qu'un survol se reconnaisse d'un composant à l'autre.
+/// Le survol d'une surface cliquable : un voile d'accent par-dessus, et un reflet en bas si le
+/// thème a le halo. Le même partout, pour qu'un survol se reconnaisse d'un composant à l'autre.
 pub fn hover_wash(ui: &mut Ui<'_>, rect: Rect, radius: f32, hover: f32) {
     if hover <= 0.01 {
         return;
@@ -143,7 +162,7 @@ pub fn hover_wash(ui: &mut Ui<'_>, rect: Rect, radius: f32, hover: f32) {
     let p = ui.theme.palette;
     ui.scene.push(Quad::new(rect, Fill::Solid(p.accent.with_alpha(0.16 * hover))).radius(radius));
     let line = ui.theme.hairline();
-    if rect.w > 2.0 * radius {
+    if ui.theme.effects.hover_glow && rect.w > 2.0 * radius {
         ui.scene.push(Quad::new(Rect::new(rect.x + radius, rect.y + rect.h - line, rect.w - 2.0 * radius, line), Fill::Solid(p.accent_light().with_alpha(0.55 * hover))));
     }
 }
@@ -154,4 +173,3 @@ pub fn focus_ring(ui: &mut Ui<'_>, rect: Rect, radius: f32) {
     let ring = Rect::new(rect.x - w * 1.5, rect.y - w * 1.5, rect.w + w * 3.0, rect.h + w * 3.0);
     ui.scene.push(Quad::new(ring, Fill::Solid(Color::TRANSPARENT)).radius(radius + w * 1.5).border(w, ui.theme.palette.accent_light().with_alpha(0.85)));
 }
-

@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use super::id::Id;
 use super::Ui;
 use crate::anim::{Follow, Transition, UI_OUT};
-use crate::theme::motion;
+use crate::theme::Motion;
 
 /// Une image sans ce composant pendant ce nombre d'images : on oublie son état.
 pub const FORGET_FRAMES: u64 = 120;
@@ -28,14 +28,16 @@ pub(crate) struct Anim {
 }
 
 impl Anim {
-    fn new(frame: u64) -> Self {
+    /// Aux vitesses du thème en cours (celles de sa création : changer de thème ne les refait
+    /// pas pour un composant déjà vu).
+    fn new(frame: u64, motion: &Motion) -> Self {
         Self {
-            hover: Follow::new(0.0, motion::HOVER),
-            press: Follow::with_speeds(0.0, motion::PRESS, motion::RELEASE),
-            pulse: Transition::with(motion::CLICK_PULSE_S, 0.0, UI_OUT, UI_OUT),
+            hover: Follow::new(0.0, motion.hover),
+            press: Follow::with_speeds(0.0, motion.press, motion.release),
+            pulse: Transition::with(motion.click_pulse_s, 0.0, UI_OUT, UI_OUT),
             pulsing: false,
             ripple: None,
-            value: Follow::new(f32::NAN, motion::UNFOLD),
+            value: Follow::new(f32::NAN, motion.unfold),
             seen: frame,
         }
     }
@@ -50,9 +52,9 @@ pub(crate) struct Memory {
 
 impl Memory {
     /// Les animations de `id`, marquées vues pour cette image.
-    pub(crate) fn anim(&mut self, id: Id) -> &mut Anim {
+    pub(crate) fn anim(&mut self, id: Id, motion: &Motion) -> &mut Anim {
         let frame = self.frame;
-        let anim = self.anims.entry(id).or_insert_with(|| Anim::new(frame));
+        let anim = self.anims.entry(id).or_insert_with(|| Anim::new(frame, motion));
         anim.seen = frame;
         anim
     }
@@ -83,7 +85,7 @@ impl Ui<'_> {
     /// première fois, elle y est déjà).
     pub fn animate(&mut self, id: Id, target: f32, speed: f32) -> f32 {
         let dt = self.input.dt;
-        let anim = self.state.memory.anim(id);
+        let anim = self.state.memory.anim(id, &self.theme.motion);
         if anim.value.get().is_nan() {
             anim.value = Follow::new(target, speed);
         }

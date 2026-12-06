@@ -195,7 +195,7 @@ impl<'a> Ui<'a> {
         let double_clicked = hovered && self.input.double_click;
         let focused = self.state.focus.is_focused(id);
         let dt = self.input.dt;
-        let anim = self.state.memory.anim(id);
+        let anim = self.state.memory.anim(id, &self.theme.motion);
         anim.hover.set_target(if hovered { 1.0 } else { 0.0 });
         anim.press.set_target(if hovered && held { 1.0 } else { 0.0 });
         let hover = anim.hover.advance(dt);

@@ -9,7 +9,7 @@ use yuyu_graphics::{Face, Fill, Quad, Rect, TextLayout};
 
 use crate::context::{Id, Response, Ui};
 use crate::input::Key;
-use crate::theme::{radius, space, text};
+use crate::theme::{space, Radius, Text};
 use crate::widgets::surface::Surface;
 use crate::widgets::{fade, grow};
 
@@ -45,9 +45,9 @@ pub fn text_field(ui: &mut Ui<'_>, id: Id, rect: Rect, value: &mut String, optio
         ui.set_focus(Some(id));
         r.focused = true;
     }
-    let pad = theme.px(space::S8);
+    let pad = theme.space(space::S8);
     let inner = Rect::new(rect.x + pad, rect.y, (rect.w - 2.0 * pad).max(1.0), rect.h);
-    let style = theme.text(text::BODY, Face::Body);
+    let style = theme.text(Text::Body, Face::Body);
     let mut state = std::mem::take(ui.memory::<FieldState>(id));
     state.caret = clamp_boundary(value, state.caret);
     state.anchor = clamp_boundary(value, state.anchor);
@@ -174,14 +174,14 @@ pub fn text_field(ui: &mut Ui<'_>, id: Id, rect: Rect, value: &mut String, optio
     let stops = if r.changed { self::stops(&laid, value.len()) } else { stops };
     let caret_x = x_of(&stops, state.caret);
     // Le curseur reste visible : le texte défile.
-    let margin = theme.px(space::S4);
+    let margin = theme.space(space::S4);
     if caret_x - state.scroll > inner.w - margin {
         state.scroll = caret_x - inner.w + margin;
     } else if caret_x - state.scroll < 0.0 {
         state.scroll = (caret_x - margin).max(0.0);
     }
     state.scroll = state.scroll.clamp(0.0, (laid.size[0] - inner.w + margin).max(0.0));
-    let focus = ui.animate(crate::context::id_with(id, 1), if r.focused { 1.0 } else { 0.0 }, crate::theme::motion::HOVER);
+    let focus = ui.animate(crate::context::id_with(id, 1), if r.focused { 1.0 } else { 0.0 }, theme.motion.hover);
     let fill = p.panel_bg_alt.mix(p.card_hover, r.hover * 0.6);
     let border = p.glass_border.mix(p.glass_border_hover, r.hover).mix(p.accent, focus);
     Surface::field(fill).border(border).draw(ui, rect);
@@ -190,7 +190,7 @@ pub fn text_field(ui: &mut Ui<'_>, id: Id, rect: Rect, value: &mut String, optio
     let line_h = laid.size[1].max(style.size * 1.2);
     if r.focused && state.caret != state.anchor {
         let (a, b) = (x_of(&stops, state.caret.min(state.anchor)), x_of(&stops, state.caret.max(state.anchor)));
-        ui.scene.push(Quad::new(Rect::new(inner.x + a - state.scroll, ty, b - a, line_h), Fill::Solid(p.accent.with_alpha(0.45))).radius(theme.px(radius::XS)));
+        ui.scene.push(Quad::new(Rect::new(inner.x + a - state.scroll, ty, b - a, line_h), Fill::Solid(p.accent.with_alpha(0.45))).radius(theme.radius(Radius::Xs)));
     }
     if value.is_empty() {
         if !options.placeholder.is_empty() {

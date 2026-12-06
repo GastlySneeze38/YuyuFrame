@@ -1,5 +1,9 @@
 //! Les couleurs : la palette (sombre et claire), celles qui ne changent pas avec le mode, et la
 //! couleur d'un statut d'ami.
+//!
+//! [`Palette::DARK`] et [`Palette::LIGHT`] sont **neutres** (accent bleu) : ce sont les couleurs
+//! par défaut de la bibliothèque. Une interface pose les siennes, entières ou en partant de
+//! celles-ci (`Palette { accent: …, ..Palette::DARK }`, [`Palette::with_accent`]).
 
 use yuyu_graphics::Color;
 
@@ -41,6 +45,8 @@ pub struct Palette {
     pub shadow_floating: Color,
     pub warning: Color,
     pub warning_soft: Color,
+    /// Le voile sous une modale (`UiOverlay.DEFAULT_SCRIM`).
+    pub scrim: Color,
 }
 
 impl Palette {
@@ -48,13 +54,13 @@ impl Palette {
         overlay_bg: rgba(8, 8, 12, 235),
         sidebar_bg: rgba(14, 14, 18, 255),
         sidebar_hover: rgba(255, 255, 255, 16),
-        sidebar_active: rgba(104, 90, 214, 34),
+        sidebar_active: rgba(70, 130, 220, 34),
         panel_bg: rgba(22, 22, 28, 255),
         panel_bg_alt: rgba(28, 28, 36, 255),
         card_bg: rgba(25, 25, 32, 255),
         card_hover: rgba(33, 33, 42, 255),
-        accent: rgba(104, 90, 214, 255),
-        accent_dim: rgba(104, 90, 214, 70),
+        accent: rgba(70, 130, 220, 255),
+        accent_dim: rgba(70, 130, 220, 70),
         danger: rgba(200, 82, 82, 255),
         track_off: rgba(44, 44, 53, 255),
         text_primary: rgba(204, 204, 212, 255),
@@ -76,19 +82,20 @@ impl Palette {
         shadow_floating: rgba(0, 0, 0, 150),
         warning: rgba(255, 204, 64, 255),
         warning_soft: rgba(232, 196, 110, 255),
+        scrim: rgba(0, 0, 0, 120),
     };
 
     pub const LIGHT: Palette = Palette {
         overlay_bg: rgba(250, 250, 252, 235),
         sidebar_bg: rgba(242, 241, 247, 255),
         sidebar_hover: rgba(20, 18, 30, 18),
-        sidebar_active: rgba(139, 124, 255, 40),
+        sidebar_active: rgba(40, 110, 215, 40),
         panel_bg: rgba(255, 255, 255, 255),
         panel_bg_alt: rgba(246, 245, 250, 255),
         card_bg: rgba(255, 255, 255, 255),
         card_hover: rgba(238, 236, 246, 255),
-        accent: rgba(112, 94, 240, 255),
-        accent_dim: rgba(112, 94, 240, 55),
+        accent: rgba(40, 110, 215, 255),
+        accent_dim: rgba(40, 110, 215, 55),
         danger: rgba(205, 60, 60, 255),
         track_off: rgba(214, 212, 222, 255),
         text_primary: rgba(24, 22, 32, 255),
@@ -110,6 +117,7 @@ impl Palette {
         shadow_floating: rgba(0, 0, 0, 70),
         warning: rgba(168, 112, 0, 255),
         warning_soft: rgba(140, 100, 20, 255),
+        scrim: rgba(0, 0, 0, 120),
     };
 
     /// L'accent éclairci (survol) et assombri (appui).
@@ -121,9 +129,11 @@ impl Palette {
         self.accent.mix(rgba(0, 0, 0, 255), 0.35)
     }
 
-    /// La même palette avec un autre accent (et son accent atténué, à la même opacité).
+    /// La même palette avec un autre accent (l'accent atténué et la ligne active de la barre
+    /// latérale suivent, à leur opacité).
     pub fn with_accent(mut self, accent: Color) -> Self {
         self.accent_dim = accent.with_alpha(self.accent_dim.a);
+        self.sidebar_active = accent.with_alpha(self.sidebar_active.a);
         self.accent = accent;
         self
     }
@@ -141,8 +151,6 @@ pub mod fixed {
     pub const STATUS_OFFLINE: Color = rgba(128, 132, 142, 255);
     /// L'opacité des icônes.
     pub const ICON_ALPHA: f32 = 0.78;
-    /// Le voile sous une modale (`UiOverlay.DEFAULT_SCRIM`).
-    pub const SCRIM: Color = rgba(0, 0, 0, 120);
 }
 
 /// La couleur d'un statut d'ami.

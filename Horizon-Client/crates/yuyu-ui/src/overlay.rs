@@ -18,7 +18,7 @@ use yuyu_graphics::{Color, Fill, Quad, Rect};
 use crate::anim::UI_OUT;
 use crate::context::{Ui, SCRIM};
 use crate::input::{Button, Input, Key};
-use crate::theme::{fixed, motion};
+use crate::theme::{Motion, Palette};
 
 /// Un élément flottant.
 pub trait Overlay: Send {
@@ -42,14 +42,16 @@ pub trait Overlay: Send {
         false
     }
     fn on_closed(&mut self) {}
-    fn enter_seconds(&self) -> f32 {
-        motion::MODAL_IN_S
+    /// La durée de l'apparition (celle des modales du thème par défaut).
+    fn enter_seconds(&self, motion: &Motion) -> f32 {
+        motion.modal_in_s
     }
-    fn exit_seconds(&self) -> f32 {
-        motion::MODAL_OUT_S
+    fn exit_seconds(&self, motion: &Motion) -> f32 {
+        motion.modal_out_s
     }
-    fn scrim(&self) -> Option<Color> {
-        self.modal().then_some(fixed::SCRIM)
+    /// Le voile dessous (celui du thème pour une modale, aucun sinon).
+    fn scrim(&self, palette: &Palette) -> Option<Color> {
+        self.modal().then_some(palette.scrim)
     }
 }
 
@@ -60,15 +62,18 @@ struct Entry {
     age: f32,
     closing: bool,
     appear_at_close: f32,
+    /// Les durées d'apparition et de disparition, relues du thème à chaque image.
+    enter: f32,
+    exit: f32,
 }
 
 impl Entry {
     fn appear(&self) -> f32 {
         if !self.closing {
-            let d = self.overlay.enter_seconds().max(0.01);
+            let d = self.enter.max(0.01);
             return UI_OUT.apply((self.age / d).min(1.0));
         }
-        let d = self.overlay.exit_seconds().max(0.01) * self.appear_at_close.max(0.2);
+        let d = self.exit.max(0.01) * self.appear_at_close.max(0.2);
         self.appear_at_close * (1.0 - UI_OUT.apply((self.age / d).min(1.0)))
     }
 
@@ -90,7 +95,9 @@ impl OverlayStack {
             return;
         }
         self.entries.retain(|e| e.id != id);
-        self.entries.push(Entry { id, overlay, age: 0.0, closing: false, appear_at_close: 0.0 });
+        let motion = Motion::default();
+        let (enter, exit) = (overlay.enter_seconds(&motion), overlay.exit_seconds(&motion));
+        self.entries.push(Entry { id, overlay, age: 0.0, closing: false, appear_at_close: 0.0, enter, exit });
     }
 
     pub fn close(&mut self, id: u64) {
@@ -183,8 +190,11 @@ impl OverlayStack {
     /// Avance les apparitions et dessine la pile, au-dessus de l'écran.
     pub fn draw(&mut self, ui: &mut Ui<'_>) {
         let dt = ui.input.dt.clamp(0.0, 0.1);
+        let motion = ui.theme.motion;
         for e in &mut self.entries {
             e.age += dt;
+            e.enter = e.overlay.enter_seconds(&motion);
+            e.exit = e.overlay.exit_seconds(&motion);
         }
         self.entries.retain(|e| !(e.closing && e.appear() <= 0.0));
         let size = ui.scene.size();
@@ -192,7 +202,7 @@ impl OverlayStack {
         let mut done = Vec::new();
         for (i, e) in self.entries.iter_mut().enumerate() {
             let appear = e.appear();
-            if let Some(scrim) = e.overlay.scrim() {
+            if let Some(scrim) = e.overlay.scrim(&ui.theme.palette) {
                 let a = scrim.a * (appear * 2.0).min(1.0);
                 ui.scene.push(Quad::new(Rect::new(0.0, 0.0, size[0], size[1]), Fill::Solid(scrim.with_alpha(a))));
                 // Le voile prend les clics : rien ne traverse une modale.

@@ -7,13 +7,12 @@ use std::f32::consts::{PI, TAU};
 use yuyu_graphics::{Fill, Quad, Rect};
 
 use crate::context::{Id, Ui};
-use crate::theme::motion;
 
 /// Une barre de progression dans `rect`, `value` de 0 à 1.
 pub fn bar(ui: &mut Ui<'_>, id: Id, rect: Rect, value: f32) {
     let theme = ui.theme;
     let p = theme.palette;
-    let t = ui.animate(id, value.clamp(0.0, 1.0), motion::UNFOLD);
+    let t = ui.animate(id, value.clamp(0.0, 1.0), theme.motion.unfold);
     let r = rect.h / 2.0;
     ui.scene.push(Quad::new(rect, Fill::Solid(p.track_off)).radius(r));
     if t > 0.0 {
@@ -28,7 +27,7 @@ pub fn bar(ui: &mut Ui<'_>, id: Id, rect: Rect, value: f32) {
 pub fn ring(ui: &mut Ui<'_>, id: Id, center: [f32; 2], radius: f32, thickness: f32, value: f32) {
     let theme = ui.theme;
     let p = theme.palette;
-    let t = ui.animate(id, value.clamp(0.0, 1.0), motion::UNFOLD);
+    let t = ui.animate(id, value.clamp(0.0, 1.0), theme.motion.unfold);
     ui.scene.push(Quad::ring(center, radius, thickness, Fill::Solid(p.track_off)));
     if t > 0.001 {
         let fill = Fill::Conic { center: [0.5, 0.5], angle: -PI / 2.0, stops: vec![(0.0, p.accent), (t.max(0.01), p.accent_light())] };

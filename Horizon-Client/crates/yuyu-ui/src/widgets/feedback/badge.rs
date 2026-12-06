@@ -4,15 +4,15 @@
 use yuyu_graphics::{Color, Face, Fill, Quad, Rect};
 
 use crate::context::Ui;
-use crate::theme::{space, text};
+use crate::theme::{space, Text};
 
 /// Une pastille commençant en `at` (coin haut-gauche), teinte `color` ; rend son rectangle.
 pub fn badge(ui: &mut Ui<'_>, at: [f32; 2], label: &str, color: Color) -> Rect {
     let theme = ui.theme;
-    let style = theme.text(text::CAPTION, Face::Strong);
+    let style = theme.text(Text::Caption, Face::Strong);
     let laid = ui.text(label, &style, None);
-    let pad = theme.px(space::S6);
-    let h = laid.size[1] + theme.px(space::S3) * 2.0;
+    let pad = theme.space(space::S6);
+    let h = laid.size[1] + theme.space(space::S3) * 2.0;
     let rect = Rect::new(at[0], at[1], laid.size[0] + 2.0 * pad, h);
     ui.scene.push(Quad::new(rect, Fill::Solid(color.with_alpha(0.18))).radius(h / 2.0).border(theme.hairline(), color.with_alpha(0.55)));
     ui.scene.push_text([rect.x + pad, rect.y + (h - laid.size[1]) / 2.0], &laid, color.mix(theme.palette.text_primary, 0.35));

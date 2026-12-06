@@ -7,7 +7,7 @@ use std::f32::consts::FRAC_PI_2;
 use yuyu_graphics::{Color, Fill, Quad, Rect};
 
 use crate::context::{id_with, Id, Response, Ui};
-use crate::theme::{radius, space};
+use crate::theme::{space, Radius};
 use crate::widgets::text_field::{text_field, FieldOptions};
 
 /// Ce que le sélecteur garde : la couleur en teinte, saturation, valeur (de 0 à 1).
@@ -26,7 +26,7 @@ struct Hsv {
 pub fn color_picker(ui: &mut Ui<'_>, id: Id, rect: Rect, color: &mut Color) -> Response {
     let theme = ui.theme;
     let p = theme.palette;
-    let gap = theme.px(space::S8);
+    let gap = theme.space(space::S8);
     let field_h = theme.px(26.0);
     let bar_w = theme.px(14.0);
     let side = (rect.h - field_h - gap).min(rect.w - 2.0 * (bar_w + gap)).max(10.0);
@@ -85,7 +85,7 @@ pub fn color_picker(ui: &mut Ui<'_>, id: Id, rect: Rect, color: &mut Color) -> R
     }
     hsv.from = Some(color.to_argb());
     out.changed = *color != before;
-    let rr = theme.px(radius::XS * 2.0);
+    let rr = theme.radius(Radius::Xs) * 2.0;
     // Le carré : blanc → teinte de gauche à droite, puis noir de bas en haut.
     let pure = from_hsv(hsv.h, 1.0, 1.0);
     ui.scene.push(Quad::new(square, Fill::Linear { angle: 0.0, stops: vec![(0.0, Color::argb(0xFFFFFFFF)), (1.0, pure)] }).radius(rr));
@@ -113,7 +113,7 @@ pub fn color_picker(ui: &mut Ui<'_>, id: Id, rect: Rect, color: &mut Color) -> R
     knob(ui, [alpha_bar.x + bar_w / 2.0, alpha_bar.y + (1.0 - color.a) * side], *color, ra.hover.max(if ra.held { 1.0 } else { 0.0 }));
     // L'échantillon, à droite du champ.
     let sw = Rect::new(hue_bar.x, field.y, alpha_bar.x + bar_w - hue_bar.x, field_h);
-    ui.scene.push(Quad::new(sw, Fill::Solid(*color)).radius(theme.px(radius::SM)).border(theme.hairline(), p.glass_border_hover));
+    ui.scene.push(Quad::new(sw, Fill::Solid(*color)).radius(theme.radius(Radius::Sm)).border(theme.hairline(), p.glass_border_hover));
     *ui.memory::<Hsv>(id) = hsv;
     out
 }

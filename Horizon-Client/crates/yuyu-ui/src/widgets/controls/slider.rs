@@ -6,7 +6,7 @@ use yuyu_graphics::{Face, Fill, Quad, Rect};
 
 use crate::context::{id_with, Id, Response, Ui};
 use crate::input::Key;
-use crate::theme::text;
+use crate::theme::Text;
 use crate::widgets::grow;
 use crate::widgets::label::{self, Align};
 use crate::widgets::surface::focus_ring;
@@ -47,7 +47,7 @@ pub fn slider(ui: &mut Ui<'_>, id: Id, rect: Rect, value: &mut f32, min: f32, ma
         }
     }
     r.changed = *value != before;
-    let drag = ui.animate(id_with(id, 1), if r.held { 1.0 } else { 0.0 }, crate::theme::motion::PRESS);
+    let drag = ui.animate(id_with(id, 1), if r.held { 1.0 } else { 0.0 }, theme.motion.press);
     let t = ((*value - min) / span).clamp(0.0, 1.0);
     let cy = rect.y + rect.h / 2.0;
     let th = theme.px(5.0);
@@ -56,7 +56,7 @@ pub fn slider(ui: &mut Ui<'_>, id: Id, rect: Rect, value: &mut f32, min: f32, ma
     let fill = p.accent.mix(p.accent_light(), r.hover.max(drag));
     ui.scene.push(Quad::new(Rect::new(rect.x, cy - th / 2.0, kx - rect.x, th), Fill::Solid(fill)).radius(th / 2.0));
     let hover = r.hover.max(drag);
-    if hover > 0.01 {
+    if hover > 0.01 && theme.effects.hover_glow {
         let halo = knob_r + theme.px(5.0) * r.hover + theme.px(3.0) * drag;
         ui.scene.push(Quad::new(Rect::new(kx - halo, cy - halo, 2.0 * halo, 2.0 * halo), Fill::Solid(p.accent.with_alpha(0.18 * r.hover + 0.12 * drag))).radius(halo));
     }
@@ -64,7 +64,7 @@ pub fn slider(ui: &mut Ui<'_>, id: Id, rect: Rect, value: &mut f32, min: f32, ma
     ui.scene.push(Quad::new(k, Fill::Solid(p.text_primary)).radius(knob_r).shadow(theme.shadow(p.shadow_soft, 1.0, 3.0)));
     let shown = format_value(*value, step);
     let color = p.text_secondary.mix(p.accent_light(), drag);
-    label::line(ui, Rect::new(rect.x + track_w, rect.y, readout_w, rect.h), &shown, theme.text(text::VALUE, Face::Body).tabular(), color, Align::Right);
+    label::line(ui, Rect::new(rect.x + track_w, rect.y, readout_w, rect.h), &shown, theme.text(Text::Value, Face::Body).tabular(), color, Align::Right);
     if r.focused {
         focus_ring(ui, grow(k, theme.px(1.0)), knob_r);
     }

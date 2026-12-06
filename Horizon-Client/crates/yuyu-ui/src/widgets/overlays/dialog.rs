@@ -12,7 +12,7 @@ use yuyu_graphics::{Face, LayerStyle, Rect};
 use crate::context::{id_with, Id, Ui};
 use crate::input::Key;
 use crate::overlay::Overlay;
-use crate::theme::{radius, space, text, GlassLevel};
+use crate::theme::{space, GlassLevel, Radius, Text};
 use crate::widgets::button::{button, Variant};
 use crate::widgets::icon_button::close_button;
 use crate::widgets::label;
@@ -68,20 +68,20 @@ impl Overlay for Dialog {
         let theme = ui.theme;
         let p = theme.palette;
         let screen = ui.scene.size();
-        let pad = theme.px(space::S20);
-        let w = theme.px(420.0).min(screen[0] - 2.0 * theme.px(space::S16));
-        let title_style = theme.text(text::TITLE * 0.8, Face::Display);
-        let body_style = theme.text(text::BODY, Face::Body);
+        let pad = theme.space(space::S20);
+        let w = theme.px(420.0).min(screen[0] - 2.0 * theme.space(space::S16));
+        let title_style = theme.text_sized(theme.text_size(Text::Title) * 0.8, Face::Display);
+        let body_style = theme.text(Text::Body, Face::Body);
         let title = ui.text(&self.title, &title_style, Some(w - 2.0 * pad - theme.px(28.0)));
         let body = ui.text(&self.message, &body_style, Some(w - 2.0 * pad));
         let bh = theme.px(30.0);
-        let gap = theme.px(space::S12);
+        let gap = theme.space(space::S12);
         let h = pad * 2.0 + title.size[1] + gap + body.size[1] + gap * 1.5 + bh;
         let rect = Rect::new((screen[0] - w) / 2.0, (screen[1] - h) / 2.0, w, h);
         let center = [rect.x + w / 2.0, rect.y + h / 2.0];
         ui.scene.push_layer_styled(LayerStyle::new().opacity(appear).zoom(0.94 + 0.06 * appear, center, [0.0, (1.0 - appear) * theme.px(12.0)]));
         ui.block(id_with(self.owner, 1), rect);
-        Surface::of(GlassLevel::Modal).radius(radius::LG).shadow(p.shadow_floating, theme.px(40.0), theme.px(12.0)).hairline_top().draw(ui, rect);
+        Surface::of(GlassLevel::Modal).radius(Radius::Lg).shadow(p.shadow_floating, theme.px(40.0), theme.px(12.0)).hairline_top().draw(ui, rect);
         ui.scene.push_text([rect.x + pad, rect.y + pad], &title, p.text_primary);
         let cs = theme.px(24.0);
         if close_button(ui, id_with(self.owner, 2), Rect::new(rect.x + w - pad * 0.6 - cs, rect.y + pad * 0.6, cs, cs)).clicked {
@@ -90,8 +90,8 @@ impl Overlay for Dialog {
         let y = rect.y + pad + title.size[1] + gap;
         ui.scene.push_text([rect.x + pad, y], &body, p.text_secondary);
         // Les boutons, alignés à droite.
-        let style = theme.text(text::LABEL, Face::Body);
-        let widths: Vec<f32> = self.buttons.iter().map(|(l, _)| (label::width(ui, l, style) + theme.px(space::S32)).max(theme.px(90.0))).collect();
+        let style = theme.text(Text::Label, Face::Body);
+        let widths: Vec<f32> = self.buttons.iter().map(|(l, _)| (label::width(ui, l, style) + theme.space(space::S32)).max(theme.px(90.0))).collect();
         let mut x = rect.x + w - pad;
         let by = rect.y + h - pad - bh;
         let n = self.buttons.len();
@@ -104,7 +104,7 @@ impl Overlay for Dialog {
                 ui.memory::<Chosen>(self.owner).0 = Some(i);
                 self.done = true;
             }
-            x -= theme.px(space::S8);
+            x -= theme.space(space::S8);
         }
         ui.scene.pop_layer();
     }

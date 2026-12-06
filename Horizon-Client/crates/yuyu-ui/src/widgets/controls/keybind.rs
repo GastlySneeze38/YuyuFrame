@@ -11,7 +11,7 @@ use yuyu_graphics::{Face, Rect};
 use crate::anim::breathe;
 use crate::context::{Id, Response, Ui};
 use crate::input::{key_label, Key};
-use crate::theme::{radius, text};
+use crate::theme::{Radius, Text};
 use crate::widgets::button::{paint, Variant};
 use crate::widgets::fade;
 use crate::widgets::label::{self, Align};
@@ -58,9 +58,9 @@ pub fn keybind(ui: &mut Ui<'_>, id: Id, rect: Rect, value: &mut String) -> Respo
     paint(ui, rect, Variant::Secondary, glow, r.press, true);
     let (shown, color) = if listening { ("Appuie sur une touche…".to_string(), p.accent_light()) } else { (key_label(value), p.text_primary) };
     let color = if listening { fade(color, 0.7 + 0.3 * glow) } else { color };
-    label::line(ui, rect, &shown, theme.text(text::LABEL, Face::Body), color, Align::Center);
+    label::line(ui, rect, &shown, theme.text(Text::Label, Face::Body), color, Align::Center);
     if r.focused {
-        focus_ring(ui, rect, theme.px(radius::SM));
+        focus_ring(ui, rect, theme.radius(Radius::Sm));
     }
     r
 }

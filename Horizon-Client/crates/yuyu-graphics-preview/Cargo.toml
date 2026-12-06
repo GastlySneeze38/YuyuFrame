@@ -15,3 +15,7 @@ winit = "0.30.13"
 pollster = "0.4"
 # Les entrées de la fenêtre, passées par la même file que celles du jeu.
 yuyu-ui = { path = "../yuyu-ui" }
+# Les thèmes de YuyuFrame (`yuyu_client::theme::choices`), pour voir l'écran comme dans le jeu.
+# Seul lien de l'aperçu avec le client : à retirer (ou passer en option) si l'aperçu est publié
+# avec la bibliothèque.
+yuyu-client = { path = "../yuyu-client" }

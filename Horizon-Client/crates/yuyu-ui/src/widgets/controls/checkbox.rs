@@ -5,7 +5,7 @@ use yuyu_graphics::{Face, Fill, Quad, Rect};
 
 use crate::context::{Id, Response, Ui};
 use crate::input::Key;
-use crate::theme::{motion, radius, space, text};
+use crate::theme::{space, Radius, Text};
 use crate::widgets::icons::{self, Icon};
 use crate::widgets::label::{self, Align};
 use crate::widgets::surface::focus_ring;
@@ -26,11 +26,11 @@ pub fn checkbox(ui: &mut Ui<'_>, id: Id, rect: Rect, label: &str, value: &mut bo
         *value = !*value;
         r.changed = true;
     }
-    let t = ui.animate(id, if *value { 1.0 } else { 0.0 }, motion::UNFOLD);
+    let t = ui.animate(id, if *value { 1.0 } else { 0.0 }, theme.motion.unfold);
     let side = rect.h.min(theme.px(18.0)).min(rect.w);
     let bx = Rect::new(rect.x, rect.y + (rect.h - side) / 2.0, side, side);
-    let b = grow(bx, -side * 0.06 * r.press);
-    let rr = theme.px(radius::XS * 2.0);
+    let b = grow(bx, -side * theme.effects.press_inset * r.press);
+    let rr = theme.radius(Radius::Xs) * 2.0;
     let off = p.panel_bg_alt.mix(p.card_hover, r.hover);
     let fill = off.mix(p.accent, t);
     let border = p.glass_border.mix(p.glass_border_hover, r.hover).mix(p.accent_light(), t);
@@ -41,10 +41,10 @@ pub fn checkbox(ui: &mut Ui<'_>, id: Id, rect: Rect, label: &str, value: &mut bo
         icons::draw(ui.scene, Icon::Check, c, fade(p.text_on_accent, t), (b.w * 0.12).max(theme.hairline()));
     }
     if !label.is_empty() {
-        let gap = theme.px(space::S8);
+        let gap = theme.space(space::S8);
         let lr = Rect::new(bx.x + side + gap, rect.y, (rect.w - side - gap).max(0.0), rect.h);
         let color = p.text_secondary.mix(p.text_primary, r.hover.max(t * 0.5));
-        label::line(ui, lr, label, theme.text(text::LABEL, Face::Body), color, Align::Left);
+        label::line(ui, lr, label, theme.text(Text::Label, Face::Body), color, Align::Left);
     }
     if r.focused {
         focus_ring(ui, bx, rr);

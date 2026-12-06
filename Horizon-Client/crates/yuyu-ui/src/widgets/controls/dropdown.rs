@@ -9,7 +9,7 @@ use crate::context::{id_with, Id, Response, Ui};
 use crate::input::Key;
 use crate::overlay::Overlay;
 use crate::scroll::Scroll;
-use crate::theme::{motion, radius, space, text, GlassLevel};
+use crate::theme::{space, GlassLevel, Motion, Radius, Text};
 use crate::widgets::icons::{self, Icon};
 use crate::widgets::label::{self, Align};
 use crate::widgets::surface::{focus_ring, hover_wash, Surface};
@@ -45,20 +45,20 @@ pub fn dropdown(ui: &mut Ui<'_>, id: Id, rect: Rect, options: &[&str], selected:
             ui.open_overlay(list_id, Box::new(list));
         }
     }
-    let unfold = ui.animate(id_with(id, 2), if open { 1.0 } else { 0.0 }, motion::UNFOLD);
+    let unfold = ui.animate(id_with(id, 2), if open { 1.0 } else { 0.0 }, theme.motion.unfold);
     let fill = p.panel_bg_alt.mix(p.card_hover, r.hover);
     let border = p.glass_border.mix(p.glass_border_hover, r.hover).mix(p.accent, unfold);
     Surface::field(fill).border(border).draw(ui, rect);
-    let pad = theme.px(space::S8);
+    let pad = theme.space(space::S8);
     let arrow = rect.h * 0.55;
     let value = options.get(*selected).copied().unwrap_or("");
-    label::line(ui, Rect::new(rect.x + pad, rect.y, (rect.w - 2.0 * pad - arrow).max(0.0), rect.h), value, theme.text(text::BODY, Face::Body), p.text_primary, Align::Left);
+    label::line(ui, Rect::new(rect.x + pad, rect.y, (rect.w - 2.0 * pad - arrow).max(0.0), rect.h), value, theme.text(Text::Body, Face::Body), p.text_primary, Align::Left);
     let a = Rect::new(rect.x + rect.w - pad - arrow, rect.y + (rect.h - arrow) / 2.0, arrow, arrow);
     // La flèche se retourne quand la liste est ouverte.
     let icon = if unfold > 0.5 { Icon::ChevronUp } else { Icon::ChevronDown };
     icons::draw(ui.scene, icon, a, p.text_secondary.mix(p.text_primary, r.hover), (arrow * 0.12).max(theme.hairline()));
     if r.focused {
-        focus_ring(ui, rect, theme.px(radius::SM));
+        focus_ring(ui, rect, theme.radius(Radius::Sm));
     }
     r
 }
@@ -101,14 +101,14 @@ impl Overlay for List {
         self.done
     }
 
-    fn enter_seconds(&self) -> f32 {
-        motion::ENTER_S
+    fn enter_seconds(&self, motion: &Motion) -> f32 {
+        motion.enter_s
     }
 
     fn draw(&mut self, ui: &mut Ui<'_>, appear: f32) {
         let theme = ui.theme;
         let p = theme.palette;
-        let gap = theme.px(space::S4);
+        let gap = theme.space(space::S4);
         let (rect, row) = self.rect(ui.scene.size(), gap);
         self.last = rect;
         let opens_down = rect.y > self.anchor.y;
@@ -116,7 +116,7 @@ impl Overlay for List {
         ui.scene.push_layer_styled(LayerStyle::new().opacity(appear).zoom(0.96 + 0.04 * appear, pivot, [0.0, (1.0 - appear) * gap * if opens_down { -1.0 } else { 1.0 }]));
         let list_id = id_with(self.owner, 1);
         ui.block(list_id, rect);
-        Surface::of(GlassLevel::Modal).radius(radius::SM).shadow(p.shadow_floating, theme.px(18.0), theme.px(4.0)).draw(ui, rect);
+        Surface::of(GlassLevel::Modal).radius(Radius::Sm).shadow(p.shadow_floating, theme.px(18.0), theme.px(4.0)).draw(ui, rect);
         let scroll_id = id_with(self.owner, 3);
         ui.scene.push_hit(scroll_id, rect);
         let inner = grow(rect, -gap);
@@ -141,7 +141,7 @@ impl Overlay for List {
                 self.done = true;
             }
         }
-        ui.scene.push_clip_rounded(inner, theme.px(radius::XS * 2.0));
+        ui.scene.push_clip_rounded(inner, theme.radius(Radius::Xs) * 2.0);
         for (i, option) in self.options.iter().enumerate() {
             let rr = Rect::new(inner.x, inner.y + i as f32 * row - offset, inner.w, row);
             if rr.y + rr.h < inner.y || rr.y > inner.y + inner.h {
@@ -156,12 +156,12 @@ impl Overlay for List {
                 self.done = true;
             }
             let lit = if i == self.highlight { r.hover.max(0.6) } else { r.hover };
-            hover_wash(ui, rr, theme.px(radius::XS * 2.0), lit);
+            hover_wash(ui, rr, theme.radius(Radius::Xs) * 2.0, lit);
             let chosen = i == self.selected;
             let color = if chosen { p.accent_light() } else { p.text_primary };
-            let pad = theme.px(space::S8);
+            let pad = theme.space(space::S8);
             let check = row * 0.5;
-            label::line(ui, Rect::new(rr.x + pad, rr.y, rr.w - 2.0 * pad - check, rr.h), option, theme.text(text::BODY, Face::Body), color, Align::Left);
+            label::line(ui, Rect::new(rr.x + pad, rr.y, rr.w - 2.0 * pad - check, rr.h), option, theme.text(Text::Body, Face::Body), color, Align::Left);
             if chosen {
                 icons::draw(ui.scene, Icon::Check, Rect::new(rr.x + rr.w - pad - check, rr.y + (rr.h - check) / 2.0, check, check), fade(p.accent_light(), 0.9), (check * 0.12).max(theme.hairline()));
             }

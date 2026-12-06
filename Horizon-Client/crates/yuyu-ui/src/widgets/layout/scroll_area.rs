@@ -13,7 +13,6 @@ use yuyu_graphics::{Fill, Quad, Rect};
 use crate::context::{id_with, Id, Ui};
 use crate::input::{Button, Input};
 use crate::scroll::{Scroll, STEP};
-use crate::theme::motion;
 use crate::widgets::fade;
 
 /// Une zone ouverte par [`begin`], à refermer par [`end`].
@@ -61,7 +60,7 @@ pub fn end(ui: &mut Ui<'_>, area: Area) {
     scroll.input(&view, v, track, theme.px(24.0), theme.px(STEP));
     let dragging = scroll.is_dragging();
     let Some(thumb) = scroll.thumb(track, theme.px(24.0)) else { return };
-    let thick = ui.animate(id_with(area.id, 2), if r.hovered || dragging { 1.0 } else { 0.0 }, motion::HOVER);
+    let thick = ui.animate(id_with(area.id, 2), if r.hovered || dragging { 1.0 } else { 0.0 }, theme.motion.hover);
     let w = theme.px(3.0) + theme.px(3.0) * thick;
     let bar = Rect::new(v.x + v.w - w - theme.px(1.5), thumb.y, w, thumb.h);
     let color = p.text_muted.mix(p.text_secondary, thick);

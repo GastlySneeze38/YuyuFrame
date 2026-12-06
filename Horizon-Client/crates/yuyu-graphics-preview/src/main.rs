@@ -27,9 +27,10 @@ use yuyu_graphics::{Color, DoorCaps, Face, Fill, Layer, Quad, Rect, Scene, TextC
 use yuyu_ui::{Button, Event, Input, InputQueue};
 
 fn main() {
-    // `--png <fichier> [repli] [avance] [quads|formes|scene|texte|images|verre|echelle|composants] [souris X Y]` :
+    // `--png <fichier> [repli] [avance] [quads|formes|scene|texte|images|verre|echelle|composants] [souris X Y] [theme N]` :
     // une image dessinée hors écran, sans fenêtre (pour vérifier le rendu sans rien afficher) ;
-    // `souris` pose le pointeur en (X, Y) pixels d'interface, pour voir un survol.
+    // `souris` pose le pointeur en (X, Y) pixels d'interface, pour voir un survol ; `theme` choisit
+    // le thème (0 YuyuFrame, 1 neutre).
     let args: Vec<String> = std::env::args().collect();
     if let Some(at) = args.iter().position(|a| a == "--png") {
         let path = args.get(at + 1).expect("--png <fichier>");
@@ -38,7 +39,8 @@ fn main() {
         let page = names.iter().find(|(name, _)| args.iter().any(|a| a == name)).map_or(Page::Quads, |(_, page)| *page);
         let advance = args.iter().any(|a| a == "avance");
         let pointer = args.iter().position(|a| a == "souris").and_then(|i| Some([args.get(i + 1)?.parse().ok()?, args.get(i + 2)?.parse().ok()?]));
-        pollster::block_on(snapshot(std::path::Path::new(path), use_fallback, page, advance, pointer));
+        let theme = args.iter().position(|a| a == "theme").and_then(|i| args.get(i + 1)?.parse().ok()).unwrap_or(0);
+        pollster::block_on(snapshot(std::path::Path::new(path), use_fallback, page, advance, pointer, theme));
         return;
     }
     let event_loop = EventLoop::new().expect("boucle d'événements");
@@ -49,7 +51,11 @@ fn main() {
         fallback: false,
         frames: 0,
         last_title: Instant::now(),
-        demo: Demo::new(),
+        demo: {
+            let mut demo = Demo::new();
+            demo.set_themes(yuyu_client::theme::choices());
+            demo
+        },
         stats: None,
         input: InputQueue::default(),
         last_frame: Instant::now(),
@@ -250,7 +256,7 @@ fn world(gui: [f32; 2], time: f32) -> Scene {
 ///
 /// Plusieurs images sont dessinées avant celle qui est gardée : le compteur montre alors ce
 /// qu'a coûté la précédente (temps GPU compris), et les images distantes ont le temps d'arriver.
-async fn snapshot(path: &std::path::Path, use_fallback: bool, page: Page, advance: bool, pointer: Option<[f32; 2]>) {
+async fn snapshot(path: &std::path::Path, use_fallback: bool, page: Page, advance: bool, pointer: Option<[f32; 2]>, theme: usize) {
     let instance = wgpu::Instance::default();
     let adapter = instance.request_adapter(&Default::default()).await.expect("carte graphique");
     let (device, queue) = device(&adapter).await;
@@ -270,6 +276,8 @@ async fn snapshot(path: &std::path::Path, use_fallback: bool, page: Page, advanc
     let view = texture.create_view(&Default::default());
     let gui = [size[0] as f32 / 2.0, size[1] as f32 / 2.0];
     let mut demo = Demo::new();
+    demo.set_themes(yuyu_client::theme::choices());
+    demo.select_theme(theme);
     demo.set_page(page);
     let mut world_renderer = GpuRenderer::new(&device);
     let mut renderer = GpuRenderer::with_pipeline_cache(&device, load_pipeline_cache().as_deref());

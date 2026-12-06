@@ -3,7 +3,7 @@
 
 pub use crate::context::{id, id_with, Id, Response, Ui, UiState};
 pub use crate::input::{Button, Input, InputQueue, Key};
-pub use crate::theme::{fixed, motion, radius, space, text, GlassLevel, Mode, Palette, Theme};
+pub use crate::theme::{fixed, space, Effects, GlassLevel, Metrics, Mode, Motion, Palette, Radius, Text, Theme};
 pub use crate::widgets::{
     badge, button, checkbox, color_picker, dialog, dropdown, header, icon_button, icons, keybind, label, panel, progress, scroll_area, slider, surface, tabs, text_field, toggle,
 };

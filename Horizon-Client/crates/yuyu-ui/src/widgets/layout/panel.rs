@@ -4,7 +4,7 @@
 use yuyu_graphics::{Face, Fill, Quad, Rect};
 
 use crate::context::Ui;
-use crate::theme::{space, text};
+use crate::theme::{space, Text};
 use crate::widgets::surface::Surface;
 
 /// Un panneau de verre avec son titre ; rend le rectangle du contenu, sous le titre.
@@ -12,13 +12,13 @@ pub fn panel(ui: &mut Ui<'_>, rect: Rect, title: &str) -> Rect {
     let theme = ui.theme;
     let p = theme.palette;
     Surface::panel(theme).draw(ui, rect);
-    let pad = theme.px(space::S14);
+    let pad = theme.space(space::S14);
     let mut top = rect.y + pad;
     if !title.is_empty() {
-        let style = theme.text(text::HEADING, Face::Strong).max_lines(1);
+        let style = theme.text(Text::Heading, Face::Strong).max_lines(1);
         let laid = ui.text(title, &style, Some((rect.w - 2.0 * pad).max(1.0)));
         ui.scene.push_text([rect.x + pad, top], &laid, p.text_primary);
-        top += laid.size[1] + theme.px(space::S8);
+        top += laid.size[1] + theme.space(space::S8);
     }
     Rect::new(rect.x + pad, top, (rect.w - 2.0 * pad).max(0.0), (rect.y + rect.h - pad - top).max(0.0))
 }

@@ -3342,6 +3342,7 @@ dependencies = [
  "pollster",
  "wgpu",
  "winit",
+ "yuyu-client",
  "yuyu-graphics",
  "yuyu-graphics-demo",
  "yuyu-ui",

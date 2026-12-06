@@ -5,14 +5,14 @@
 //! - [`Variant::Primary`] : aplat d'accent, pour LE geste d'un écran (« Inviter », « Terminer ») ;
 //! - [`Variant::Danger`] : verre bordé de rouge, pour ce qui supprime.
 //!
-//! Halo d'accent au survol, enfoncement à l'appui, onde au clic, libellé centré (coupé avec « … »
-//! s'il ne tient pas, texte complet en bulle d'aide).
+//! Enfoncement à l'appui, libellé centré (coupé avec « … » s'il ne tient pas, texte complet en
+//! bulle d'aide) ; halo d'accent au survol et onde au clic si le thème les a.
 
 use yuyu_graphics::{Color, Face, Fill, Quad, Rect};
 
 use crate::context::{Id, Response, Ui};
 use crate::input::Key;
-use crate::theme::{radius, space, text};
+use crate::theme::{space, Radius, Text};
 use crate::widgets::label::{self, Align};
 use crate::widgets::surface::{focus_ring, Surface};
 use crate::widgets::{fade, grow};
@@ -24,9 +24,6 @@ pub enum Variant {
     Secondary,
     Danger,
 }
-
-/// La durée de l'onde du clic.
-const RIPPLE_S: f32 = 0.38;
 
 /// Un bouton ; `clicked` dit s'il a été cliqué (ou validé par Entrée quand il a le focus).
 pub fn button(ui: &mut Ui<'_>, id: Id, rect: Rect, label: &str, variant: Variant) -> Response {
@@ -42,17 +39,19 @@ pub fn button_with(ui: &mut Ui<'_>, id: Id, rect: Rect, label: &str, variant: Va
         r.clicked = true;
     }
     paint(ui, rect, variant, r.hover, r.press, enabled);
-    if let Some(t) = ui.ripple(id, RIPPLE_S) {
-        ripple(ui, rect, theme.px(radius::SM), t);
+    if let Some(t) = ui.ripple(id, theme.motion.ripple_s)
+        && theme.effects.ripple
+    {
+        ripple(ui, rect, theme.radius(Radius::Sm), t);
     }
     let color = label_color(ui, variant, r.hover, enabled);
-    let inner = grow(rect, -theme.px(space::S6));
-    let laid = label::line(ui, inner, label, theme.text(text::LABEL, Face::Body), color, Align::Center);
+    let inner = grow(rect, -theme.space(space::S6));
+    let laid = label::line(ui, inner, label, theme.text(Text::Label, Face::Body), color, Align::Center);
     if laid.truncated {
         ui.tooltip(id, label);
     }
     if r.focused {
-        focus_ring(ui, rect, theme.px(radius::SM));
+        focus_ring(ui, rect, theme.radius(Radius::Sm));
     }
     r
 }
@@ -62,16 +61,16 @@ pub fn button_with(ui: &mut Ui<'_>, id: Id, rect: Rect, label: &str, variant: Va
 pub fn paint(ui: &mut Ui<'_>, rect: Rect, variant: Variant, hover: f32, press: f32, enabled: bool) {
     let theme = ui.theme;
     let p = theme.palette;
-    let r = theme.px(radius::SM);
+    let r = theme.radius(Radius::Sm);
     let alpha = if enabled { 1.0 } else { 0.45 };
     // Halo qui s'étend au survol : le signal « cliquable ».
-    if hover > 0.01 {
-        let halo = theme.px(space::S3) * hover;
+    if hover > 0.01 && theme.effects.hover_glow {
+        let halo = theme.space(space::S3) * hover;
         let c = if variant == Variant::Danger { p.danger } else { p.accent };
         ui.scene.push(Quad::new(grow(rect, halo), Fill::Solid(c.with_alpha(0.16 * hover))).radius(r + halo));
     }
     // Enfoncé : la surface rentre un peu dans ses bornes.
-    let inset = rect.w.min(rect.h) * 0.05 * press;
+    let inset = rect.w.min(rect.h) * theme.effects.press_inset * press;
     let b = grow(rect, -inset);
     match variant {
         Variant::Primary => {

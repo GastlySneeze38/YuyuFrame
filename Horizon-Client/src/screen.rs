@@ -40,8 +40,13 @@ pub const KEY_ID: &str = "menu";
 pub const DEFAULT_KEY: &str = "key.keyboard.right.shift";
 
 /// L'écran de tests et ce qu'il garde d'une image à l'autre (sa page, ses textes mis en forme,
-/// l'état de ses composants).
-static DEMO: LazyLock<Mutex<Demo>> = LazyLock::new(|| Mutex::new(Demo::new()));
+/// l'état de ses composants). Il porte le thème de YuyuFrame (les autres s'essaient depuis sa page
+/// Composants).
+static DEMO: LazyLock<Mutex<Demo>> = LazyLock::new(|| {
+    let mut demo = Demo::new();
+    demo.set_themes(yuyu_client::theme::choices());
+    Mutex::new(demo)
+});
 
 /// Les entrées reçues depuis l'image précédente.
 static INPUT: LazyLock<Mutex<InputQueue>> = LazyLock::new(|| Mutex::new(InputQueue::default()));
