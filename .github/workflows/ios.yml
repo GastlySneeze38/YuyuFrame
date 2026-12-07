@@ -1,14 +1,18 @@
-name: iOS (test)
+name: iOS
 
-# Build d'essai pour iPhone, lancé à la main seulement :
-#   gh workflow run ios.yml --repo GastlySneeze38/YuyuFrame
+# La seule recette du .ipa, de deux façons (comme android.yml) :
+#
+# - **Version publiée** : appelé par release.yml avec `release: true`, dès le tag `v*`, en même
+#   temps que le job Windows. Le .ipa reste dans les artefacts du run (`yuyuframe-ios`) : c'est le
+#   job `attach` de release.yml qui le joint au brouillon, sous le nom
+#   `YuyuFrame_<version>_ios.ipa`, à côté du .exe et de l'APK.
+# - **Build d'essai** : lancé à la main :
+#     gh workflow run ios.yml --repo GastlySneeze38/YuyuFrame
+#   Le .ipa va dans un seul brouillon, `ios-dev`, jamais publié et remplacé à chaque build. Ce nom
+#   ne commence pas par `v` : il ne déclenche pas release.yml.
 #
 # Le .ipa n'est PAS signé : Sideloadly ou SideStore le signent à l'installation
 # avec un compte Apple gratuit. Ce workflow n'a donc besoin d'aucun secret.
-#
-# Il range le .ipa dans un seul brouillon, `ios-dev`, jamais publié et remplacé à
-# chaque build. Ce nom ne commence pas par `v` : il ne déclenche pas release.yml,
-# et le .ipa ne peut pas partir avec le .exe et l'APK d'une vraie version.
 on:
   workflow_dispatch:
     inputs:
@@ -16,6 +20,17 @@ on:
         description: Branche, tag ou commit du moteur (YuyuFrame-Mobile)
         required: false
         default: main
+  workflow_call:
+    inputs:
+      engine_ref:
+        type: string
+        required: false
+        default: main
+      release:
+        description: "Version publiée (release.yml) : produire le fichier sans toucher au brouillon d'essai"
+        type: boolean
+        required: false
+        default: false
 
 jobs:
   ios:
@@ -23,6 +38,11 @@ jobs:
     timeout-minutes: 240
     permissions:
       contents: write
+    # Deux builds d'essai lancés coup sur coup : le second remplace le premier. Une version
+    # publiée a son propre groupe et n'est jamais annulée par un essai.
+    concurrency:
+      group: ios-${{ inputs.release && github.ref_name || 'dev' }}
+      cancel-in-progress: ${{ !inputs.release }}
     defaults:
       run:
         shell: bash
@@ -154,11 +174,13 @@ jobs:
       # Gardé dans le run : si l'envoi au brouillon échoue, rien n'est à recompiler.
       - uses: actions/upload-artifact@v4
         with:
-          name: yuyuframe-ios-dev
+          name: yuyuframe-ios
           path: ${{ runner.temp }}/${{ env.IPA_NAME }}
           retention-days: 7
 
+      # Build d'essai : le brouillon ios-dev, créé au premier build puis le .ipa y est remplacé.
       - name: Put the .ipa in the ios-dev draft
+        if: ${{ !inputs.release }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

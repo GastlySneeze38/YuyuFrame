@@ -1,0 +1,196 @@
+name: Android
+
+# La seule recette de l'APK Android, de deux façons :
+#
+# - **Version publiée** : appelé par release.yml (`uses: ./.github/workflows/android.yml`) avec
+#   `release: true`, dès le tag `v*`, en même temps que le job Windows. L'APK reste dans les
+#   artefacts du run (`yuyuframe-android`) : c'est le job `attach` de release.yml qui le joint au
+#   brouillon, sous le nom `YuyuFrame_<version>_arm64.apk`, une fois le .exe là.
+# - **Build d'essai** : lancé à la main :
+#     gh workflow run android.yml --repo GastlySneeze38/YuyuFrame
+#   L'APK va dans un seul brouillon, `android-dev`, jamais publié et remplacé à chaque build. Ce
+#   nom ne commence pas par `v` : il ne déclenche pas release.yml, et l'APK d'essai ne peut pas
+#   partir avec le .exe d'une vraie version.
+#
+# Le moteur (Horizon pour Android, copie de Starling avec nos patchs) n'est pas dans ce dépôt : il
+# vient du dépôt public YuyuFrame-Mobile. Les deux sont rangés côte à côte, comme dans le monorepo,
+# pour que les chemins du module Gradle `starling` et de build_engine.py restent ceux du local.
+#
+# Recette reprise de la CI de Starling (leur .github/workflows/android.yml) : versions du SDK
+# épinglées par leur build_apk.py, profil `fast` pour une version publiée, swap et 3 compilations
+# à la fois — sans quoi la mémoire du serveur (16 Go) ne suffit pas.
+#
+# Signé avec la clé de la vraie appli dans les deux cas : un build d'essai s'installe par-dessus
+# la version publiée sans rien perdre, et la suivante par-dessus lui. Secrets
+# YUYU_ANDROID_KEYSTORE_BASE64, YUYU_ANDROID_KEY_ALIAS et YUYU_ANDROID_KEY_PASSWORD
+# (docs/launcher/android.md § Publier ; release.yml les passe par `secrets: inherit`). La clé ne
+# doit jamais changer : Android n'installe une mise à jour que signée par la même clé.
+on:
+  workflow_dispatch:
+    inputs:
+      engine_ref:
+        description: Branche, tag ou commit du moteur (YuyuFrame-Mobile)
+        required: false
+        default: main
+  workflow_call:
+    inputs:
+      engine_ref:
+        type: string
+        required: false
+        default: main
+      release:
+        description: "Version publiée (release.yml) : produire le fichier sans toucher au brouillon d'essai"
+        type: boolean
+        required: false
+        default: false
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    # Moteur (~2 h), ses exporters, puis le launcher et Gradle.
+    timeout-minutes: 300
+    permissions:
+      contents: write
+    # Deux builds d'essai lancés coup sur coup : le second remplace le premier. Une version
+    # publiée a son propre groupe et n'est jamais annulée par un essai.
+    concurrency:
+      group: android-${{ inputs.release && github.ref_name || 'dev' }}
+      cancel-in-progress: ${{ !inputs.release }}
+    env:
+      NDK_VERSION: 28.2.13676358
+      APK_NAME: YuyuFrame-android-dev.apk
+    steps:
+      # Côte à côte, comme dans le monorepo et le job Android de release.yml.
+      - uses: actions/checkout@v4
+        with:
+          path: Launcher-Yuyuframe
+
+      - uses: actions/checkout@v4
+        with:
+          repository: GastlySneeze38/YuyuFrame-Mobile
+          ref: ${{ inputs.engine_ref }}
+          path: horizon-android
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # JDK 25 pour le moteur : ses exporters sont compilés avec la version
+      # épinglée par research-lock.json (`java_major`). Gradle 8.14 ne tourne
+      # pas sur Java 25 : on repasse en 21 juste après le moteur.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install the build-tools, platform and NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "build-tools;35.0.0" "platforms;android-36" "ndk;$NDK_VERSION" > /dev/null
+          # Le serveur en définit un autre (NDK 30) sous plusieurs noms : on les
+          # pose tous sur celui du moteur, pour que le backend et le moteur
+          # soient compilés avec le même NDK.
+          ndk="$ANDROID_HOME/ndk/$NDK_VERSION"
+          for v in NDK_HOME ANDROID_NDK_HOME ANDROID_NDK_ROOT ANDROID_NDK ANDROID_NDK_LATEST_HOME; do
+            echo "$v=$ndk" >> "$GITHUB_ENV"
+          done
+
+      - name: Install Rust for Android and cargo-ndk
+        run: |
+          # Le Rust épinglé par le moteur (tools/ci/rust-version), jamais « stable » :
+          # il compile sa bibliothèque standard avec des options internes au compilateur.
+          bash horizon-android/tools/ci/rustup_install.sh --profile minimal --component rust-src --target aarch64-linux-android
+          cargo install cargo-ndk --version 3.5.4 --locked
+
+      # Même cache que release.yml : un build d'essai profite d'une vraie
+      # version compilée avant lui, et inversement.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: android
+          workspaces: |
+            horizon-android
+            Launcher-Yuyuframe/Backend
+
+      - name: Make room for the build
+        run: |
+          sudo swapoff -a || true
+          where=/mnt size=20G
+          avail=$(df --output=avail -BG "$where" 2>/dev/null | tail -1 | tr -dc 0-9)
+          if [ "${avail:-0}" -lt 30 ]; then where=$RUNNER_TEMP size=10G; fi
+          sudo fallocate -l "$size" "$where/build.swap"
+          sudo chmod 600 "$where/build.swap"
+          sudo mkswap "$where/build.swap" > /dev/null
+          sudo swapon "$where/build.swap"
+          free -h
+          echo "CARGO_BUILD_JOBS=3" >> "$GITHUB_ENV"
+
+      - name: Build the engine
+        run: python horizon-android/yuyu/build_engine.py --profile fast
+
+      # Gradle de l'appli Android.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install frontend deps
+        working-directory: Launcher-Yuyuframe/Frontend
+        run: npm ci
+
+      - name: Unpack the signing key
+        env:
+          KEYSTORE: ${{ secrets.YUYU_ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$KEYSTORE" || { echo "YUYU_ANDROID_KEYSTORE_BASE64 manque dans les secrets"; exit 1; }
+          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/yuyuframe-release.jks"
+          echo "YUYU_ANDROID_KEYSTORE=$RUNNER_TEMP/yuyuframe-release.jks" >> "$GITHUB_ENV"
+
+      - name: Build the APK
+        working-directory: Launcher-Yuyuframe/Backend
+        env:
+          YUYU_ANDROID_KEY_ALIAS: ${{ secrets.YUYU_ANDROID_KEY_ALIAS }}
+          YUYU_ANDROID_KEY_PASSWORD: ${{ secrets.YUYU_ANDROID_KEY_PASSWORD }}
+        run: npx --prefix ../Frontend tauri android build --apk --target aarch64
+
+      # Où Gradle range l'APK dépend de la version de Tauri et des variantes : on
+      # le cherche au lieu de supposer un chemin. Signé, il s'appelle *-release.apk ;
+      # un *-unsigned.apk voudrait dire que la clé n'a pas été prise.
+      - name: Find the APK
+        run: |
+          find Launcher-Yuyuframe/Backend/gen/android/app/build/outputs -name '*.apk' -print
+          apk=$(find Launcher-Yuyuframe/Backend/gen/android/app/build/outputs -name '*.apk' ! -name '*unsigned*' | grep -i release | head -1)
+          test -n "$apk" || { echo "aucun APK signé produit"; exit 1; }
+          cp "$apk" "$RUNNER_TEMP/$APK_NAME"
+          ls -lh "$RUNNER_TEMP/$APK_NAME"
+
+      # Gardé dans le run : si l'envoi au brouillon échoue, rien n'est à recompiler.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yuyuframe-android
+          path: ${{ runner.temp }}/${{ env.APK_NAME }}
+          retention-days: 7
+
+      # Build d'essai : un seul brouillon, toujours le même, créé au premier build puis l'APK y est
+      # remplacé (--clobber). Ses notes disent de quel commit il vient.
+      - name: Put the APK in the android-dev draft
+        if: ${{ !inputs.release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ENGINE_REF: ${{ inputs.engine_ref }}
+        run: |
+          notes="Brouillon de test, à ne pas publier. L'APK est remplacé à chaque build.
+
+          Launcher : ${GITHUB_SHA::7} · moteur (YuyuFrame-Mobile) : ${ENGINE_REF} · $(date -u '+%Y-%m-%d %H:%M UTC')"
+          if gh release view android-dev > /dev/null 2>&1; then
+            gh release edit android-dev --draft=true --notes "$notes"
+          else
+            gh release create android-dev --draft --target "$GITHUB_SHA" \
+              --title "Android (build d'essai)" \
+              --notes "$notes"
+          fi
+          gh release upload android-dev "$RUNNER_TEMP/$APK_NAME" --clobber
