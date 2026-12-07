@@ -9,6 +9,7 @@ import { useT } from '@/i18n'
 import { useIsMobile } from '@/mobile/useIsMobile'
 import { onLinkCode } from '@/lib/deviceLink'
 import { CodeEntry, QuickLinkButtons } from './QuickLink'
+import { FitText } from '@/components/ui/FitText'
 import { EASE, Field, Ghost, Item, Primary, Stagger, TextLink } from '../ui'
 
 /**
@@ -98,7 +99,11 @@ export function AccountStep({ onDone, onSkip }: { onDone: () => void; onSkip: ()
               key={m}
               type="button"
               onClick={() => auth.switchMode(m)}
-              className={`relative z-10 h-9 rounded-lg text-[13px] font-semibold transition-colors duration-200 max-sm:h-10 max-sm:text-[15px] ${mode === m ? 'text-white' : 'text-white/45 hover:text-white/75'}`}
+              // Une seule ligne, toujours : sur un téléphone étroit (ou dans
+              // une langue plus longue) « Créer un compte » passait sur deux
+              // lignes et débordait de l'onglet. Le texte rapetisse juste ce
+              // qu'il faut (`FitText`), sans jamais être coupé.
+              className={`relative z-10 h-9 min-w-0 rounded-lg px-1.5 text-[13px] font-semibold transition-colors duration-200 max-sm:h-10 max-sm:text-[15px] ${mode === m ? 'text-white' : 'text-white/45 hover:text-white/75'}`}
             >
               {mode === m && (
                 <motion.span
@@ -107,7 +112,7 @@ export function AccountStep({ onDone, onSkip }: { onDone: () => void; onSkip: ()
                   transition={{ type: 'spring', duration: 0.45, bounce: 0.15 }}
                 />
               )}
-              {m === 'login' ? t('yuyuLogin.login') : t('yuyuLogin.createAccount')}
+              <FitText min={10} group="onboarding-auth-tabs">{m === 'login' ? t('yuyuLogin.login') : t('yuyuLogin.createAccount')}</FitText>
             </button>
           ))}
         </div>

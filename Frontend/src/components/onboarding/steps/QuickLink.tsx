@@ -4,6 +4,7 @@ import { parseLinkCode, scanLinkCode } from '@/lib/deviceLink'
 import { showError } from '@/stores/useErrorToast'
 import { useT } from '@/i18n'
 import { EASE, Ghost, Item, Primary, Stagger } from '../ui'
+import { FitText } from '@/components/ui/FitText'
 
 const LEN = 8
 
@@ -33,9 +34,10 @@ export function QuickLinkButtons({ mobile, onCode, onScanned }: { mobile: boolea
   return (
     <div className={`grid gap-2 ${mobile ? 'grid-cols-2' : 'grid-cols-1'}`}>
       {mobile && (
-        <QuickButton onClick={() => void scan()} busy={scanning} icon={<QrIcon />} label={t('onboarding.link.scan')} />
+        <QuickButton stacked onClick={() => void scan()} busy={scanning} icon={<QrIcon />} label={t('onboarding.link.scan')} />
       )}
       <QuickButton
+        stacked={mobile}
         onClick={onCode}
         icon={<KeyIcon />}
         label={mobile ? t('onboarding.link.enterCode') : t('onboarding.link.fromPhone')}
@@ -45,19 +47,27 @@ export function QuickLinkButtons({ mobile, onCode, onScanned }: { mobile: boolea
   )
 }
 
-function QuickButton({ onClick, icon, label, hint, busy }: { onClick: () => void; icon: React.ReactNode; label: string; hint?: string; busy?: boolean }) {
+/** `stacked` : l'icône au-dessus du texte. Sur téléphone, deux boutons côte à
+ *  côte ne laissaient qu'une cinquantaine de pixels à côté de l'icône, et
+ *  « Scanner le QR code » tenait sur trois lignes ; au-dessous, le texte a
+ *  toute la largeur et rapetisse au besoin pour tenir sur une ligne. */
+function QuickButton({ onClick, icon, label, hint, busy, stacked = false }: { onClick: () => void; icon: React.ReactNode; label: string; hint?: string; busy?: boolean; stacked?: boolean }) {
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={busy}
-      className="group flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.05] px-3.5 py-3 text-left transition-[background-color,border-color,transform] duration-150 hover:border-[rgb(var(--accent)/0.45)] hover:bg-[rgb(var(--accent)/0.1)] active:scale-[0.98] disabled:opacity-60 max-sm:min-h-[56px]"
+      className={`group flex rounded-xl border border-white/10 bg-white/[0.05] transition-[background-color,border-color,transform] duration-150 hover:border-[rgb(var(--accent)/0.45)] hover:bg-[rgb(var(--accent)/0.1)] active:scale-[0.98] disabled:opacity-60 ${
+        stacked ? 'min-w-0 flex-col items-center gap-2 px-2.5 py-3 text-center' : 'items-center gap-3 px-3.5 py-3 text-left max-sm:min-h-[56px]'
+      }`}
     >
       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[rgb(var(--accent)/0.2)] text-[rgb(var(--accent-text))]">
         {busy ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/20 border-t-white" /> : icon}
       </span>
-      <span className="min-w-0">
-        <span className="block text-[13px] font-semibold text-white max-sm:text-[14px]">{label}</span>
+      <span className={stacked ? 'w-full min-w-0' : 'min-w-0'}>
+        {stacked
+          ? <FitText min={10.5} group="onboarding-quick-links" className="text-[13px] font-semibold text-white max-sm:text-[14px]">{label}</FitText>
+          : <span className="block text-[13px] font-semibold text-white max-sm:text-[14px]">{label}</span>}
         {hint && <span className="block text-[11.5px] text-white/50">{hint}</span>}
       </span>
     </button>
