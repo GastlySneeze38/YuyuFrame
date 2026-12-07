@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { useStore } from '@/stores/useStore'
 import { useSupportWatch } from '@/stores/useSupportWatch'
 import { useCrashWatch } from '@/stores/useCrashWatch'
+import { liveAdvent, useCosmetics } from '@/stores/useCosmetics'
 import { SkinFace } from '@/components/ui/SkinFace'
 import { useT } from '@/i18n'
 import { useNavDrawer } from '@/mobile/navDrawer'
@@ -24,10 +25,23 @@ const SETTLE_MS = 240
 
 /** Les écrans racines du menu : on y arrive par le menu, leur en-tête porte ☰
  *  au lieu d'un retour, et passer de l'un à l'autre est instantané. */
-export const DRAWER_ROOTS = [...MOBILE_TABS, '/features', '/support', '/competitive']
+export const DRAWER_ROOTS = [...MOBILE_TABS, '/features', '/support', '/competitive', '/advent']
 
 /** Noms des offres payantes : des noms propres, non traduits (comme le
  *  badge du PC). L'offre gratuite, elle, se traduit. */
+
+/** Le cadeau du calendrier de l'avent, le même que sur le rail du PC, en trait
+ *  dans le `svg` plein des lignes du menu. */
+const ADVENT_ICON = (
+  <path
+    d="M4 10h16v10H4zM3 7h18v3H3zM12 7v13M12 7c-1.5-3-5-3.5-5-1.2C7 7 9 7 12 7zM12 7c1.5-3 5-3.5 5-1.2C17 7 15 7 12 7z"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={1.8}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  />
+)
 
 interface Entry {
   path: string
@@ -80,6 +94,11 @@ export function NavDrawer() {
   useOpenGameOnStart()
   const supportUnread = useSupportWatch((s) => s.unread)
   const crashUpdates = useCrashWatch((s) => s.updates)
+  // Le calendrier de l'avent : une ligne de saison en tête de la liste, tant
+  // qu'un calendrier est ouvert (comme sur le rail du PC). Le chiffre : les
+  // cases à ouvrir.
+  const advent = useCosmetics((st) => liveAdvent(st.advent))
+  const adventReady = advent?.boxes.filter((b) => b.state === 'ready').length ?? 0
 
   const close = () => setOpen(false)
 
@@ -183,6 +202,12 @@ export function NavDrawer() {
             </button>
 
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3">
+              {advent && (
+                <>
+                  {row({ path: '/advent', label: t('navbar.items.advent'), icon: ADVENT_ICON, accent: true, badge: adventReady })}
+                  <div className="mx-3.5 my-3 h-px bg-white/[0.08]" />
+                </>
+              )}
               <div className="flex flex-col gap-1">{main.map(row)}</div>
               <div className="mx-3.5 my-3 h-px bg-white/[0.08]" />
               <div className="flex flex-col gap-1">{more.map(row)}</div>

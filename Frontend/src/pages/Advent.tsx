@@ -11,6 +11,7 @@ import { useStore, type AccentColor } from '@/stores/useStore'
 import { liveAdvent, useCosmetics } from '@/stores/useCosmetics'
 import { useDemo } from '@/stores/useDevFlags'
 import { showError } from '@/stores/useErrorToast'
+import { useIsMobile } from '@/mobile/useIsMobile'
 import type { AdventBox, AdventCalendar, AdventReward } from '@/types/advent'
 // La police des grands titres (Unbounded), comme l'écran Soutenir.
 import '@/components/plans/support.css'
@@ -200,13 +201,21 @@ function Board({ calendar, opening, justOpened, onOpen, dayText }: {
   dayText: (date: string) => string
 }) {
   const t = useT()
-  const cols = columnsFor(calendar.boxes.length)
+  // Téléphone : quatre colonnes de cases carrées, et la grille défile. Six
+  // colonnes étirées sur toute la hauteur donnaient des cases de 50 px de
+  // large, où ni le numéro ni « Ouvrir » ne tenaient.
+  const phone = useIsMobile()
+  const cols = phone ? Math.min(4, calendar.boxes.length) : columnsFor(calendar.boxes.length)
   const rows = Math.ceil(calendar.boxes.length / cols)
   const started = calendar.today >= calendar.starts_on
   const joker = jokerUsable(calendar)
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col gap-5 px-8 pb-8 pt-6">
+    <div
+      className={phone
+        ? 'relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-4 pb-[max(20px,env(safe-area-inset-bottom))] pt-4'
+        : 'relative flex min-h-0 flex-1 flex-col gap-5 px-8 pb-8 pt-6'}
+    >
       {/* L'en-tête de la page dit déjà le titre : ici, en grand, l'année, et
           ce qu'il faut savoir pour ne rien rater. */}
       <div className="flex flex-shrink-0 flex-wrap items-end justify-between gap-x-8 gap-y-2">
@@ -233,8 +242,13 @@ function Board({ calendar, opening, justOpened, onOpen, dayText }: {
       {/* Une grille à filets : `gap-px` sur un fond de filet, chaque case
           sur le fond de la page. */}
       <div
-        className="grid min-h-0 flex-1 gap-px overflow-hidden rounded-2xl border border-line-soft bg-line-soft"
-        style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))` }}
+        className={`grid gap-px overflow-hidden rounded-2xl border border-line-soft bg-line-soft ${phone ? 'shrink-0' : 'min-h-0 flex-1'}`}
+        style={{
+          gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+          // Sur PC la grille remplit la hauteur ; sur téléphone chaque case est carrée.
+          gridTemplateRows: phone ? undefined : `repeat(${rows}, minmax(0, 1fr))`,
+          gridAutoRows: phone ? '1fr' : undefined,
+        }}
       >
         {calendar.boxes.map((box, i) => (
           <Cell
@@ -247,18 +261,19 @@ function Board({ calendar, opening, justOpened, onOpen, dayText }: {
             burst={justOpened === box.day}
             onOpen={() => onOpen(box)}
             dateText={dayText(box.date)}
+            phone={phone}
           />
         ))}
         {/* Les cases vides de la dernière rangée, pour garder les filets. */}
         {Array.from({ length: rows * cols - calendar.boxes.length }, (_, i) => (
-          <div key={`pad-${i}`} className="bg-bg-primary" />
+          <div key={`pad-${i}`} className={`bg-bg-primary ${phone ? 'aspect-square' : ''}`} />
         ))}
       </div>
     </div>
   )
 }
 
-function Cell({ box, index, today, catchUp, busy, burst, onOpen, dateText }: {
+function Cell({ box, index, today, catchUp, busy, burst, onOpen, dateText, phone = false }: {
   box: AdventBox
   index: number
   today: boolean
@@ -267,6 +282,8 @@ function Cell({ box, index, today, catchUp, busy, burst, onOpen, dateText }: {
   burst: boolean
   onOpen: () => void
   dateText: string
+  /** Case carrée et serrée, statut sous le numéro : la largeur manque. */
+  phone?: boolean
 }) {
   const t = useT()
   const ready = box.state === 'ready'
@@ -279,7 +296,8 @@ function Cell({ box, index, today, catchUp, busy, burst, onOpen, dateText }: {
       ? t('advent.joker.name')
       : box.state === 'missed'
         ? t('advent.missed')
-        : box.state === 'locked'
+        // Sur téléphone la date ne tient pas dans la case : le cadenas suffit.
+        : box.state === 'locked' && !phone
           ? t('advent.locked', { date: dateText })
           : ''
 
@@ -291,7 +309,7 @@ function Cell({ box, index, today, catchUp, busy, burst, onOpen, dateText }: {
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.45, ease: EASE_OUT, delay: Math.min(index * 0.025, 0.5) }}
-      className={`group relative flex min-h-0 flex-col justify-between overflow-hidden bg-bg-primary p-3 text-left transition-colors duration-150 ${
+      className={`group relative flex min-h-0 flex-col justify-between overflow-hidden bg-bg-primary text-left transition-colors duration-150 ${phone ? 'aspect-square p-2' : 'p-3'} ${
         ready ? 'hover:bg-[rgb(var(--accent)/0.08)] active:scale-[0.98]' : opened || catchUp ? 'hover:bg-white/[0.03]' : 'cursor-default'
       } ${today && ready ? 'advent-today' : ''}`}
     >
@@ -305,9 +323,9 @@ function Cell({ box, index, today, catchUp, busy, burst, onOpen, dateText }: {
       )}
       {burst && <span aria-hidden className="advent-burst" />}
 
-      <span className="relative flex items-start justify-between gap-2">
+      <span className={`relative flex min-w-0 ${phone ? 'flex-col items-start gap-1' : 'items-start justify-between gap-2'}`}>
         <span
-          className={`font-['Unbounded_Variable'] text-[clamp(16px,2vw,30px)] font-bold leading-none ${
+          className={`font-['Unbounded_Variable'] font-bold leading-none ${phone ? 'text-[20px]' : 'text-[clamp(16px,2vw,30px)]'} ${
             ready ? 'text-white' : opened ? 'text-white/70' : 'text-white/20'
           }`}
         >
@@ -315,7 +333,7 @@ function Cell({ box, index, today, catchUp, busy, burst, onOpen, dateText }: {
         </span>
         {status && (
           <span
-            className={`truncate font-['IBM_Plex_Mono'] text-[9.5px] uppercase tracking-[0.1em] ${
+            className={`max-w-full truncate font-['IBM_Plex_Mono'] uppercase ${phone ? 'text-[8.5px] tracking-[0.06em]' : 'text-[9.5px] tracking-[0.1em]'} ${
               ready || box.joker ? 'text-accent-text' : 'text-white/30'
             }`}
           >
@@ -334,13 +352,17 @@ function Cell({ box, index, today, catchUp, busy, burst, onOpen, dateText }: {
               transition={{ duration: 0.45, ease: EASE_OUT }}
               className="flex min-w-0 flex-1 items-center gap-2"
             >
-              <RewardSwatch reward={box.reward!} size={26} />
-              <span className="min-w-0">
-                <span className="block truncate text-[11.5px] font-semibold text-white/85">{box.reward!.label}</span>
-              </span>
+              <RewardSwatch reward={box.reward!} size={phone ? 20 : 26} />
+              {/* Sur téléphone la case est trop étroite pour le nom : la
+                  pastille suffit, toucher la case rouvre le détail. */}
+              {!phone && (
+                <span className="min-w-0">
+                  <span className="block truncate text-[11.5px] font-semibold text-white/85">{box.reward!.label}</span>
+                </span>
+              )}
             </motion.span>
           ) : ready ? (
-            <motion.span key="open" exit={{ opacity: 0, scale: 0.95 }} className="text-[11.5px] font-semibold text-white/75 transition-colors group-hover:text-white">
+            <motion.span key="open" exit={{ opacity: 0, scale: 0.95 }} className="text-[11.5px] font-semibold max-sm:text-[11px] text-white/75 transition-colors group-hover:text-white">
               {busy ? '…' : t('advent.open')}
             </motion.span>
           ) : catchUp ? (
